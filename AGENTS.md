@@ -2,62 +2,62 @@
 
 ## Purpose
 
-Open SVPflow brings motion-compensated frame interpolation to everyday movie playback on Apple Silicon. This fork builds on [upstream open-svpflow 0.1.4](https://github.com/Z1xus/open-svpflow/tree/badc0de73b274d73bb8dad4affece877261338ce) and adds a macOS launcher for the user's installed mpv. The goal is to make interpolation easy to configure while preserving normal mpv playback, scaling, subtitles, scripts and user settings.
+Open SVPflow adds motion-compensated frame interpolation to movie playback on Apple Silicon. Fork uses [upstream open-svpflow 0.1.4](https://github.com/Z1xus/open-svpflow/tree/badc0de73b274d73bb8dad4affece877261338ce) and adds macOS launcher for user's installed mpv. Simplify interpolation setup while preserving normal mpv playback, scaling, subtitles, scripts and user settings.
 
 ## What the fork adds
 
-- A fix for packed motion vectors with a negative vertical component. Both readers restore the horizontal component affected by the signed vertical value.
-- Unaligned ARM64 loads for 4×4 SAD and SATD preserve exact motion-search costs for byte-aligned blocks. The remaining NEON implementation comes from upstream.
-- ARM64 NEON for six-tap cubic downsampling in Super. Both passes preserve the integer weights, rounding and edge handling. Remaining samples use the scalar path.
-- Precomputed cubic weights for 8-bit OpenCL shader 23 on Apple Silicon. The zero-origin 16-pixel field grid uses the same texture reads and blend order with shared coordinates and weights.
-- Shared GPU motion-field sampling for compatible 8-bit YUV420 chroma planes with shader 23. A paired U/V dispatch uses the existing pixel sampling and rounding helpers. Eligibility checks cover packed source offsets, matching plane parameters, and compatibility with optional effects.
-- OpenCL frame transfer error handling. Wait for accepted transfers before returning frame buffers. If OpenCL cannot confirm completion, abort the host process to protect that memory.
-- A Python launcher and VapourSynth graph that validate settings, prepare input frames, and apply interpolation at the requested rate. The mpv input normalizer can fit the processing size to the rendered video while preserving its aspect ratio. The graph crops any padding added during frame preparation.
-- A SwiftUI launcher with file drop, playlist management, localized settings and a compact playback-quality view. An independent mpv session keeps playing when the launcher quits.
-- A GitHub Actions build that tests the engine and launcher, exercises the extracted application with external mpv, and checks the published ARM64 ZIP. The ZIP contains one ad-hoc signed app bundle with the launcher and plugins.
+- Fix for packed motion vectors with negative vertical component. Both readers restore horizontal component affected by signed vertical value.
+- Unaligned ARM64 loads for 4×4 SAD and SATD preserve exact motion-search costs for byte-aligned blocks. Remaining NEON implementation is upstream.
+- ARM64 NEON for six-tap cubic downsampling in Super. Both passes preserve integer weights, rounding and edge handling. Other samples use scalar path.
+- Precomputed cubic weights for 8-bit OpenCL shader 23 on Apple Silicon. Zero-origin 16-pixel field grid keeps texture reads and blend order with shared coordinates and weights.
+- Shared GPU motion-field sampling for compatible 8-bit YUV420 chroma planes with shader 23. Paired U/V dispatch reuses pixel sampling and rounding helpers. Check packed source offsets, matching plane parameters and optional-effect compatibility.
+- OpenCL frame transfer error handling waits for accepted transfers before returning frame buffers. If OpenCL can't confirm completion, abort host process to protect that memory.
+- Python launcher and VapourSynth graph validate settings, prepare frames and interpolate at requested rate. mpv input normalizer can fit processing size to rendered video while preserving aspect ratio. Graph crops any preparation padding.
+- SwiftUI launcher with file drop, playlist management, localized settings and compact playback-quality view. Independent mpv session keeps playing after launcher quits.
+- GitHub Actions build tests engine and launcher, exercises extracted app with external mpv and checks published ARM64 ZIP. ZIP contains one ad-hoc signed app bundle with launcher and plugins.
 
 ## Decisions and ideas explored
 
-- **Reuse the engine.** A separate interpolation engine was considered early. The upstream engine was already viable on Apple Silicon, so the fork concentrated on the verified vector fix and the playback integration.
-- **Keep playback dependencies external.** Bundling the entire player stack was considered for easier installation. The app bundles the launcher and plugins and checks for Homebrew mpv, Python and VapourSynth. This lets users keep their installed player and its configuration.
-- **Build the GUI on the existing launcher.** The CLI established playback and settings behavior. SwiftUI made those controls accessible without hand-editing JSON and uses the same settings contract as the CLI.
-- **Use the playback status to inform decisions.** The interface shows recent playback quality and suggests a lower target rate or lighter settings when suitable. Users choose the settings, and interpolation changes apply starting with the next file.
+- **Reuse the engine.** Early work considered separate interpolation engine. Upstream was already viable on Apple Silicon, so fork focused on verified vector fix and playback integration.
+- **Keep playback dependencies external.** Considered bundling entire player stack for easier setup. Bundle launcher and plugins and check for Homebrew mpv, Python and VapourSynth. Users keep installed player and configuration.
+- **Build the GUI on the existing launcher.** CLI established playback and settings behavior. SwiftUI exposes controls without hand-editing JSON and shares CLI settings contract.
+- **Use the playback status to inform decisions.** Show recent playback quality and suggest lower target rate or lighter settings when suitable. Users choose settings. Interpolation changes apply from next file.
 
 ## Guidelines for future changes
 
-- **Update these guidelines alongside every change.** Record the affected behavior, its scope, and how to verify it.
-- **Keep the fork focused.** Establish a reproducible issue before changing the engine. Put playback policy and compatibility handling in the launcher or graph when the issue originates there.
-- **Keep settings consistent.** Derive interface controls and defaults from the Python settings contract. Preserve existing settings-file semantics and apply interpolation changes at the next file boundary.
-- **Explain compatibility precisely.** Use the SVPflow parameter documentation as a reference. Describe the preset and supported settings in terms of what this implementation does, and identify options it cannot reproduce.
-- **Preserve the playback boundary.** Use local Unix-domain IPC for session control. Keep the launcher free of internet requests, telemetry and automatic updates. Dependency installation starts at the user's request, and external mpv retains its own capabilities.
-- **Launch playback separately from the interface.** The packaged app starts its background-only playback controller through Launch Services so the controller and mpv can outlive `Quit App`. The controller stops when mpv closes. Verify that reopening the launcher while playback continues shows the same session and that closing mpv clears it. Use a hidden, silent player in automated checks.
-- **Size video before interpolation.** For viewport scaling, keep playback paused while mpv measures the initial video area. Enable interpolation with the fitted input graph in one filter update and confirm startup after the first interpolated frame. Run `tests/smoke_mpv.py` on the extracted package to check startup and resizing behavior.
-- **Verify the behavior users see.** Measure interpolation throughput separately from decoding and display. For window changes, check the native app on an isolated runner, including restored window sizes and scrolling in long settings panes. Publish packages after the automated build and extracted-app checks pass.
+- **Update these guidelines alongside every change.** Record affected behavior, scope and verification.
+- **Keep the fork focused.** Reproduce issue before changing engine. Keep playback policy and compatibility in launcher or graph when issue originates there.
+- **Keep settings consistent.** Derive controls and defaults from Python settings contract. Preserve settings-file semantics. Apply interpolation changes at next file boundary.
+- **Explain compatibility precisely.** Refer to SVPflow parameter docs. Describe preset and supported settings by actual behavior. Identify options this implementation cannot reproduce.
+- **Preserve the playback boundary.** Use local Unix-domain IPC for session control. Launcher makes no internet requests and has no telemetry or auto-updates. Start dependency installation at user's request. External mpv retains its capabilities.
+- **Launch playback separately from the interface.** Packaged app starts background-only playback controller via Launch Services so controller and mpv can outlive `Quit App`. Controller stops when mpv closes. Verify reopen during playback shows same session and closing mpv clears it. Automate with hidden, silent player.
+- **Size video before interpolation.** For viewport scaling, pause playback while mpv measures initial video area. Enable interpolation with fitted input graph in one filter update. Confirm startup after first interpolated frame. Run `tests/smoke_mpv.py` on extracted package to check startup and resize.
+- **Verify the behavior users see.** Measure interpolation throughput separately from decoding and display. For window changes, check native app on isolated runner, including restored window sizes and long settings pane scrolling. Publish packages after automated build and extracted-app checks pass.
 
 ## Publishing releases
 
-Use the same numbered `vN` for the GitHub tag and release title. Increment `N` for each release, including prereleases. Set `version` in `.github/release.json`. Use it in the ZIP filename and the app’s localized version label. Derive the numeric macOS bundle fields from `N`. Publish through `.github/workflows/release.yml` and verify that the tag points to the tested commit and the downloaded ZIP matches the ARM64 CI package. Use `replacement` only with authorization to replace a legacy ZIP and move its published tag. Pin the existing tag commit and old asset name, then remove `replacement` when preparing the next release.
+Use same numbered `vN` for GitHub tag and release title. Increment `N` each release, including prereleases. Set `version` in `.github/release.json` and use it in ZIP filename and localized app version label. Derive numeric macOS bundle fields from `N`. Publish via `.github/workflows/release.yml`. Verify tag points to tested commit and downloaded ZIP matches ARM64 CI package. Use `replacement` only with authorization to replace legacy ZIP and move its published tag. Pin existing tag commit and old asset name, then remove `replacement` for next release.
 
 ## Interpolation presets
 
-`Smooth` uses uniform interpolation, quarter-pixel motion vectors, 8-bit synthesis, and a 16-pixel motion-vector grid step. With the default native options this means 16×16 blocks with zero overlap. Imported native options can override the generated engine parameters. The target frame rate and performance settings are selected separately from the interpolation preset.
+`Smooth` uses uniform interpolation, quarter-pixel motion vectors, 8-bit synthesis and 16-pixel motion-vector grid step. Default native options produce 16×16 blocks with zero overlap. Imported native options may override generated engine parameters. Select target frame rate and performance settings separately from preset.
 
 ## Verifying engine changes
 
-For a performance-only change, compare with a known engine build using the same input frames, processing dimensions, output format, target rate, preset, and backend. Check the affected stage directly. Compare every byte of the resulting Y, U, and V planes, including synthesized frames. For motion-search optimizations, also compare the vector payloads. A result from one backend applies to that backend and its settings.
+For performance-only changes, compare with known engine build using identical input frames, processing dimensions, output format, target rate, preset and backend. Check affected stage directly. Compare every byte of Y, U and V output planes, including synthesized frames. For motion-search optimizations, also compare vector payloads. Each result from one backend applies to that backend and its settings.
 
-Measure the kernel and the stage that calls it. Include preparation and cache costs in the stage measurement, and alternate repeated runs of the reference and candidate under the same conditions. For each run, record the test process's CPU Time, GPU Time, and elapsed time. Record CPU Time and GPU Time for other processes separately.
+Measure kernel and calling stage. Include preparation and cache costs in stage measurement. Alternate repeated reference and candidate runs under identical conditions. Per run, record test-process CPU Time, GPU Time and elapsed time. Record other processes' CPU Time and GPU Time separately.
 
-Test both builds at 120 and 240 FPS with the reference profile. Report elapsed time and byte equality for each fragment and rate.
+Test both builds at 120 and 240 FPS with reference profile. Report elapsed time and byte equality per fragment and rate.
 
-Record the scope of the measured speedup and keep exploratory results separate from adopted optimizations.
+Record measured speedup scope and separate exploratory results from adopted optimizations.
 
-For playback regression checks, use the pinned build manifest. Run cumulative commits in chronological order and keep the runtime settings fixed across engine changes. Use the reference 16-pixel motion-vector grid and the same baseline for isolated changes. Measure decoder and video-output drops separately in the same media interval at 120 and 240 FPS. Save elapsed playback time and foreground and background CPU Time and GPU Time for each run. Use hidden, silent mpv with `vo=null` for this benchmark.
+For playback regressions, use pinned build manifest. Run cumulative commits chronologically with fixed runtime settings across engine changes. Use reference 16-pixel motion-vector grid and same baseline for isolated changes. Measure decoder and video-output drops separately in same media interval at 120 and 240 FPS. Per run, save elapsed playback time and foreground/background CPU Time and GPU Time. Benchmark with hidden, silent mpv and `vo=null`.
 
-To recheck an interrupted comparison, repeat the selected runs with their original settings and retain the retest measurements alongside the original series. Reuse completed runs with matching binaries, launcher and runtime settings. Record which runs were reused.
+Recheck interrupted comparisons by repeating selected runs with original settings and retaining retest data with original series. Reuse completed runs with matching binaries, launcher and runtime settings. Record reused runs.
 
-To assess an optimization in the current release, build both variants from the same commit and vary only the optimization under test. Use the same frame reference for both variants.
+Assess current-release optimization with both variants from same commit. Vary only tested optimization and use same frame reference.
 
-For changes to the interpolation calculation, use known intermediate source frames held out from the input. Compare how closely each engine reconstructs those frames using the same profile. Once the result is chosen, freeze it as the pixel reference for subsequent performance-only changes.
+For interpolation calculation changes, hold known intermediate source frames out of input. Compare each engine's reconstruction with same profile. Once chosen, freeze result as pixel reference for later performance-only changes.
 
-See the [README](README.md) for installation, usage and compatibility details.
+See [README](README.md) for installation, usage and compatibility.
