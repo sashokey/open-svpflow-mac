@@ -25,18 +25,18 @@ Open SVPflow adds motion-compensated frame interpolation to movie playback on Ap
 
 ## Guidelines for future changes
 
-- **Update these guidelines alongside every change.** Record affected behavior, scope and verification.
-- **Keep the fork focused.** Reproduce issue before changing engine. Keep playback policy and compatibility in launcher or graph when issue originates there.
+- **Update these guidelines alongside every change.** Record the affected scope.
+- **Keep the fork focused.** Keep playback policy and compatibility in launcher or graph when issue originates there.
 - **Keep settings consistent.** Derive controls and defaults from Python settings contract. Preserve settings-file semantics. Apply interpolation changes at next file boundary.
 - **Explain compatibility precisely.** Refer to SVPflow parameter docs. Describe preset and supported settings by actual behavior. Identify options this implementation cannot reproduce.
 - **Preserve the playback boundary.** Use local Unix-domain IPC for session control. Launcher makes no internet requests and has no telemetry or auto-updates. Start dependency installation at user's request. External mpv retains its capabilities.
 - **Launch playback separately from the interface.** Packaged app starts background-only playback controller via Launch Services so controller and mpv can outlive `Quit App`. Controller stops when mpv closes. Verify reopen during playback shows same session and closing mpv clears it. Automate with hidden, silent player.
 - **Size video before interpolation.** For viewport scaling, pause playback while mpv measures initial video area. Enable interpolation with fitted input graph in one filter update. Confirm startup after first interpolated frame. Run `tests/smoke_mpv.py` on extracted package to check startup and resize.
-- **Verify the behavior users see.** Measure interpolation throughput separately from decoding and display. For window changes, check native app on isolated runner, including restored window sizes and long settings pane scrolling. Publish packages after automated build and extracted-app checks pass.
+- **Verify the behavior users see.** Measure interpolation throughput separately from decoding and display. For window changes, check native app on isolated runner, including restored window sizes and long settings pane scrolling. Require extracted-app checks before publication.
 
 ## Publishing releases
 
-Use same numbered `vN` for GitHub tag and release title. Increment `N` each release, including prereleases. Set `version` in `.github/release.json` and use it in ZIP filename and localized app version label. Derive numeric macOS bundle fields from `N`. Publish via `.github/workflows/release.yml`. Verify tag points to tested commit and downloaded ZIP matches ARM64 CI package. Use `replacement` only with authorization to replace legacy ZIP and move its published tag. Pin existing tag commit and old asset name, then remove `replacement` for next release.
+Publish the ARM64 ZIP via `.github/workflows/release.yml`. Use `replacement` only with authorization to replace legacy ZIP and move its published tag. Pin existing tag commit and old asset name, then remove `replacement` for next release.
 
 ## Interpolation presets
 
