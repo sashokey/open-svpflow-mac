@@ -4,24 +4,11 @@
 
 Open SVPflow adds motion-compensated frame interpolation to movie playback on Apple Silicon. Fork uses [upstream open-svpflow 0.1.4](https://github.com/Z1xus/open-svpflow/tree/badc0de73b274d73bb8dad4affece877261338ce) and adds macOS launcher for user's installed mpv. Simplify interpolation setup while preserving normal mpv playback, scaling, subtitles, scripts and user settings.
 
-## What the fork adds
+## Engine and launcher boundaries
 
-- Fix for packed motion vectors with negative vertical component. Both readers restore horizontal component affected by signed vertical value.
-- Unaligned ARM64 loads for 4×4 SAD and SATD preserve exact motion-search costs for byte-aligned blocks. Remaining NEON implementation is upstream.
-- ARM64 NEON for six-tap cubic downsampling in Super. Both passes preserve integer weights, rounding and edge handling. Other samples use scalar path.
-- Precomputed cubic weights for 8-bit OpenCL shader 23 on Apple Silicon. Zero-origin 16-pixel field grid keeps texture reads and blend order with shared coordinates and weights.
-- Shared GPU motion-field sampling for compatible 8-bit YUV420 chroma planes with shader 23. Paired U/V dispatch reuses pixel sampling and rounding helpers. Check packed source offsets, matching plane parameters and optional-effect compatibility.
-- OpenCL frame transfer error handling waits for accepted transfers before returning frame buffers. If OpenCL can't confirm completion, abort host process to protect that memory.
-- Python launcher and VapourSynth graph validate settings, prepare frames and interpolate at requested rate. mpv input normalizer can fit processing size to rendered video while preserving aspect ratio. Graph crops any preparation padding.
-- SwiftUI launcher with file drop, playlist management, localized settings and compact playback-quality view. Independent mpv session keeps playing after launcher quits.
-- GitHub Actions build tests engine and launcher, exercises extracted app with external mpv and checks published ARM64 ZIP. ZIP contains one ad-hoc signed app bundle with launcher and plugins.
-
-## Decisions and ideas explored
-
-- **Reuse the engine.** Early work considered separate interpolation engine. Upstream was already viable on Apple Silicon, so fork focused on verified vector fix and playback integration.
-- **Keep playback dependencies external.** Considered bundling entire player stack for easier setup. Bundle launcher and plugins and check for Homebrew mpv, Python and VapourSynth. Users keep installed player and configuration.
-- **Build the GUI on the existing launcher.** CLI established playback and settings behavior. SwiftUI exposes controls without hand-editing JSON and shares CLI settings contract.
-- **Use the playback status to inform decisions.** Show recent playback quality and suggest lower target rate or lighter settings when suitable. Users choose settings. Interpolation changes apply from next file.
+- Preserve signed packed-vector decoding in both readers and exact search costs, weights, rounding and edges in ARM64 paths. Keep scalar fallback for other samples.
+- Preserve shader 23 zero-origin 16-pixel field sampling, shared coordinates and blend order. For paired 8-bit YUV420 chroma, validate packed offsets, plane compatibility and optional effects. Drain accepted OpenCL transfers before releasing frame buffers. Abort the host if completion cannot be confirmed.
+- Keep mpv, Python and VapourSynth external. Keep the SwiftUI controls on the CLI settings contract. Preserve video aspect ratio and crop graph preparation padding. Show recent playback quality and suggest a lower rate or lighter settings where appropriate. Leave settings changes to the user.
 
 ## Guidelines for future changes
 
