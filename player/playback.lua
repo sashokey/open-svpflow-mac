@@ -50,6 +50,12 @@ local function remove_session_files(runtime, attempt)
     os.remove(configuration)
     os.remove(runtime .. "/graph-" .. attempt .. ".json")
     os.remove(runtime .. "/mpv.sock")
+    local bundle = runtime .. "/mpv.app"
+    os.remove(bundle .. "/Contents/MacOS/mpv")
+    os.remove(bundle .. "/Contents/MacOS")
+    os.remove(bundle .. "/Contents/Info.plist")
+    os.remove(bundle .. "/Contents")
+    os.remove(bundle)
     local marker = runtime .. "/owner.json"
     local owner = read_json(marker)
     os.remove(marker)

@@ -5,6 +5,7 @@ local viewport_key
 local playback_ready = false
 local startup
 local interpolation_suspended = false
+local macos = mp.get_property("platform") == "darwin"
 local session_config = os.getenv("OPEN_SVPFLOW_SESSION")
 local local_session
 local fail_cli
@@ -16,6 +17,24 @@ end
 local function valid_size(width, height)
     return type(width) == "number" and type(height) == "number"
         and width >= 2 and height >= 2 and width < math.huge and height < math.huge
+end
+
+local function viewport_matches_window(osd)
+    if not macos or osd.par ~= 1 or not valid_size(osd.w, osd.h) then return true end
+    local video = mp.get_property_native("video-out-params", {})
+    local width, height = video.dw, video.dh
+    local window_scale = mp.get_property_number("current-window-scale", 0)
+    local backing_scale = 1
+    if mp.get_property_bool("options/hidpi-window-scale", false) then
+        backing_scale = mp.get_property_number("display-hidpi-scale", 0)
+    end
+    if not valid_size(width, height) or not (window_scale > 0 and window_scale < math.huge)
+        or not (backing_scale > 0 and backing_scale < math.huge) then return true end
+    if (video.rotate or 0) % 180 == 90 then width, height = height, width end
+    width = math.min(width, 16000)
+    local osd_scale = (osd.w / width + osd.h / height) / 2
+    local rounding = (backing_scale + 1) * (1 / width + 1 / height) / 2
+    return math.abs(osd_scale - window_scale * backing_scale) <= rounding
 end
 
 local function rendered_size(osd, unscaled)
@@ -137,18 +156,24 @@ local function configure(reset, activate)
     end
 end
 
-local resize_timer = mp.add_timeout(0.25, function()
+local resize_timer
+resize_timer = mp.add_timeout(0.25, function()
     local activate = startup and startup.waiting_for_viewport
     local osd = mp.get_property_native("osd-dimensions", {})
     local unscaled = mp.get_property("options/video-unscaled", "no")
     local crop = mp.get_property("options/video-crop", "")
+    local fullscreen = mp.get_property_bool("fullscreen", false)
     local key
     if valid_size(osd.w, osd.h) then
-        key = table.concat({osd.w, osd.h, unscaled, crop, mp.get_property("fullscreen", "no")}, ":")
+        key = table.concat({osd.w, osd.h, unscaled, crop, tostring(fullscreen)}, ":")
         if key == viewport_key and not activate then return end
     end
     local width, height = rendered_size(osd, unscaled)
     if not width and unscaled ~= "yes" and not activate then return end
+    if width and not activate and not fullscreen and crop == "" and not viewport_matches_window(osd) then
+        resize_timer:resume()
+        return
+    end
     viewport_key = key
     render_width, render_height = width, height
     configure(false, activate)

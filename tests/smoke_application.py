@@ -1,5 +1,6 @@
 import argparse
 import contextlib
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -303,6 +304,25 @@ def gui_pids(app):
     return result
 
 
+def process_coalitions(pid):
+    proc_pidinfo = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True).proc_pidinfo
+    proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int]
+    proc_pidinfo.restype = ctypes.c_int
+    proc_pidcoalitioninfo = 20
+    result = (ctypes.c_uint64 * 5)()
+    size = ctypes.sizeof(result)
+    if proc_pidinfo(pid, proc_pidcoalitioninfo, 0, result, size) != size:
+        raise OSError(ctypes.get_errno(), "Could not read the macOS coalitions for PID " + str(pid))
+    return tuple(result[:2])
+
+
+def assert_independent_player(launcher_coalitions, player_pid):
+    player_coalitions = process_coalitions(player_pid)
+    assert all(launcher != player for launcher, player in zip(launcher_coalitions, player_coalitions)), (
+        "mpv inherited the launcher coalitions", launcher_coalitions, player_coalitions
+    )
+
+
 def matches_gui_mode(value, mode):
     if value.get("running") is not True:
         return False
@@ -330,16 +350,27 @@ def cold_quit_app(app, resources, state, movies, environment):
     movie, following = movies
     record = client = None
     command = ["/usr/bin/open", "--env", "MPV_HOME=" + environment["MPV_HOME"], "-a", str(app)]
+    launched = subprocess.Popen([*command, "-n", "-W", str(movie)])
     try:
-        subprocess.run([*command, "-n", "-W", str(movie)], check=True, timeout=60)
+        pids = wait_for(lambda: gui_pids(app), "The cold launcher did not start")
+        launcher_coalitions = process_coalitions(pids[0])
+        assert launched.wait(timeout=60) == 0, "LaunchServices did not complete the cold launch"
         assert not gui_pids(app), "The cold launcher did not exit under Quit App"
         record, client = wait_for_started_session(resources, state, environment)
         player_pid = client.get("pid")
         assert record["pid"] == player_pid, "The hidden application left a separate playback controller"
+        assert_independent_player(launcher_coalitions, player_pid)
         listing = subprocess.check_output(["/bin/ps", "-axo", "args="], text=True, timeout=5)
         helper = str(app / "Contents/Helpers")
         backend_script = str(resources / "player/application.py")
         assert not any(helper in command or (backend_script in command and str(state) in command) for command in listing.splitlines()), "A launcher-owned process remained after Quit App"
+        runtime = Path(record["socket"]).parent
+        player_bundle = str(runtime / "mpv.app")
+        bootstrap = str(runtime / "launch.sock")
+        assert not any(
+            (command.strip().startswith("/usr/bin/open ") and player_bundle in command) or bootstrap in command
+            for command in listing.splitlines()
+        ), "A detached startup process remained after Quit App"
         start = client.get("playback-time")
         assert isinstance(start, (int, float))
 
@@ -365,6 +396,9 @@ def cold_quit_app(app, resources, state, movies, environment):
         for identifier in gui_pids(app):
             os.kill(identifier, signal.SIGTERM)
         wait_for(lambda: not gui_pids(app), "The owned cold-launch GUI did not close", timeout=5)
+        if launched.poll() is None:
+            launched.terminate()
+            launched.wait(timeout=3)
         stop_session(state, record, client)
 
 

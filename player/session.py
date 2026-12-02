@@ -3,12 +3,17 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import plistlib
 import queue
 import re
+import select
 import shutil
+import signal
 import socket
 import stat
+import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -16,6 +21,8 @@ from uuid import uuid4
 
 
 MAX_MESSAGE = 262144
+SOL_LOCAL = 0
+LOCAL_PEERPID = 2
 
 
 def private_directory(path):
@@ -324,6 +331,134 @@ def status(state_dir):
         return playback_failure(state_dir, consume=True) or {"ok": True, "status": "idle"}
 
 
+def stop_process(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=2)
+
+
+class DetachedPlayer:
+    def __init__(self, pid):
+        if pid <= 0:
+            raise RuntimeError("The launch channel did not identify an mpv process")
+        self.pid = pid
+        self.exited = False
+        self.events = select.kqueue()
+        try:
+            exit_event = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                       flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                       fflags=select.KQ_NOTE_EXIT)
+            self.events.control([exit_event], 0, 0)
+        except BaseException:
+            self.events.close()
+            raise
+
+    def stopped(self, timeout=0):
+        self.exited = self.exited or bool(self.events.control(None, 1, timeout))
+        return self.exited
+
+    def stop(self):
+        for requested_signal in (signal.SIGTERM, signal.SIGKILL):
+            if self.stopped():
+                return
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(self.pid, requested_signal)
+            if self.stopped(timeout=2):
+                return
+
+    def close(self):
+        self.events.close()
+
+
+def launch_detached_player(directory, command, environment, log, deadline):
+    bundle = directory / "mpv.app"
+    contents = bundle / "Contents"
+    executable = contents / "MacOS" / "mpv"
+    executable.parent.mkdir(parents=True)
+    executable.symlink_to(Path(sys.executable).resolve())
+    with (contents / "Info.plist").open("xb") as manifest:
+        plistlib.dump({
+            "CFBundleIdentifier": "org.opensvpflow.mac.player",
+            "CFBundlePackageType": "APPL",
+            "CFBundleExecutable": "mpv",
+            "CFBundleName": "mpv",
+            "LSUIElement": True,
+        }, manifest)
+
+    address = directory / "launch.sock"
+    opener = detached = None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+            listener.bind(str(address))
+            listener.listen(1)
+            listener.settimeout(0.1)
+            opener = subprocess.Popen([
+                "/usr/bin/open", "-n", "-g", "-a", str(bundle),
+                "--args", "-I", "-B", str(Path(__file__).resolve()), str(address),
+            ], stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            while time.monotonic() < deadline:
+                if opener.poll() not in (0, None):
+                    raise RuntimeError("LaunchServices could not start mpv; see playback.log")
+                try:
+                    connection, _ = listener.accept()
+                except TimeoutError:
+                    continue
+                with connection:
+                    connection.settimeout(max(0.1, deadline - time.monotonic()))
+                    pid_size = struct.calcsize("i")
+                    pid, = struct.unpack("i", connection.getsockopt(SOL_LOCAL, LOCAL_PEERPID, pid_size))
+                    detached = DetachedPlayer(pid)
+                    request = json.dumps({"command": command, "environment": environment})
+                    socket.send_fds(connection, [b"\0"], [log.fileno()])
+                    connection.sendall(request.encode())
+                    connection.shutdown(socket.SHUT_WR)
+                try:
+                    result = opener.wait(timeout=max(0.1, deadline - time.monotonic()))
+                except subprocess.TimeoutExpired as error:
+                    raise TimeoutError("LaunchServices did not finish starting mpv in time") from error
+                if result:
+                    raise RuntimeError("LaunchServices could not start mpv; see playback.log")
+                return detached
+        raise TimeoutError("LaunchServices did not start mpv in time")
+    except BaseException:
+        try:
+            if detached is not None:
+                detached.stop()
+        finally:
+            if detached is not None:
+                detached.close()
+            if opener is not None:
+                stop_process(opener)
+        raise
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            address.unlink()
+
+
+def exec_detached_player(address):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(8)
+        connection.connect(address)
+        _, descriptors, _, _ = socket.recv_fds(connection, 1, 1)
+        if not descriptors:
+            raise RuntimeError("The launch request did not include a log file")
+        log, = descriptors
+        try:
+            os.dup2(log, 1)
+            os.dup2(log, 2)
+        finally:
+            if log > 2:
+                os.close(log)
+        with connection.makefile("rb") as stream:
+            request = json.load(stream)
+    command = request["command"]
+    os.execve(command[0], command, request["environment"])
+
+
 def start_player(state_dir, bundle_root):
     from dependencies import inspect_environment, plugin_directory
     from launch import runtime_environment
@@ -338,6 +473,7 @@ def start_player(state_dir, bundle_root):
     socket_path = directory / "mpv.sock"
     identity = uuid4().hex
     process = None
+    detached = None
     try:
         atomic_json(directory / "owner.json", {"identity": identity})
         player = bundle_root / "player"
@@ -358,32 +494,39 @@ def start_player(state_dir, bundle_root):
         ]
         record = {"identity": identity, "socket": str(socket_path), "created": time.monotonic()}
         atomic_json(state_dir / "session.json", record)
-        descriptor = os.open(state_dir / "playback.log", os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(descriptor, "wb") as log:
-            process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=log,
-                                       stderr=log, close_fds=True, start_new_session=True)
-        record["pid"] = process.pid
-        atomic_json(state_dir / "session.json", record)
+        log_path = state_dir / "playback.log"
+        descriptor = os.open(log_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
         deadline = time.monotonic() + 8
+        with os.fdopen(descriptor, "wb") as log:
+            if application is not None and sys.platform == "darwin":
+                detached = launch_detached_player(directory, command, environment, log, deadline)
+            else:
+                process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=log,
+                                           stderr=log, close_fds=True, start_new_session=True)
+        record["pid"] = (detached if detached is not None else process).pid
+        atomic_json(state_dir / "session.json", record)
         while time.monotonic() < deadline:
             client = connect_player(record)
             if client is not None:
                 return client
-            if process.poll() is not None:
+            exited = detached.stopped() if detached is not None else process.poll() is not None
+            if exited:
                 raise RuntimeError("mpv exited before its control channel was ready; see playback.log")
             time.sleep(0.025)
         raise TimeoutError("mpv did not create its local control channel")
     except BaseException:
-        if process is not None and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=2)
-        clear_stale_player(state_dir, {})
-        shutil.rmtree(directory, ignore_errors=True)
+        try:
+            if detached is not None:
+                detached.stop()
+            if process is not None:
+                stop_process(process)
+        finally:
+            clear_stale_player(state_dir, {})
+            shutil.rmtree(directory, ignore_errors=True)
         raise
+    finally:
+        if detached is not None:
+            detached.close()
 
 
 def player_open_request(client, state_dir, files, action):
@@ -439,3 +582,7 @@ def open_files(state_dir, bundle_root, files, action="auto"):
                 with contextlib.suppress(OSError, RuntimeError, TimeoutError):
                     client.command(["quit"], timeout=1)
             client.close()
+
+
+if __name__ == "__main__":
+    exec_detached_player(sys.argv[1])

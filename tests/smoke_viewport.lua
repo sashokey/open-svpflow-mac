@@ -10,6 +10,7 @@ local function verify()
     local filters = {input, output, user_filter}
     local properties = {
         vf = filters,
+        platform = "darwin",
         ["track-list"] = {{type = "video", id = 1, ["demux-w"] = 3840, ["demux-h"] = 2160}},
         ["video-dec-params"] = {w = 3840, h = 2160},
         seekable = true,
@@ -96,6 +97,33 @@ local function verify()
     timer:fire()
     assert(input.params.graph:find("min(1920,1080*iw/ih)", 1, true), "A stale renderer size overrode the current video rectangle")
     assert(input.params.graph:find("min(1080,1920*ih/iw)", 1, true))
+    properties["video-out-params"] = {dw = 2449, dh = 1378, rotate = 0}
+    properties["current-window-scale"] = 1
+    properties["osd-dimensions"] = {w = 2449, h = 1378, ml = 0, mr = 0, mt = 0, mb = 0, par = 1}
+    observers["osd-dimensions"]()
+    timer:fire()
+    assert(input.params.graph:find("min(2449,1378*iw/ih)", 1, true))
+    local confirmed_updates = updates
+    properties["osd-dimensions"] = {w = 2505, h = 1409, ml = 0, mr = 0, mt = 0, mb = 0, par = 1}
+    observers["osd-dimensions"]()
+    timer:fire()
+    assert(updates == confirmed_updates, "A proposed output size rebuilt interpolation while the actual window stayed unchanged")
+    timer:fire()
+    assert(updates == confirmed_updates, "Retrying an unconfirmed size rebuilt interpolation")
+    properties["options/hidpi-window-scale"] = true
+    properties["display-hidpi-scale"] = 2
+    properties["current-window-scale"] = 0.5111
+    timer:fire()
+    assert(updates == confirmed_updates + 1 and input.params.graph:find("min(2505,1409*iw/ih)", 1, true),
+        "A confirmed Retina window resize did not update interpolation")
+    properties["video-out-params"] = {dw = 20000, dh = 1378, rotate = 0}
+    properties["current-window-scale"] = 0.30714
+    properties["osd-dimensions"] = {w = 2612, h = 1469, ml = 0, mr = 0, mt = 0, mb = 0, par = 1}
+    observers["osd-dimensions"]()
+    timer:fire()
+    assert(updates == confirmed_updates + 2 and input.params.graph:find("min(2612,1469*iw/ih)", 1, true),
+        "A real resize was rejected for a display width beyond mpv's scale limit")
+    properties["current-window-scale"] = nil
     user_filter.enabled = true
     events["video-reconfig"]()
     assert(input.params.graph == source_graph, "A downstream filter received unexpectedly scaled input")
