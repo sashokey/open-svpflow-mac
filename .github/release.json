@@ -1,6 +1,6 @@
 {
-  "version": "v15",
+  "version": "v16",
   "draft": false,
   "prerelease": false,
-  "notes": "### Playback\n\n- Keep mpv and its playback controller running when the launcher exits under Quit App. Reopening the launcher reconnects to the current movie.\n- Fix the startup freeze associated with losing the VideoToolbox decoder after the launcher exits. Closing mpv ends the playback session.\n\n### Verification\n\n- Added a cold Quit App regression check for playback progress, controller identity, and the current movie title after reopening."
+  "notes": "### Playback\n\n- Add independent **Exact** and **Fast level** controls in the main window and **Settings… → Interpolation**. Both views share the same values. Presets preserve the new settings, and edits apply when the next movie loads.\n- Run new playback sessions entirely in mpv after **Quit App**. The player retains the playlist, applies the latest interpolation settings for each file, and keeps recent **Now Playing** measurements for the current video.\n- Preserve drag-and-drop, subtitles, and the append, replace, and ask options. Reopening the launcher reconnects to the active player. Finishing the playlist or quitting mpv clears the session.\n\n### Verification\n\n- Cover cold launcher exit, automatic playlist advance, reconnect, interpolation failures, and temporary-file cleanup.\n\n### Repository maintenance\n\n- Remove repository-specific agent instructions.\n"
 }
