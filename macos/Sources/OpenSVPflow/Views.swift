@@ -1,6 +1,8 @@
 import SwiftUI
 import OpenSVPflowCore
 
+private let settingsControlWidth: CGFloat = 274
+
 struct MainView: View {
     @Bindable var model: AppModel
     var registerSettingsAction: ((OpenSettingsAction) -> Void)?
@@ -86,7 +88,7 @@ struct MainView: View {
                 }
             } else {
                 openArea
-                VStack(spacing: 11) {
+                VStack(spacing: 7) {
                     ForEach(model.playbackFields) { field in
                         SettingRow(field: field, model: model)
                     }
@@ -271,7 +273,8 @@ struct SettingsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonSizing(.flexible)
+                .frame(width: settingsControlWidth)
                 .disabled(model.busy)
             }
             .padding(.horizontal, 14)
@@ -293,7 +296,7 @@ struct SettingsView: View {
                     Text(AppText("App Language"))
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button(AppText("Change App Language…"), action: model.openLanguageSettings)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(width: settingsControlWidth, alignment: .leading)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
@@ -340,7 +343,7 @@ struct SettingRow: View {
                     .accessibilityHidden(true)
                 control
                     .labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(width: settingsControlWidth, alignment: .leading)
                     .disabled(!field.supported || model.busy)
             }
             if !field.help.isEmpty {
@@ -364,6 +367,13 @@ struct SettingRow: View {
                     Text(String(format: AppText("Custom (%@)"), value.text)).tag(value)
                 }
             }
+            .buttonSizing(.flexible)
+        case "boolean" where field.path == PlaybackModeSetting.exact.rawValue:
+            Picker(label, selection: binding) {
+                Text(AppText("On")).tag(JSONValue.bool(true))
+                Text(AppText("Off")).tag(JSONValue.bool(false))
+            }
+            .buttonSizing(.flexible)
         case "boolean":
             Toggle(label, isOn: Binding(get: { value.boolean ?? false }, set: { model.edit(field.path, value: .bool($0)) }))
         case "integer":
