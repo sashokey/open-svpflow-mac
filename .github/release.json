@@ -1,6 +1,6 @@
 {
-  "version": "v17",
+  "version": "v18",
   "draft": false,
   "prerelease": false,
-  "notes": "### Playback\n\n- Fix startup stutter after **Quit App**. mpv now starts in a separate macOS process group, keeping its VideoToolbox decoder active after the launcher exits.\n- Prevent unnecessary VapourSynth filter rebuilds when mpv reports temporary window dimensions. The launcher checks those dimensions against the actual window scale.\n- Clean up the detached player if startup fails.\n\n### Verification\n\n- Test cold **Quit App** for process separation and startup-process cleanup. Cover temporary window dimensions and genuine resizes.\n"
+  "notes": "### Interface\n\n- Give all pickers in the main window and Settings the same width.\n- Replace the **Exact** checkbox with a localized **On** / **Off** picker in the main window and **Settings → Interpolation**.\n- Tighten the spacing between playback controls so all three fit in the main window.\n"
 }
