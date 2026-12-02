@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — الأسرع";
 "1.5m — Less artifacts" = "1.5m — عيوب بصرية أقل";
 "10 — Blocks (CPU)" = "10 — كتل (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "إزالة الإطارات المكرّرة";
 "Error Diffusion" = "انتشار الخطأ";
 "Excellent" = "ممتاز";
+"Exact" = "دقيق";
+"Fast level" = "مستوى التسريع";
 "Fast pixel — Reduced super" = "بكسل سريع — صورة مرجعية مصغّرة";
 "Fixed FPS" = "معدل إطارات ثابت";
 "Frames interpolation mode" = "وضع استيفاء الإطارات";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "رُصدت مشكلات متفرقة في التشغيل.";
 "One-third monitor refresh" = "ثلث معدل تحديث الشاشة";
 "Open" = "فتح";
+"Off" = "إيقاف";
 "Open File…" = "فتح ملف…";
 "Opening Movie…" = "يجري فتح الفيلم…";
 "Ordered" = "مرتّب";

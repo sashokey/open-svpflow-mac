@@ -10,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from unittest.mock import patch
 
 from smoke_mpv import write_video
 from smoke_plugins import check_intermediate
@@ -127,6 +126,27 @@ def playlist(client):
     return [value["filename"] for value in client.get("playlist", [])]
 
 
+def lua_playback_contract(resources, directory, files):
+    from settings_api import INTERPOLATION_DEFAULTS
+
+    scratch = directory / "lua playback probe"
+    scratch.mkdir()
+    subtitle = scratch / "caption.srt"
+    subtitle.touch()
+    config = {
+        "state": str(scratch), "runtime": str(scratch), "identity": "isolated-probe",
+        "quality": str(resources / "player/playback_quality.lua"), "module": str(resources / "player/playback.lua"),
+        "graph": str(resources / "player/graph.vpy"), "plugins": str(resources.parent / "Frameworks"),
+        "normalizer": "fixture", "defaults": INTERPOLATION_DEFAULTS,
+        "first": str(files[0]), "second": str(files[1]), "subtitle": str(subtitle),
+    }
+    subprocess.run([
+        "mpv", "--no-config", "--load-scripts=no", "--vo=null", "--force-window=no", "--idle=yes",
+        "--script=" + str(Path(__file__).with_name("smoke_playback.lua")),
+    ], env=dict(os.environ, OPEN_SVPFLOW_TEST_PLAYBACK=json.dumps(config)), check=True, timeout=10)
+    print("PASS: Lua queue confirmation, subtitle drop, ask/cancel and rolling playback statistics", flush=True)
+
+
 def same_media_path(actual, expected):
     if not actual:
         return False
@@ -157,6 +177,8 @@ def stop_session(state, record, client):
 
 
 def headless_session(resources, directory, files, environment):
+    from policy import decode_payload
+
     state = directory / "headless state"
     state.mkdir(mode=0o700)
     document = backend(resources, state, "settings-get", environment=environment)["document"]
@@ -168,10 +190,11 @@ def headless_session(resources, directory, files, environment):
         result = backend(resources, state, "open", {"files": [str(path) for path in files[:2]]}, environment)
         assert result["status"] == "started" and result["after_start"] == "quit_app", result
         record, client = client_for(state)
-        worker_pid, player_pid = record["pid"], client.get("pid")
-        assert alive(worker_pid) and alive(player_pid)
+        player_pid = client.get("pid")
+        assert record["pid"] == player_pid, "The playback session still requires a separate resident process"
+        assert alive(player_pid)
         assert backend(resources, state, "status", environment=environment)["status"] == "started"
-        assert json.loads((state / "session.json").read_text())["pid"] == worker_pid
+        assert json.loads((state / "session.json").read_text())["pid"] == player_pid
         assert client.get("pid") == player_pid
         assert_playlist(client, files[:2])
         def playback_status():
@@ -186,6 +209,9 @@ def headless_session(resources, directory, files, environment):
         before_filters = client.get("vf")
         document["playback"]["fps"] = "72"
         document["preferences"]["new_files"] = "ask"
+        for stage in ("super", "analyse", "smooth"):
+            document["interpolation"]["native"][stage]["fast"] = 1
+        document["interpolation"]["native"]["analyse"]["exact"] = False
         backend(resources, state, "settings-save", {"document": document}, environment)
         assert client.get("vf") == before_filters, "Settings changed the current movie graph"
         assert playback_status().get("target_fps") == 48, "Settings changed the current target in the playback status"
@@ -201,11 +227,17 @@ def headless_session(resources, directory, files, environment):
         client.command(["set_property", "pause", False])
         wait_for(lambda: "interpolation target 72 FPS" in (state / "playback.log").read_text(errors="replace"), "The next file did not generate the requested 72 FPS graph")
         wait_for(lambda: playback_status().get("target_fps") == 72, "The next file's status did not report the new target")
+        previous = next(value["params"]["user-data"] for value in before_filters if value["label"] == "svp-interpolate")
+        current = next(value["params"]["user-data"] for value in client.get("vf") if value["label"] == "svp-interpolate")
+        assert decode_payload(previous)["settings"]["native"] == {"super": {}, "analyse": {}, "smooth": {}}
+        assert decode_payload(current)["settings"]["native"] == {"super": {"fast": 1}, "analyse": {"fast": 1, "exact": False}, "smooth": {"fast": 1}}
         replaced = backend(resources, state, "open", {"files": [str(files[2])], "action": "replace"}, environment)
         assert replaced["status"] == "started"
         assert_playlist(client, files[2:])
         assert client.get("pid") == player_pid
-        print("PASS: first frames, detached worker, reconnect without second mpv, ordered queue, ask/cancel/append/replace, current-file stability and next-file settings", flush=True)
+        client.command(["set_property", "loop-file", "no"])
+        wait_for(lambda: client.closed, "The player stayed running after the last file")
+        print("PASS: first frames, one player, reconnect, ordered queue, ask/cancel/append/replace, current-file stability and next-file settings", flush=True)
     finally:
         try:
             stop_session(state, record, client)
@@ -219,7 +251,7 @@ def headless_session(resources, directory, files, environment):
 
 
 def interpolation_failures(resources, directory, files, configuration):
-    from session import PlaybackSession, read_json
+    from session import read_json
     from settings_api import default_document, save_document
 
     state = directory / "failure state"
@@ -229,36 +261,34 @@ def interpolation_failures(resources, directory, files, configuration):
     document["playback"].update(rate="fixed", fps="48")
     save_document(settings, document)
 
-    with patch.dict(os.environ, {"MPV_HOME": str(configuration)}):
-        with tempfile.TemporaryDirectory(prefix="osvp-fail-", dir="/private/tmp") as runtime:
-            owner = PlaybackSession(state, resources, runtime, notify=lambda root: None)
-            try:
-                assert owner.open([str(file) for file in files[:2]])["status"] == "started"
-                document["playback"]["fps"] = "24"
-                save_document(settings, document)
-                owner.client.command(["playlist-next", "force"])
-                wait_for(owner.stopped.is_set, "The session continued after failing to interpolate the next file")
-                failure = read_json(state / "event.json")
-                assert failure["file_title"] == files[1].name, failure
-                assert failure["rate_error"] and "must be higher" in failure["message"], failure
-                assert owner.process.wait(timeout=5) == 0
-            finally:
-                owner.close()
-
-        document["playback"]["fps"] = "48"
+    environment = dict(os.environ, MPV_HOME=str(configuration), XDG_CONFIG_HOME=str(directory / "user configuration"))
+    record = client = None
+    try:
+        assert backend(resources, state, "open", {"files": [str(file) for file in files[:2]]}, environment)["status"] == "started"
+        record, client = client_for(state)
+        document["playback"]["fps"] = "24"
         save_document(settings, document)
-        with tempfile.TemporaryDirectory(prefix="osvp-retry-", dir="/private/tmp") as runtime:
-            owner = PlaybackSession(state, resources, runtime, notify=lambda root: None)
-            try:
-                assert owner.open([str(files[2])])["status"] == "started"
-                owner.client.command(["vf", "remove", "@svp-interpolate"])
-                wait_for(owner.stopped.is_set, "The session continued after losing the interpolation filter")
-                failure = read_json(state / "event.json")
-                assert failure["file_title"] == files[2].name, failure
-                assert "filter failed or was disabled" in failure["message"], failure
-                assert owner.process.wait(timeout=5) == 0
-            finally:
-                owner.close()
+        client.command(["playlist-next", "force"])
+        wait_for(lambda: client.closed, "The session continued after failing to interpolate the next file")
+        failure = read_json(state / "event.json")
+        assert failure["file_title"] == files[1].name, failure
+        assert failure["rate_error"] and "must be higher" in failure["message"], failure
+    finally:
+        stop_session(state, record, client)
+
+    document["playback"]["fps"] = "48"
+    save_document(settings, document)
+    record = client = None
+    try:
+        assert backend(resources, state, "open", {"files": [str(files[2])]}, environment)["status"] == "started"
+        record, client = client_for(state)
+        client.command(["vf", "remove", "@svp-interpolate"])
+        wait_for(lambda: client.closed, "The session continued after losing the interpolation filter")
+        failure = read_json(state / "event.json")
+        assert failure["file_title"] == files[2].name, failure
+        assert "filter failed or was disabled" in failure["message"], failure
+    finally:
+        stop_session(state, record, client)
     print("PASS: incompatible next file and filter loss closed mpv, reported the reason, and allowed a fresh session", flush=True)
 
 
@@ -296,14 +326,20 @@ def gui_mode(app, probe, mode):
     return value if matches_gui_mode(value, mode) else False
 
 
-def cold_quit_app(app, resources, state, movie, environment):
+def cold_quit_app(app, resources, state, movies, environment):
+    movie, following = movies
     record = client = None
     command = ["/usr/bin/open", "--env", "MPV_HOME=" + environment["MPV_HOME"], "-a", str(app)]
     try:
         subprocess.run([*command, "-n", "-W", str(movie)], check=True, timeout=60)
         assert not gui_pids(app), "The cold launcher did not exit under Quit App"
         record, client = wait_for_started_session(resources, state, environment)
-        worker_pid, player_pid = record["pid"], client.get("pid")
+        player_pid = client.get("pid")
+        assert record["pid"] == player_pid, "The hidden application left a separate playback controller"
+        listing = subprocess.check_output(["/bin/ps", "-axo", "args="], text=True, timeout=5)
+        helper = str(app / "Contents/Helpers")
+        backend_script = str(resources / "player/application.py")
+        assert not any(helper in command or (backend_script in command and str(state) in command) for command in listing.splitlines()), "A launcher-owned process remained after Quit App"
         start = client.get("playback-time")
         assert isinstance(start, (int, float))
 
@@ -312,13 +348,19 @@ def cold_quit_app(app, resources, state, movie, environment):
             return isinstance(position, (int, float)) and position >= start + 15
 
         wait_for(advancing, "Playback did not continue while the launcher was closed", timeout=28)
+        assert backend(resources, state, "open", {"files": [str(following)], "action": "append"}, environment)["status"] == "queued"
+        client.command(["set_property", "loop-file", "no"])
+        client.command(["seek", client.get("duration") - 0.75, "absolute"])
+        wait_for(lambda: same_media_path(client.get("path"), following)
+                 and client.get("user-data/open-svpflow/status", {}).get("playback", {}).get("title") == following.name,
+                 "The player did not automatically advance before the launcher reopened")
         subprocess.run(command, check=True, timeout=5)
         wait_for(lambda: gui_pids(app), "The launcher did not reopen")
         resumed = backend(resources, state, "status", environment=environment)
-        assert resumed["status"] == "started" and resumed["playback"]["title"] == movie.name, resumed
-        assert json.loads((state / "session.json").read_text())["pid"] == worker_pid
+        assert resumed["status"] == "started" and resumed["playback"]["title"] == following.name, resumed
+        assert json.loads((state / "session.json").read_text())["pid"] == player_pid
         assert client.get("pid") == player_pid
-        print("PASS: cold Quit App kept playback advancing and the reopened launcher found the same movie", flush=True)
+        print("PASS: cold Quit App left only mpv, advanced the playlist, and reconnected to the next movie", flush=True)
     finally:
         for identifier in gui_pids(app):
             os.kill(identifier, signal.SIGTERM)
@@ -338,7 +380,7 @@ def gui_lifetime(app, resources, directory, files, configuration, environment):
     document["playback"].update(rate="fixed", fps="48")
     document["preferences"]["after_start"] = "quit_app"
     backend(resources, state, "settings-save", {"document": document}, environment)
-    cold_quit_app(app, resources, state, files[0], environment)
+    cold_quit_app(app, resources, state, files[:2], environment)
     document["preferences"]["after_start"] = "keep_open"
     backend(resources, state, "settings-save", {"document": document}, environment)
     probe = directory / "gui-runtime-probe"
@@ -354,7 +396,8 @@ def gui_lifetime(app, resources, directory, files, configuration, environment):
         ]
         launched = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         record, client = wait_for_started_session(resources, state, environment)
-        worker_pid, player_pid = record["pid"], client.get("pid")
+        player_pid = client.get("pid")
+        assert record["pid"] == player_pid
         first = wait_for(lambda: gui_mode(app, probe, "keep_open"), "Keep Window Open did not leave a regular GUI with a visible window", timeout=30)
         observed_pids.update(gui_pids(app))
         print("PASS: Keep Window Open actual runtime metadata: " + json.dumps(first), flush=True)
@@ -368,7 +411,7 @@ def gui_lifetime(app, resources, directory, files, configuration, environment):
             return gui_mode(app, probe, "menu_bar")
         second = wait_for(menu_bar_mode, "Move to Menu Bar did not leave an accessory GUI without a main window", timeout=30)
         assert_playlist(client, files[:2])
-        assert json.loads((state / "session.json").read_text())["pid"] == worker_pid
+        assert json.loads((state / "session.json").read_text())["pid"] == player_pid
         assert client.get("pid") == player_pid
         print("PASS: Move to Menu Bar actual runtime metadata: " + json.dumps(second), flush=True)
         document["preferences"]["after_start"] = "quit_app"
@@ -381,16 +424,16 @@ def gui_lifetime(app, resources, directory, files, configuration, environment):
         output, errors = launched.communicate(timeout=2)
         assert launched.returncode == 0, output + errors
         assert observed_pids and not gui_pids(app), "The actual GUI process did not exit under Quit App"
-        assert alive(worker_pid) and alive(player_pid)
+        assert alive(player_pid)
         assert_playlist(client, files)
         assert backend(resources, state, "status", environment=environment)["status"] == "started"
         subprocess.run(["/usr/bin/open", "--env", "MPV_HOME=" + str(configuration), "-a", str(app)], check=True, timeout=5)
         wait_for(lambda: gui_pids(app), "The GUI did not reopen")
         time.sleep(2)
         observed_pids.update(gui_pids(app))
-        assert json.loads((state / "session.json").read_text())["pid"] == worker_pid
+        assert json.loads((state / "session.json").read_text())["pid"] == player_pid
         assert client.get("pid") == player_pid
-        print("PASS: LaunchServices file-open, actual GUI process exit, playback survival and reopen attached to the same worker/mpv", flush=True)
+        print("PASS: LaunchServices file-open, actual GUI exit, playback survival and reopen attached to the same mpv", flush=True)
     except Exception:
         if gui_stderr.exists():
             print("Application stderr:\n" + gui_stderr.read_text(errors="replace")[-4096:], flush=True)
@@ -433,9 +476,18 @@ def main():
         assert inspection.get("ready"), inspection
         intermediate_pixels(resources)
         files, configuration = make_fixtures(directory)
-        environment = dict(os.environ, MPV_HOME=str(configuration))
-        headless_session(resources, directory, files, environment)
-        interpolation_failures(resources, directory, files, configuration)
+        mirrored = directory / "user configuration" / "mpv"
+        mirrored.mkdir(parents=True)
+        sentinel = mirrored / "protected.txt"
+        sentinel.write_text("A real mpv configuration must survive removal of its session link.")
+        environment = dict(os.environ, MPV_HOME=str(configuration), XDG_CONFIG_HOME=str(mirrored.parent))
+        headless = directory / "Resources"
+        shutil.copytree(resources / "player", headless / "player")
+        shutil.copytree(resources.parent / "Frameworks", directory / "Frameworks")
+        lua_playback_contract(headless, directory, files)
+        headless_session(headless, directory, files, environment)
+        assert sentinel.is_file(), "Session shutdown followed the user's mpv configuration link"
+        interpolation_failures(headless, directory, files, configuration)
         if options.gui:
             gui_lifetime(app, resources, directory, files, configuration, environment)
 

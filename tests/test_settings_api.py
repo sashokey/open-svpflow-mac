@@ -27,6 +27,48 @@ class SettingsApiTests(unittest.TestCase):
         document["interpolation"].update(change)
         return {key: json.loads(value) for key, value in module.policy.engine_options(module.playback_settings(document), Fraction(24), Fraction(120), 8).items()}
 
+    def test_exact_and_fast_level_are_shared_playback_controls(self):
+        fields = [field for field in api().describe_settings()["fields"] if field["group"] == "Playback"]
+        self.assertEqual([field["path"] for field in fields], ["playback.rate", "playback.fps", "playback.exact", "playback.fast_level"])
+        self.assertEqual((fields[2]["label"], fields[2]["kind"]), ("Exact", "boolean"))
+        self.assertEqual((fields[3]["label"], fields[3]["kind"]), ("Fast level", "choice"))
+        self.assertEqual([(option["value"], option["label"]) for option in fields[3]["options"]], [(0, "Off"), (1, "1"), (2, "2"), (3, "3")])
+
+    def test_exact_and_fast_change_only_their_native_options(self):
+        module = api()
+        presets = ({}, {"fi_mode": 5, "fi_precision": 4, "mv_grid": 16, "output_bits": 8})
+        for preset in presets:
+            for backend in ("cpu", "gpu"):
+                baseline = self.options(**preset, backend=backend)
+                self.assertIs(baseline["analyse"].pop("exact"), True)
+                for exact in (False, True):
+                    for fast in range(4):
+                        with self.subTest(preset=preset, backend=backend, exact=exact, fast=fast):
+                            native = {"super": {"fast": fast}, "analyse": {"fast": fast, "exact": exact}, "smooth": {"fast": fast}}
+                            options = self.options(**preset, backend=backend, native=native)
+                            self.assertIs(options["analyse"].pop("exact"), exact)
+                            self.assertEqual([options[stage].pop("fast") for stage in ("super", "analyse", "smooth")], [fast] * 3)
+                            self.assertEqual(options, baseline)
+
+    def test_graph_uses_saved_document_snapshot_from_player(self):
+        module = api()
+        document = module.default_document()
+        document["playback"].update(rate="fixed", fps="72")
+        document["interpolation"]["native"]["analyse"]["exact"] = False
+        raw = json.dumps(document)
+        document["playback"]["fps"] = "120"
+        payload = module.policy.decode_payload(json.dumps({"schema": 2, "plugins": "/local/plugins", "document": raw, "attempt": 7}))
+        self.assertEqual(payload["attempt"], 7)
+        self.assertEqual(payload["plugins"], "/local/plugins")
+        self.assertEqual(payload["fps"], "72")
+        self.assertIs(payload["settings"]["native"]["analyse"]["exact"], False)
+
+    def test_graph_rejects_duplicate_fields_in_player_document(self):
+        module = api()
+        payload = {"schema": 2, "plugins": "/local/plugins", "document": '{"schema":2,"schema":1}', "attempt": 1}
+        with self.assertRaisesRegex(ValueError, "Duplicate settings key"):
+            module.policy.decode_payload(json.dumps(payload))
+
     def test_defaults_are_independent_and_preferences_survive_save(self):
         module = api()
         first = module.default_document()

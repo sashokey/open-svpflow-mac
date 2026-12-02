@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — 最快";
 "1.5m — Less artifacts" = "1.5m — 较少伪影";
 "10 — Blocks (CPU)" = "10 — 分块（CPU）";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "移除重复帧";
 "Error Diffusion" = "误差扩散";
 "Excellent" = "极佳";
+"Exact" = "精确";
+"Fast level" = "加速级别";
 "Fast pixel — Reduced super" = "快速整像素 — 精简 Super";
 "Fixed FPS" = "固定帧率";
 "Frames interpolation mode" = "帧插值模式";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "检测到偶发的播放问题。";
 "One-third monitor refresh" = "显示器刷新率的三分之一";
 "Open" = "打开";
+"Off" = "关闭";
 "Open File…" = "打开文件…";
 "Opening Movie…" = "正在打开影片…";
 "Ordered" = "有序抖动";

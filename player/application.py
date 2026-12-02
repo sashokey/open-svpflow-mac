@@ -55,13 +55,10 @@ def dispatch(command, value, state_dir, bundle_root):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description="Open SVPflow application backend")
-    parser.add_argument("command", choices=("describe", "settings-get", "settings-save", "check", "install-script", "open", "status", "serve"))
+    parser.add_argument("command", choices=("describe", "settings-get", "settings-save", "check", "install-script", "open", "status"))
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--bundle-root", type=Path, required=True)
     options = parser.parse_args(arguments)
-    if options.command == "serve":
-        session.serve(options.state_dir, options.bundle_root)
-        return 0
     try:
         state_dir = session.private_directory(options.state_dir)
         result = dispatch(options.command, request_input(), state_dir, options.bundle_root.resolve())

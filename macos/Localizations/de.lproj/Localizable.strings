@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — Am schnellsten";
 "1.5m — Less artifacts" = "1.5m — Weniger Artefakte";
 "10 — Blocks (CPU)" = "10 — Blöcke (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "Doppelte Frames entfernen";
 "Error Diffusion" = "Fehlerdiffusion";
 "Excellent" = "Ausgezeichnet";
+"Exact" = "Exakt";
+"Fast level" = "Beschleunigungsstufe";
 "Fast pixel — Reduced super" = "Schneller Pixelmodus — reduzierter Super-Clip";
 "Fixed FPS" = "Feste Bildrate";
 "Frames interpolation mode" = "Modus für die Frame-Interpolation";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "Gelegentliche Wiedergabeprobleme erkannt.";
 "One-third monitor refresh" = "Ein Drittel der Bildschirmfrequenz";
 "Open" = "Öffnen";
+"Off" = "Aus";
 "Open File…" = "Datei öffnen …";
 "Opening Movie…" = "Film öffnen …";
 "Ordered" = "Geordnet";

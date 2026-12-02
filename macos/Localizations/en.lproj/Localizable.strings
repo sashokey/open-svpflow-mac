@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — Fastest";
 "1.5m — Less artifacts" = "1.5m — Less artifacts";
 "10 — Blocks (CPU)" = "10 — Blocks (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "Duplicate frames removal";
 "Error Diffusion" = "Error Diffusion";
 "Excellent" = "Excellent";
+"Exact" = "Exact";
+"Fast level" = "Fast level";
 "Fast pixel — Reduced super" = "Fast pixel — Reduced super";
 "Fixed FPS" = "Fixed FPS";
 "Frames interpolation mode" = "Frames interpolation mode";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "Occasional playback issues detected.";
 "One-third monitor refresh" = "One-third monitor refresh";
 "Open" = "Open";
+"Off" = "Off";
 "Open File…" = "Open File…";
 "Opening Movie…" = "Opening Movie…";
 "Ordered" = "Ordered";

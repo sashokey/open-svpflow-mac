@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — দ্রুততম";
 "1.5m — Less artifacts" = "1.5m — কম আর্টিফ্যাক্ট";
 "10 — Blocks (CPU)" = "10 — ব্লক (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "একই ফ্রেম বারবার এলে তা সরানো";
 "Error Diffusion" = "এরর ডিফিউশন";
 "Excellent" = "চমৎকার";
+"Exact" = "নির্ভুল";
+"Fast level" = "দ্রুততার স্তর";
 "Fast pixel — Reduced super" = "দ্রুত পিক্সেল — ছোট super";
 "Fixed FPS" = "নির্দিষ্ট FPS";
 "Frames interpolation mode" = "ফ্রেম ইন্টারপোলেশনের মোড";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "মাঝে মাঝে প্লেব্যাকে সমস্যা দেখা গেছে।";
 "One-third monitor refresh" = "মনিটরের রিফ্রেশ রেটের এক-তৃতীয়াংশ";
 "Open" = "খুলুন";
+"Off" = "বন্ধ";
 "Open File…" = "ফাইল খুলুন…";
 "Opening Movie…" = "সিনেমা খোলা হচ্ছে…";
 "Ordered" = "ক্রমবদ্ধ";

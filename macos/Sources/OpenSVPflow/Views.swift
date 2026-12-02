@@ -324,7 +324,7 @@ struct SettingRow: View {
     let field: SettingDescriptor
     @Bindable var model: AppModel
 
-    private var value: JSONValue { model.document.value(at: field.path) ?? .null }
+    private var value: JSONValue { model.settingValue(field.path) ?? .null }
     private var binding: Binding<JSONValue> {
         Binding(get: { value }, set: { model.edit(field.path, value: $0) })
     }
@@ -358,7 +358,9 @@ struct SettingRow: View {
         case "choice":
             Picker(label, selection: binding) {
                 ForEach(field.options) { option in Text(AppText(option.label)).tag(option.value) }
-                if !field.options.contains(where: { $0.value == value }) {
+                if field.path == PlaybackModeSetting.fastLevel.rawValue && value == PlaybackModeSetting.custom {
+                    Text(AppText("Custom")).tag(value).disabled(true)
+                } else if !field.options.contains(where: { $0.value == value }) {
                     Text(String(format: AppText("Custom (%@)"), value.text)).tag(value)
                 }
             }

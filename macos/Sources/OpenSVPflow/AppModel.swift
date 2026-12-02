@@ -186,10 +186,18 @@ final class AppModel {
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
 
+    func settingValue(_ path: String) -> JSONValue? {
+        PlaybackModeSetting(rawValue: path)?.value(in: document) ?? document.value(at: path)
+    }
+
     func edit(_ path: String, value: JSONValue) {
         do {
             var snapshot = document
-            try snapshot.set(value, at: path)
+            if let mode = PlaybackModeSetting(rawValue: path) {
+                try mode.set(value, in: &snapshot)
+            } else {
+                try snapshot.set(value, at: path)
+            }
             saveEdit(snapshot, editingFixedFPS: path == "playback.fps")
         } catch { present("This setting could not be changed.") }
     }
@@ -198,11 +206,15 @@ final class AppModel {
         guard preset != .custom, preset != interpolationPreset else { return }
         do {
             var snapshot = document
+            let exact = PlaybackModeSetting.exact.value(in: document)
             for field in presetFields {
                 guard let value = preset.value(for: field.path, defaults: settingsDefaults) else {
                     throw JSONValueError.invalidPath(field.path)
                 }
                 try snapshot.set(value, at: field.path)
+            }
+            if PlaybackModeSetting.exact.value(in: snapshot) != exact {
+                try PlaybackModeSetting.exact.set(exact, in: &snapshot)
             }
             saveEdit(snapshot, editingFixedFPS: false)
         } catch { present("This setting could not be changed.") }

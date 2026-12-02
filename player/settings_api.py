@@ -146,6 +146,10 @@ def load_document(path=None):
     with os.fdopen(descriptor, "rb") as stream:
         policy.need(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Settings must be a regular file")
         raw = stream.read(131073)
+    return decode_document(raw)
+
+
+def decode_document(raw):
     policy.need(0 < len(raw) <= 131072, "Settings document is too large or empty")
     def pairs(items):
         result = {}
@@ -321,6 +325,8 @@ def describe_settings():
         field("interpolation." + key, label, "text", "Advanced", help="auto or a positive integer; use auto unless tuning against the installed mpv.")
     field("playback.rate", "Target frame rate", "choice", "Playback", [(key, label) for key, label in (("monitor", "Monitor refresh rate"), ("monitor_half", "Half monitor refresh"), ("monitor_third", "One-third monitor refresh"), ("source_2", "Source ×2"), ("source_2_5", "Source ×2.5"), ("source_3", "Source ×3"), ("source_4", "Source ×4"), ("source_5", "Source ×5"), ("fixed", "Fixed FPS"))])
     field("playback.fps", "Fixed FPS", "text", "Playback", help="A positive integer, decimal or fraction, such as 120000/1001.")
+    field("playback.exact", "Exact", "boolean", "Playback")
+    field("playback.fast_level", "Fast level", "choice", "Playback", [(0, "Off"), (1, "1"), (2, "2"), (3, "3")])
     field("preferences.new_files", "New files during playback", "choice", "Behavior", [("append", "Add to Queue"), ("replace", "Replace Playlist"), ("ask", "Ask Every Time")])
     field("preferences.after_start", "After Playback Starts", "choice", "Behavior", [("quit_app", "Quit App"), ("menu_bar", "Move to Menu Bar"), ("keep_open", "Keep Window Open")])
     return {"schema": 2, "defaults": default_document(), "fields": fields, "limitations": list(LIMITATIONS)}

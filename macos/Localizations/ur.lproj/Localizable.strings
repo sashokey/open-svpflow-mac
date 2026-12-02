@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — تیز ترین";
 "1.5m — Less artifacts" = "1.5m — کم نقائص";
 "10 — Blocks (CPU)" = "10 — بلاکس (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "یکساں فریم ہٹانا";
 "Error Diffusion" = "خطا کا پھیلاؤ";
 "Excellent" = "بہترین";
+"Exact" = "عین";
+"Fast level" = "رفتار کی سطح";
 "Fast pixel — Reduced super" = "تیز پکسل — چھوٹا Super کلپ";
 "Fixed FPS" = "مقررہ FPS";
 "Frames interpolation mode" = "فریم انٹرپولیشن کا موڈ";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "پلے بیک میں کبھی کبھار مسائل دیکھے گئے۔";
 "One-third monitor refresh" = "مانیٹر کے ریفریش ریٹ کا ایک تہائی";
 "Open" = "کھولیں";
+"Off" = "بند";
 "Open File…" = "فائل کھولیں…";
 "Opening Movie…" = "فلم کھولی جا رہی ہے…";
 "Ordered" = "ترتیب وار";

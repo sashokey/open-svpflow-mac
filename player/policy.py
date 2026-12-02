@@ -296,7 +296,10 @@ def encode_payload(value):
 
 
 def decode_payload(value):
-    need(type(value) is str and 0 < len(value) <= 131072, "Invalid graph settings payload")
+    need(type(value) is str and value, "Invalid graph settings payload")
+    if value.startswith("{"):
+        return decode_player_payload(value)
+    need(len(value) <= 131072, "Invalid graph settings payload")
     data = json.loads(base64.b64decode(value.encode("ascii"), altchars=b"-_", validate=True))
     need(type(data) is dict, "Invalid graph payload")
     data.pop("profile", None)
@@ -309,6 +312,24 @@ def decode_payload(value):
     data["settings"] = validate_settings(data["settings"])
     need(type(data["plugins"]) is str and type(data["fps"]) is str, "Invalid graph paths or rate")
     return data
+
+
+def decode_player_payload(value):
+    need(len(value) <= 6 * 131072 + 4096, "Invalid graph settings payload")
+    data = json.loads(value)
+    closed(data, ("schema", "plugins", "document", "attempt"), "graph payload")
+    need(type(data["schema"]) is int and data["schema"] == 2, "Unsupported graph settings payload")
+    need(type(data["plugins"]) is str and type(data["document"]) is str, "Invalid graph settings document")
+    attempt = data["attempt"]
+    bounded_int(attempt, 1, NATIVE_INT_MAX, "playback attempt")
+    api = settings_api()
+    try:
+        document = api.decode_document(data["document"].encode("utf-8"))
+    except ValueError as error:
+        write_graph_report(attempt, {"message": str(error)})
+        raise
+    return {"schema": 2, "plugins": data["plugins"], "attempt": attempt,
+            "settings": api.playback_settings(document), "fps": api.rate_argument(document)}
 
 
 def graph_attempt(attempt):
@@ -334,16 +355,14 @@ def write_graph_report(attempt, result):
             temporary.unlink(missing_ok=True)
 
 
-def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), start=None, duration=None, *, attempt=None):
-    need(type(mpv) is str and mpv, "External mpv executable is required")
-    text = str(movie)
-    need(text and not any(ord(char) < 32 for char in text), "A movie source without control characters is required")
-    media = text
-    if text != "-" and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text) is None:
-        media = Path(text).expanduser().resolve()
-        need(media.is_file(), "A readable local movie file is required")
+def input_video_graph():
+    formats = "|".join("yuv" + chroma + "p" + depth for chroma in ("420", "422", "444") for depth in ("", "9le", "10le", "12le", "14le", "16le"))
+    matrices = "bt709|bt2020nc|bt2020c|smpte170m|bt470bg|smpte240m|fcc|ycgco|ictcp"
+    return "scale=w=iw:h=ih,format=pix_fmts=" + formats + ":color_spaces=" + matrices + ":color_ranges=tv|pc"
+
+
+def interpolation_filters(graph, plugins, settings, fps="auto", *, attempt=None):
     settings = validate_settings(settings)
-    argv = [mpv, "--hr-seek-framedrop=no"]
     plugins = plugin_paths(plugins)[0].parent
     graph = Path(graph).resolve()
     need(graph.is_file(), "VapourSynth graph is unavailable")
@@ -356,11 +375,21 @@ def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), st
     filename = str(graph)
     quoted = "%" + str(len(filename.encode("utf-8"))) + "%" + filename
     quoted_token = "%" + str(len(token)) + "%" + token
-    formats = "|".join("yuv" + chroma + "p" + depth for chroma in ("420", "422", "444") for depth in ("", "9le", "10le", "12le", "14le", "16le"))
-    matrices = "bt709|bt2020nc|bt2020c|smpte170m|bt470bg|smpte240m|fcc|ycgco|ictcp"
-    normalizer = "@svp-input:lavfi=[scale=w=iw:h=ih,format=pix_fmts=" + formats + ":color_spaces=" + matrices + ":color_ranges=tv|pc]"
+    normalizer = "@svp-input:lavfi=[" + input_video_graph() + "]"
     buffer_options = "".join(":" + option.replace("_", "-") + "=" + str(settings[option]) for option in ("buffered_frames", "concurrent_frames") if settings[option] != "auto")
-    wrapper_filter = "--vf-add=" + normalizer + ",@svp-interpolate:vapoursynth=file=" + quoted + buffer_options + ":user-data=" + quoted_token
+    return normalizer + ",@svp-interpolate:vapoursynth=file=" + quoted + buffer_options + ":user-data=" + quoted_token
+
+
+def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), start=None, duration=None, *, attempt=None):
+    need(type(mpv) is str and mpv, "External mpv executable is required")
+    text = str(movie)
+    need(text and not any(ord(char) < 32 for char in text), "A movie source without control characters is required")
+    media = text
+    if text != "-" and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text) is None:
+        media = Path(text).expanduser().resolve()
+        need(media.is_file(), "A readable local movie file is required")
+    argv = [mpv, "--hr-seek-framedrop=no"]
+    wrapper_filter = "--vf-add=" + interpolation_filters(graph, plugins, settings, fps, attempt=attempt)
     for value, name in ((start, "start"), (duration, "length")):
         if value is not None:
             need(type(value) in (int, float) and math.isfinite(value) and value >= 0 and (name != "length" or value > 0), "Invalid playback time bound")

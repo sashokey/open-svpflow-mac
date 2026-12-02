@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — Paling cepat";
 "1.5m — Less artifacts" = "1.5m — Lebih sedikit artefak";
 "10 — Blocks (CPU)" = "10 — Blok (CPU)";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "Penghapusan bingkai duplikat";
 "Error Diffusion" = "Difusi Galat";
 "Excellent" = "Sangat Baik";
+"Exact" = "Eksak";
+"Fast level" = "Tingkat percepatan";
 "Fast pixel — Reduced super" = "Piksel cepat — Super dengan resolusi lebih rendah";
 "Fixed FPS" = "FPS Tetap";
 "Frames interpolation mode" = "Mode interpolasi bingkai";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "Sesekali terdeteksi masalah pemutaran.";
 "One-third monitor refresh" = "Sepertiga laju penyegaran monitor";
 "Open" = "Buka";
+"Off" = "Nonaktif";
 "Open File…" = "Buka File…";
 "Opening Movie…" = "Membuka Film…";
 "Ordered" = "Terurut";

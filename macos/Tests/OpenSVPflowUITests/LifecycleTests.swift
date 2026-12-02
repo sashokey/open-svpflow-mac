@@ -92,6 +92,125 @@ import Testing
     #expect(await fixture.model.flushSettings())
 }
 
+@Test @MainActor func exactAndFastLevelPersistIndependentlyOfPresets() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let metadata = try await fixture.client.call("describe")
+    let schema = try #require(metadata["description"])
+    fixture.model.settingsDefaults = try #require(schema["defaults"])
+    fixture.model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+
+    #expect(fixture.model.playbackFields.map(\.path) == ["playback.rate", "playback.exact", "playback.fast_level"])
+    #expect(fixture.model.settingValue("playback.exact") == .bool(true))
+    #expect(fixture.model.settingValue("playback.fast_level") == .number(0))
+    fixture.model.edit("playback.exact", value: .bool(false))
+    fixture.model.edit("playback.fast_level", value: .number(0))
+    #expect(fixture.model.interpolationPreset == .factory)
+    fixture.model.applyInterpolationPreset(.smooth)
+    #expect(fixture.model.interpolationPreset == .smooth)
+    #expect(await fixture.model.flushSettings())
+    let saved = try #require(try await fixture.client.call("settings-get")["document"])
+    #expect(saved.value(at: "playback.exact") == nil)
+    #expect(saved.value(at: "interpolation.native.analyse.exact") == .bool(false))
+    #expect(saved.value(at: "interpolation.native.smooth.fast") == .number(0))
+
+    fixture.model.edit("playback.fast_level", value: .number(3))
+    fixture.model.edit("playback.exact", value: .bool(true))
+    fixture.model.applyInterpolationPreset(.factory)
+    #expect(await fixture.model.flushSettings())
+    let updated = try #require(try await fixture.client.call("settings-get")["document"])
+    #expect(updated.value(at: "interpolation.native.analyse.exact") == .bool(true))
+    for stage in ["super", "analyse", "smooth"] {
+        #expect(updated.value(at: "interpolation.native.\(stage).fast") == .number(3))
+    }
+}
+
+@Test @MainActor func choosingFastLevelKeepsLegacyExactAndUnrelatedOverrides() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let legacy: JSONValue = .object([
+        "native": .object([
+            "super": .object(["fast": .number(1)]),
+            "analyse": .object(["fast": .number(2)]),
+            "smooth": .object(["fast": .number(3), "mask": .object(["cover": .number(17)])])
+        ])
+    ])
+    fixture.model.document = try #require(try await fixture.client.call("settings-save", request: .object(["document": legacy]))["document"])
+    #expect(fixture.model.settingValue("playback.exact") == .bool(false))
+    #expect(fixture.model.settingValue("playback.fast_level") == .string("custom"))
+    fixture.model.edit("playback.fast_level", value: .number(1))
+    #expect(await fixture.model.flushSettings())
+    #expect(fixture.model.settingValue("playback.exact") == .bool(false))
+    #expect(fixture.model.settingValue("playback.fast_level") == .number(1))
+    let saved = try #require(try await fixture.client.call("settings-get")["document"])
+    #expect(saved.value(at: "legacy.settings.native.smooth.mask.cover") == .number(17))
+    #expect(saved.value(at: "interpolation.native.analyse.exact") == nil)
+    for stage in ["super", "analyse", "smooth"] {
+        #expect(saved.value(at: "interpolation.native.\(stage).fast") == .number(1))
+    }
+}
+
+@Test @MainActor func presetPreservesImplicitExactOnAMigratedCPUProfile() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let legacy: JSONValue = .object(["backend": .string("cpu")])
+    fixture.model.document = try #require(try await fixture.client.call("settings-save", request: .object(["document": legacy]))["document"])
+    let schema = try #require(try await fixture.client.call("describe")["description"])
+    fixture.model.settingsDefaults = try #require(schema["defaults"])
+    fixture.model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+    #expect(fixture.model.settingValue("playback.exact") == .bool(true))
+
+    fixture.model.applyInterpolationPreset(.smooth)
+    #expect(await fixture.model.flushSettings())
+    #expect(fixture.model.document.value(at: "interpolation.backend") == .string("gpu"))
+    #expect(fixture.model.settingValue("playback.exact") == .bool(true))
+}
+
+@Test @MainActor func openingAFileWaitsForPendingPlaybackModeEdits() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    try FileManager.default.createDirectory(at: fixture.state, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let resources = fixture.state.appendingPathComponent("prototype")
+    let player = resources.appendingPathComponent("player")
+    try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+    let source = fixture.client.resources.appendingPathComponent("player/application.py").path
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .withoutEscapingSlashes
+    let sourceLiteral = String(decoding: try encoder.encode(source), as: UTF8.self)
+    let script = """
+    import json
+    from pathlib import Path
+    import runpy
+    import sys
+
+    source = \(sourceLiteral)
+    if sys.argv[1] == "open":
+        state = Path(sys.argv[sys.argv.index("--state-dir") + 1])
+        (state / "opened-with.json").write_bytes((state / "settings.json").read_bytes())
+        print(json.dumps({"ok": True, "status": "idle"}))
+    else:
+        sys.path.insert(0, str(Path(source).parent))
+        runpy.run_path(source, run_name="__main__")
+    """
+    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    let client = BackendClient(python: fixture.client.python, resources: resources, stateDirectory: fixture.state)
+    let model = AppModel(backend: client)
+    model.document = fixture.model.document
+    model.phase = .ready
+    model.presentation.setReady(true)
+    model.edit("playback.exact", value: .bool(false))
+    model.edit("playback.fast_level", value: .number(2))
+    model.enqueue([fixture.state.appendingPathComponent("clip.mkv")])
+    let record = fixture.state.appendingPathComponent("opened-with.json")
+    for _ in 0..<100 where !FileManager.default.fileExists(atPath: record.path) {
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let data = try #require(try? Data(contentsOf: record), "Opening failed: \(model.errorMessage ?? "missing record")")
+    let saved = try JSONValue.parse(data)
+    #expect(saved.value(at: "interpolation.native.analyse.exact") == .bool(false))
+    #expect(saved.value(at: "interpolation.native.smooth.fast") == .number(2))
+}
+
 @Test @MainActor func playbackFailureSurfacesItsReasonOnce() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }

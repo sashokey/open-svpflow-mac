@@ -5,7 +5,8 @@ local viewport_key
 local playback_ready = false
 local startup
 local interpolation_suspended = false
-local session_client
+local session_config = os.getenv("OPEN_SVPFLOW_SESSION")
+local local_session
 local fail_cli
 
 if mp.get_property("options/autofit-larger", "") == "" then
@@ -43,8 +44,8 @@ end
 
 local function fail_startup()
     finish_startup()
-    if session_client then
-        mp.commandv("script-message-to", session_client, "open-svpflow-viewport-failed")
+    if local_session then
+        local_session.fail("The interpolation filter could not start.")
     else
         fail_cli("The interpolation filter could not start.")
     end
@@ -133,9 +134,6 @@ local function configure(reset, activate)
             return
         end
         if probe or activate or restore then interpolation_suspended = probe end
-        if probe and session_client then
-            mp.commandv("script-message-to", session_client, "open-svpflow-probing-viewport")
-        end
     end
 end
 
@@ -191,7 +189,6 @@ mp.observe_property("fullscreen", "bool", schedule_resize)
 mp.observe_property("options/video-unscaled", "string", schedule_resize)
 mp.observe_property("options/video-crop", "string", schedule_resize)
 
-local pending_load
 local json = require "mp.utils"
 local report_directory = os.getenv("OPEN_SVPFLOW_GRAPH_DIR")
 local cli_attempt = 0
@@ -222,15 +219,15 @@ local function cli_filter_active(filters)
     return false
 end
 
-if report_directory then
+if report_directory and not session_config then
     mp.enable_messages("error")
     mp.register_event("log-message", function(event)
-        if not session_client and event.prefix:find("vapoursynth", 1, true) then
+        if event.prefix:find("vapoursynth", 1, true) then
             fail_cli("The interpolation filter could not process this video.")
         end
     end)
     mp.register_event("playback-restart", function()
-        if session_client or startup then return end
+        if startup then return end
         if cli_filter_active(mp.get_property_native("vf"))
             and read_cli_report().target_fps and mp.get_property_native("video-out-params") then
             cli_started = true
@@ -239,61 +236,20 @@ if report_directory then
         end
     end)
     mp.observe_property("vf", "native", function(_, filters)
-        if not session_client and cli_started and not cli_filter_active(filters) then
+        if cli_started and not cli_filter_active(filters) then
             fail_cli("The interpolation filter failed or was disabled")
         end
     end)
     mp.register_event("end-file", function(event)
-        if not session_client and (event.reason == "error" or event.reason == "eof" and not cli_started) then
+        if (event.reason == "error" or event.reason == "eof" and not cli_started) then
             fail_cli("The selected source did not produce an interpolated video frame.")
         end
         cli_started = false
     end)
 end
 
-local function sample_playback()
-    if not session_client or pending_load or mp.get_property_bool("idle-active", true) then return end
-    local framedrop = mp.get_property("options/framedrop", "no")
-    local sample = {
-        title = mp.get_property("media-title"),
-        filename = mp.get_property("filename"),
-        paused = mp.get_property_bool("pause", false),
-        seeking = mp.get_property_bool("seeking", false) or mp.get_property_bool("paused-for-cache", false),
-        source_fps = mp.get_property_number("container-fps"),
-        filtered_fps = mp.get_property_number("estimated-vf-fps"),
-        refresh = mp.get_property_number("display-fps"),
-        speed = mp.get_property_number("speed"),
-        avsync = mp.get_property_number("avsync"),
-    }
-    if framedrop:find("vo", 1, true) then sample.output_drops = mp.get_property_number("frame-drop-count") end
-    if framedrop:find("decoder", 1, true) then sample.decoder_drops = mp.get_property_number("decoder-frame-drop-count") end
-    if mp.get_property_bool("display-sync-active", false) then
-        sample.display_delays = mp.get_property_number("vo-delayed-frame-count")
-    end
-    local payload = json.format_json(sample)
-    if payload then mp.commandv("script-message-to", session_client, "open-svpflow-playback-sample", payload) end
-end
-
-mp.register_script_message("open-svpflow-connect", function(client)
-    if not session_client then mp.add_periodic_timer(2, sample_playback) end
-    session_client = client
-    mp.commandv("script-message-to", session_client, "open-svpflow-bridge-ready")
-end)
-
-mp.register_script_message("open-svpflow-continue", function()
-    if pending_load then
-        local hook = pending_load
-        pending_load = nil
-        hook:cont()
-    end
-end)
-
-mp.add_hook("on_load", 50, function(hook)
-    if session_client then
-        hook:defer()
-        pending_load = hook
-        mp.commandv("script-message-to", session_client, "open-svpflow-before-load")
-    elseif report_directory then
+mp.add_hook("on_load", 50, function()
+    if report_directory and not session_config then
         cli_attempt = cli_attempt + 1
         cli_started = false
         local file = io.open(report_directory .. "/cli-attempt", "w")
@@ -305,3 +261,8 @@ mp.add_hook("on_load", 50, function(hook)
         file:close()
     end
 end)
+
+if session_config then
+    local config = assert(json.parse_json(session_config))
+    local_session = assert(loadfile(config.module))()(config, function() return startup ~= nil end)
+end

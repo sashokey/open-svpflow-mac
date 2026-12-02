@@ -1,3 +1,6 @@
+"1" = "1";
+"2" = "2";
+"3" = "3";
 "1 — Fastest" = "1 — 最速";
 "1.5m — Less artifacts" = "1.5m — アーティファクトを抑える";
 "10 — Blocks (CPU)" = "10 — ブロック（CPU）";
@@ -82,6 +85,8 @@
 "Duplicate frames removal" = "重複フレームの除去";
 "Error Diffusion" = "誤差拡散";
 "Excellent" = "非常に良好";
+"Exact" = "高精度";
+"Fast level" = "高速化レベル";
 "Fast pixel — Reduced super" = "高速ピクセル精度 — 簡易Superクリップ";
 "Fixed FPS" = "固定フレームレート";
 "Frames interpolation mode" = "フレーム補間モード";
@@ -121,6 +126,7 @@
 "Occasional playback issues detected." = "ときどき再生に問題が見られます。";
 "One-third monitor refresh" = "ディスプレイのリフレッシュレートの1/3";
 "Open" = "開く";
+"Off" = "オフ";
 "Open File…" = "ファイルを開く…";
 "Opening Movie…" = "動画を開いています…";
 "Ordered" = "順序ディザ";
