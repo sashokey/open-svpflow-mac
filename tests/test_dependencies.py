@@ -140,14 +140,14 @@ class DependencyTests(unittest.TestCase):
             self.assertFalse(result["ready"])
             self.assertTrue(result["needs_dependencies"])
 
-    def test_failed_homebrew_download_exits_before_success_message(self):
+    def test_homebrew_setup_only_prints_manual_installation_instructions(self):
         source = (root / "player/install-homebrew.command").read_text()
-        self.assertEqual(source.count("/usr/bin/curl"), 1, "Refuse to execute an installer fixture unless its downloader was replaced")
-        fixture = source.replace("/usr/bin/curl", "/usr/bin/false")
-        self.assertNotIn("/usr/bin/curl", fixture)
-        result = subprocess.run(["/bin/bash", "-c", fixture], capture_output=True, text=True, timeout=5)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("preparation finished", result.stdout)
+        for line in source.splitlines()[1:]:
+            self.assertRegex(line, r"^printf '%s\\n' '[^']+'$", "Run only scripts that print literal text")
+        result = subprocess.run(["/bin/bash", "-c", source], env={"PATH": ""}, capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("https://brew.sh/", result.stdout)
+        self.assertIn("Retry", result.stdout)
 
     def test_explicit_dependency_install_refreshes_only_when_mpv_is_incompatible(self):
         source = (root / "player/install-dependencies.command").read_text()
