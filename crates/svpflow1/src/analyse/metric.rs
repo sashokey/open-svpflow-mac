@@ -1680,9 +1680,9 @@ mod neon {
     use core::arch::aarch64::{
         int16x8_t, uint16x4_t, vabd_u8, vabdq_u8, vabsq_s16, vadd_u16, vaddlv_u16, vaddlvq_u8,
         vaddq_s16, vaddvq_u32, vcombine_s16, vdup_n_u16, vdup_n_u32, vdupq_n_u16, vdupq_n_u32,
-        vget_low_s16, vld1_lane_u32, vld1_u8, vld1q_lane_u32, vld1q_u8, vmaxq_s16, vpadal_u8,
-        vpadalq_u8, vpadalq_u16, vreinterpret_u8_u32, vreinterpret_u16_s16, vreinterpretq_s16_u16,
-        vreinterpretq_u8_u32, vsubl_u8, vsubq_s16, vuzp1q_s16, vuzp2q_s16,
+        vget_low_s16, vld1_u8, vld1q_u8, vmaxq_s16, vpadal_u8, vpadalq_u8, vpadalq_u16,
+        vreinterpret_u8_u32, vreinterpret_u16_s16, vreinterpretq_s16_u16, vreinterpretq_u8_u32,
+        vset_lane_u32, vsetq_lane_u32, vsubl_u8, vsubq_s16, vuzp1q_s16, vuzp2q_s16,
     };
 
     fn span(width: usize, height: usize, pitch: usize) -> usize {
@@ -1716,20 +1716,15 @@ mod neon {
         let (s, r) = (src.as_ptr(), reference.as_ptr());
         unsafe {
             if width == 4 && height == 4 {
-                let mut a = vdupq_n_u32(0);
-                let mut b = vdupq_n_u32(0);
-                a = vld1q_lane_u32::<0>(s.cast(), a);
-                a = vld1q_lane_u32::<1>(s.add(sp).cast(), a);
-                a = vld1q_lane_u32::<2>(s.add(2 * sp).cast(), a);
-                a = vld1q_lane_u32::<3>(s.add(3 * sp).cast(), a);
-                b = vld1q_lane_u32::<0>(r.cast(), b);
-                b = vld1q_lane_u32::<1>(r.add(rp).cast(), b);
-                b = vld1q_lane_u32::<2>(r.add(2 * rp).cast(), b);
-                b = vld1q_lane_u32::<3>(r.add(3 * rp).cast(), b);
-                return u32::from(vaddlvq_u8(vabdq_u8(
-                    vreinterpretq_u8_u32(a),
-                    vreinterpretq_u8_u32(b),
-                )));
+                let load_block = |base: *const u8, pitch: usize| {
+                    let load_row = |row| base.add(row * pitch).cast::<u32>().read_unaligned();
+                    let lanes = vdupq_n_u32(load_row(0));
+                    let lanes = vsetq_lane_u32::<1>(load_row(1), lanes);
+                    let lanes = vsetq_lane_u32::<2>(load_row(2), lanes);
+                    let lanes = vsetq_lane_u32::<3>(load_row(3), lanes);
+                    vreinterpretq_u8_u32(lanes)
+                };
+                return u32::from(vaddlvq_u8(vabdq_u8(load_block(s, sp), load_block(r, rp))));
             }
             if width == 8 {
                 let mut acc = vdup_n_u16(0);
@@ -1803,15 +1798,11 @@ mod neon {
                 let zero = vdup_n_u32(0);
                 for ty in (0..height).step_by(4) {
                     let d: [int16x8_t; 4] = std::array::from_fn(|k| {
-                        let a = vreinterpret_u8_u32(vld1_lane_u32::<0>(
-                            s.add((ty + k) * sp).cast(),
-                            zero,
-                        ));
-                        let b = vreinterpret_u8_u32(vld1_lane_u32::<0>(
-                            r.add((ty + k) * rp).cast(),
-                            zero,
-                        ));
-                        vreinterpretq_s16_u16(vsubl_u8(a, b))
+                        let load_row = |base: *const u8, pitch: usize| {
+                            let row = base.add((ty + k) * pitch).cast::<u32>().read_unaligned();
+                            vreinterpret_u8_u32(vset_lane_u32::<0>(row, zero))
+                        };
+                        vreinterpretq_s16_u16(vsubl_u8(load_row(s, sp), load_row(r, rp)))
                     });
                     let (a, b) = (vaddq_s16(d[0], d[1]), vaddq_s16(d[2], d[3]));
                     let (c, e) = (vsubq_s16(d[0], d[1]), vsubq_s16(d[2], d[3]));
@@ -1846,6 +1837,55 @@ mod neon {
                 }
             }
             total
+        }
+    }
+}
+
+#[cfg(all(test, target_arch = "aarch64"))]
+mod tests {
+    use super::{Shape, luma_kernel, sad_scalar, satd_scalar};
+
+    #[test]
+    fn neon_4x4_costs_accept_unaligned_rows() {
+        let shape = Shape::new(4, 4);
+        let (width, height) = (shape.width, shape.height);
+        let sad = luma_kernel(shape, false);
+        let satd = luma_kernel(shape, true);
+        let mut state = 73u32;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 24) as u8
+        };
+        for pitch in [0, width - 1, width, width + 1, width + 13, 1920] {
+            for offset in 0..16 {
+                let mut src: Vec<u8> = (0..shape.area() + offset).map(|_| next()).collect();
+                let mut reference: Vec<u8> = (0..shape.span(pitch) + 15 - offset)
+                    .map(|_| next())
+                    .collect();
+                let src = &mut src[offset..];
+                let reference = &mut reference[15 - offset..];
+                let check = |src: &[u8], reference: &[u8]| {
+                    assert_eq!(
+                        sad(src, reference, pitch),
+                        sad_scalar(src, reference, pitch, width, height),
+                        "SAD pitch {pitch}, offset {offset}"
+                    );
+                    assert_eq!(
+                        satd(src, reference, pitch),
+                        satd_scalar(src, width, reference, pitch, width, height),
+                        "SATD pitch {pitch}, offset {offset}"
+                    );
+                };
+                check(src, reference);
+                src.fill(0);
+                reference.fill(u8::MAX);
+                check(src, reference);
+                src.fill(u8::MAX);
+                reference.fill(0);
+                check(src, reference);
+            }
         }
     }
 }

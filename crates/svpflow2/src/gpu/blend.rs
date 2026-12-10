@@ -6,7 +6,8 @@ use svpflow_host::opencl::ImageDesc;
 
 use super::{
     CL_FALSE, CL_MEM_READ_WRITE, CL_RGBA, CL_SUCCESS, CL_UNORM_INT8, ClEvent, ClImageFormat,
-    ClKernel, ClMem, ClUint, Cover, GpuBuf, GpuContext, KernelParams, Layer, StillMask, SuperEntry,
+    ClKernel, ClMem, ClUint, Cover, GpuBuf, GpuContext, HostTransfers, KernelParams, Layer,
+    StillMask, SuperEntry,
     SuperHandle, Unit, UploadPlane, layer::LAYER_VARIANT,
 };
 
@@ -412,17 +413,24 @@ impl GpuContext {
 
     fn release_job(&self, job: BlendJob, keep: bool) {
         let mut unit = job.unit.into_inner();
-        if !keep {
-            unsafe { self.note((self.cl.Finish)(unit.queue)) };
+        let pending = job.pending.into_inner();
+        let finished = keep || unsafe { self.finish_host_queue(unit.queue) };
+        if finished {
+            unit.held.clear();
+            drop(pending);
+        } else {
+            let Pending { frames, layers, motion, masks, .. } = pending;
+            self.defer_host_buffers(
+                unit.queue,
+                (unit.take_host_buffers(), frames, layers, motion, masks),
+            );
         }
-        unit.held.clear();
-        drop(job.pending);
         match self.blend_pool.lock() {
             Ok(mut pool) if keep && pool.len() < self.blend_slots.total() => pool.push(job.buffers),
             _ => unsafe { self.release_buffers(&job.buffers) },
         }
         match self.blend_units.lock() {
-            Ok(mut pool) if pool.len() < self.blend_slots.total() => pool.push(unit),
+            Ok(mut pool) if finished && pool.len() < self.blend_slots.total() => pool.push(unit),
             _ => unsafe { self.release_unit(&unit) },
         }
     }
@@ -437,7 +445,7 @@ impl GpuContext {
         fast_occ: bool,
         fast_blend: u8,
     ) -> Option<BlendJob> {
-        if self.depth > 8 || self.cl.CreateImage.is_none() {
+        if self.queue_failed() || self.depth > 8 || self.cl.CreateImage.is_none() {
             return None;
         }
         let rows = height + chroma_height;
@@ -449,6 +457,9 @@ impl GpuContext {
         self.blend_slots
             .cap((BLEND_VRAM_BUDGET / per_job).max(2).min(self.units.len()));
         let slot = self.blend_slots.take()?;
+        if self.queue_failed() {
+            return None;
+        }
         let unit = self.blend_unit()?;
         let reused = self.blend_pool.lock().ok().and_then(|mut pool| {
             let index = pool.iter().position(|buffers| buffers.len == len)?;
@@ -599,7 +610,7 @@ impl GpuContext {
         waits.retain(|event| !event.is_null());
         waits.dedup();
         let queue = unit.queue;
-        unsafe {
+        let submitted = (|| unsafe {
             let set = self.cl.SetKernelArg;
             for plane in 0..3 {
                 let params = first.params[plane];
@@ -669,13 +680,15 @@ impl GpuContext {
                 }
             }
             (self.cl.Flush)(queue);
-        }
-        job.dirty.set(true);
+            Some(())
+        })();
         for slot in slots {
             if let Some(group) = slot.group {
                 pending.frames.extend(group.frames);
             }
         }
+        submitted?;
+        job.dirty.set(true);
         job.failed.set(false);
         Some(())
     }
@@ -804,7 +817,7 @@ impl GpuContext {
         });
         if !joins {
             let fast_blend = job.fast_blend();
-            let variant = Self::variant(&params[0], false)
+            let variant = Self::base_variant(&params[0], false)
                 | BLEND_VARIANT
                 | self.mask_variant(still)
                 | if layer.is_some() { LAYER_VARIANT } else { 0 }
@@ -1266,7 +1279,7 @@ impl GpuContext {
         let queue = unit.queue;
         let luma_rows = planes[0].height;
         let chroma_width = planes[1].width;
-        let mut done: ClEvent = std::ptr::null_mut();
+        let mut reads = HostTransfers::new(self, queue);
         let read = unsafe {
             let resolved = if let Some(direct) = &direct {
                 let refs: Vec<_> = direct
@@ -1306,27 +1319,18 @@ impl GpuContext {
                         plane.data.as_mut_ptr().cast(),
                         0,
                         std::ptr::null(),
-                        if index == 2 {
-                            (&raw mut done).cast()
-                        } else {
-                            std::ptr::null_mut()
-                        },
+                        (&raw mut reads.events[index]).cast(),
                     )) != CL_SUCCESS
                     {
-                        self.note((self.cl.Finish)(queue));
                         return None;
                     }
                 }
-                (self.cl.Flush)(queue);
                 Some(())
             })
         };
         drop(unit);
-        if read.is_none() {
-            self.blend_abort(job);
-            return None;
-        }
-        if !unsafe { self.wait_event(queue, done) } {
+        let finished = reads.wait();
+        if read.is_none() || !finished {
             self.blend_abort(job);
             return None;
         }

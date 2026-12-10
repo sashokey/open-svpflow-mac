@@ -6,7 +6,8 @@ use std::ffi::CString;
 use svpflow_host::context::{finish_source, has_shared_ptr, lookup_source, plane_fingerprint};
 use svpflow_host::hardware::GpuProfile;
 use svpflow_host::opencl::{
-    CL_DEVICE_TYPE_GPU, CL_FALSE, CL_MAP_READ, CL_MEM_ALLOC_HOST_PTR, CL_MEM_COPY_HOST_PTR,
+    CL_DEVICE_TYPE_GPU, CL_EVENT_COMMAND_EXECUTION_STATUS, CL_FALSE, CL_MAP_READ,
+    CL_MEM_ALLOC_HOST_PTR, CL_MEM_COPY_HOST_PTR,
     CL_MEM_OBJECT_ALLOCATION_FAILURE, CL_MEM_READ_WRITE, CL_OUT_OF_HOST_MEMORY,
     CL_OUT_OF_RESOURCES, CL_SUCCESS, CL_TRUE, ClImageFormat, ClInt, ClUint, FnCreateImage,
     FnCreateImage2D, FnEnqueueReadBufferRect, FnEnqueueWriteImage, FnGetProgramBuildInfo,
@@ -24,6 +25,7 @@ struct OpenCl {
     EnqueueReadImage: FnEnqueueWriteImage,
     ReleaseKernel: FnRelease,
     ReleaseProgram: FnRelease,
+    RetainCommandQueue: FnRelease,
     ReleaseCommandQueue: FnRelease,
 }
 
@@ -47,6 +49,7 @@ impl OpenCl {
             EnqueueReadImage: unsafe { core.symbol("clEnqueueReadImage\0")? },
             ReleaseKernel: unsafe { core.symbol("clReleaseKernel\0")? },
             ReleaseProgram: unsafe { core.symbol("clReleaseProgram\0")? },
+            RetainCommandQueue: unsafe { core.symbol("clRetainCommandQueue\0")? },
             ReleaseCommandQueue: unsafe { core.symbol("clReleaseCommandQueue\0")? },
             core,
         })
@@ -72,6 +75,8 @@ type ClProgram = *mut c_void;
 type ClKernel = *mut c_void;
 type ClMem = *mut c_void;
 type ClEvent = *mut c_void;
+
+const CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST: ClInt = -14;
 
 const CL_DEVICE_NAME: ClUint = 0x102B;
 const CL_DEVICE_GLOBAL_MEM_SIZE: ClUint = 0x101F;
@@ -123,9 +128,16 @@ pub struct GpuContext {
     blend_units: std::sync::Mutex<Vec<Unit>>,
     pins: std::sync::Mutex<Vec<Pin>>,
     dst_pool: std::sync::Mutex<Vec<[(ClMem, usize); 3]>>,
+    host_buffers: HostBufferPool,
+    deferred_buffers: std::sync::Mutex<Vec<DeferredBuffers>>,
     pressure: Pressure,
     vram: vram::Vram,
     reserve: usize,
+}
+
+struct DeferredBuffers {
+    queue: ClCommandQueue,
+    data: Box<dyn std::any::Any + Send>,
 }
 
 struct Pin {
@@ -277,6 +289,48 @@ impl ImageSlot {
 
 unsafe impl Send for Unit {}
 
+type HostBuffers = (
+    Vec<Box<dyn std::any::Any + Send>>,
+    Vec<u16>,
+    Vec<u16>,
+    Vec<u8>,
+);
+
+struct HostBufferPool {
+    available: std::sync::Mutex<Vec<HostBuffers>>,
+    limit: usize,
+}
+
+impl HostBufferPool {
+    fn new(limit: usize) -> Self {
+        Self {
+            available: std::sync::Mutex::new(Vec::new()),
+            limit,
+        }
+    }
+
+    fn restore(&self, unit: &mut Unit) {
+        if let Some(buffers) = self.available.lock().ok().and_then(|mut pool| pool.pop()) {
+            (unit.held, unit.packed_base, unit.packed_ext, unit.packed_mask) = buffers;
+        }
+    }
+
+    fn recycle(&self, mut buffers: HostBuffers) {
+        buffers.0.clear();
+        if let Ok(mut pool) = self.available.lock()
+            && pool.len() < self.limit
+        {
+            pool.push(buffers);
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut pool) = self.available.lock() {
+            pool.clear();
+        }
+    }
+}
+
 impl Unit {
     fn new(kernel: ClKernel, queue: ClCommandQueue, xfer: ClCommandQueue) -> Self {
         Self {
@@ -294,6 +348,15 @@ impl Unit {
             blend: blend::UnitState::default(),
             cover: cover::UnitCover::default(),
         }
+    }
+
+    fn take_host_buffers(&mut self) -> HostBuffers {
+        (
+            std::mem::take(&mut self.held),
+            std::mem::take(&mut self.packed_base),
+            std::mem::take(&mut self.packed_ext),
+            std::mem::take(&mut self.packed_mask),
+        )
     }
 }
 
@@ -328,6 +391,7 @@ unsafe impl Send for StillState {}
 pub struct Mark {
     epoch: usize,
     events: usize,
+    queue_failed: bool,
 }
 
 struct Pressure {
@@ -335,6 +399,7 @@ struct Pressure {
     events: std::sync::atomic::AtomicUsize,
     strained: std::sync::atomic::AtomicBool,
     cpu: std::sync::atomic::AtomicBool,
+    queue_failed: std::sync::atomic::AtomicBool,
     fallback: std::sync::Mutex<Fallback>,
 }
 
@@ -350,6 +415,9 @@ const RETRY_MOST: std::time::Duration = std::time::Duration::from_secs(32);
 
 const UPLOAD_QUEUES: usize = 4;
 const MOTION_SLOTS: usize = 8;
+const UV_PAIR_VARIANT: u32 = 1 << 23;
+const CUBIC_FIELD_16_VARIANT: u32 = 1 << 24;
+const RENDER_PARAMS_ARG: ClUint = 7;
 
 unsafe impl Send for GpuContext {}
 unsafe impl Sync for GpuContext {}
@@ -357,6 +425,16 @@ unsafe impl Sync for GpuContext {}
 impl Drop for GpuContext {
     fn drop(&mut self) {
         unsafe {
+            let deferred = self
+                .deferred_buffers
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for DeferredBuffers { queue, data } in deferred.drain(..) {
+                if (self.cl.Finish)(queue) != CL_SUCCESS {
+                    std::mem::forget(data);
+                }
+                (self.cl.ReleaseCommandQueue)(queue);
+            }
             if let Ok(mut cache) = self.super_cache.lock() {
                 cache.clear();
             }
@@ -652,7 +730,8 @@ impl GpuContext {
                 }
             };
             let blend_slots = std::sync::Arc::new(blend::Slots::new(units.len()));
-            let readbacks = std::sync::Arc::new(blend::Slots::new(2 * units.len()));
+            let max_readbacks = 2 * units.len();
+            let readbacks = std::sync::Arc::new(blend::Slots::new(max_readbacks));
             return Ok(Self {
                 cl,
                 context,
@@ -693,11 +772,14 @@ impl GpuContext {
                 blend_units: std::sync::Mutex::new(Vec::new()),
                 pins: std::sync::Mutex::new(Vec::new()),
                 dst_pool: std::sync::Mutex::new(Vec::new()),
+                host_buffers: HostBufferPool::new(max_readbacks),
+                deferred_buffers: std::sync::Mutex::new(Vec::new()),
                 pressure: Pressure {
                     epoch: std::sync::atomic::AtomicUsize::new(0),
                     events: std::sync::atomic::AtomicUsize::new(0),
                     strained: std::sync::atomic::AtomicBool::new(false),
                     cpu: std::sync::atomic::AtomicBool::new(false),
+                    queue_failed: std::sync::atomic::AtomicBool::new(false),
                     fallback: std::sync::Mutex::new(Fallback {
                         since: std::time::Instant::now(),
                         wait: std::time::Duration::ZERO,
@@ -739,6 +821,45 @@ impl GpuContext {
 
 pub use svpflow_core::smooth_engine::GpuParams as KernelParams;
 
+struct HostTransfers<'a> {
+    gpu: &'a GpuContext,
+    queue: ClCommandQueue,
+    events: [ClEvent; 3],
+}
+
+impl<'a> HostTransfers<'a> {
+    fn new(gpu: &'a GpuContext, queue: ClCommandQueue) -> Self {
+        Self {
+            gpu,
+            queue,
+            events: [std::ptr::null_mut(); 3],
+        }
+    }
+
+    fn wait(&mut self) -> bool {
+        let count = self.events.iter().take_while(|event| !event.is_null()).count();
+        if count == 0 {
+            return true;
+        }
+        let events = &mut self.events[..count];
+        let gpu = self.gpu;
+        let status = unsafe { gpu.note((gpu.cl.WaitForEvents)(count as ClUint, events.as_ptr())) };
+        if status != CL_SUCCESS {
+            unsafe { gpu.settle_host_transfers(self.queue, events) };
+        }
+        for event in events {
+            unsafe { (gpu.cl.ReleaseEvent)(std::mem::replace(event, std::ptr::null_mut())) };
+        }
+        status == CL_SUCCESS
+    }
+}
+
+impl Drop for HostTransfers<'_> {
+    fn drop(&mut self) {
+        self.wait();
+    }
+}
+
 struct Buf<'a> {
     ctx: &'a GpuContext,
     mem: ClMem,
@@ -760,6 +881,9 @@ impl GpuContext {
     }
 
     pub fn cache_frame(&self, key: i64, planes: [UploadPlane<'_>; 3]) -> Option<SuperHandle> {
+        if self.queue_failed() {
+            return None;
+        }
         let cell = {
             let mut cache = self.super_cache.lock().ok()?;
             if let Some(pos) = cache.iter().position(|(k, _)| *k == key) {
@@ -826,6 +950,9 @@ impl GpuContext {
     }
 
     fn upload_frame(&self, planes: [UploadPlane<'_>; 3]) -> Option<SuperEntry> {
+        if self.queue_failed() {
+            return None;
+        }
         let width = planes[0].width;
         let height = planes[0].height;
         let dims = (
@@ -837,6 +964,9 @@ impl GpuContext {
         self.frame_bytes
             .store(bytes, std::sync::atomic::Ordering::Relaxed);
         let reused = self.image_pool.lock().ok().and_then(|mut pool| {
+            if self.queue_failed() {
+                return None;
+            }
             let index = pool
                 .iter()
                 .position(|images| (images.dims, images.luma) == (dims, (width, height)))?;
@@ -970,19 +1100,22 @@ impl GpuContext {
                 }
             }
         }
-        let mut write_done: ClEvent = std::ptr::null_mut();
+        let queue = resources.queue;
+        let mut writes = HostTransfers::new(self, queue);
         if !device_copied {
-            unsafe {
-                self.enqueue_plane_at(resources.queue, packed, planes[0], 0, 0, std::ptr::null_mut())?;
-                self.enqueue_plane_at(resources.queue, packed, planes[1], 0, height, std::ptr::null_mut())?;
-                self.enqueue_plane_at(
-                    resources.queue,
-                    packed,
-                    planes[2],
-                    planes[1].width,
-                    height,
-                    &raw mut write_done,
-                )?;
+            for (index, (plane, (x, y))) in planes
+                .into_iter()
+                .zip([(0, 0), (0, height), (planes[1].width, height)])
+                .enumerate()
+            {
+                if unsafe {
+                    self.enqueue_plane_at(queue, packed, plane, x, y, &raw mut writes.events[index])
+                }
+                .is_none()
+                {
+                    entry.pool_cap = 0;
+                    return None;
+                }
             }
         }
         unsafe {
@@ -1000,14 +1133,12 @@ impl GpuContext {
                         (&raw const entry.mems[0]).cast(),
                     ) != CL_SUCCESS
                 {
-                    if !write_done.is_null() {
-                        self.wait_event(resources.queue, write_done);
-                    }
+                    entry.pool_cap = 0;
                     return None;
                 }
                 let global = [width, height];
                 if self.note((self.cl.EnqueueNDRangeKernel)(
-                    resources.queue,
+                    queue,
                     resources.kernel,
                     2,
                     std::ptr::null(),
@@ -1017,22 +1148,16 @@ impl GpuContext {
                     std::ptr::null(),
                     (&raw mut entry.ready).cast(),
                 )) != CL_SUCCESS
-                    || (self.cl.Flush)(resources.queue) != CL_SUCCESS
+                    || self.note((self.cl.Flush)(queue)) != CL_SUCCESS
                 {
-                    if !write_done.is_null() {
-                        self.wait_event(resources.queue, write_done);
-                    }
+                    entry.pool_cap = 0;
                     return None;
                 }
             }
-            if !write_done.is_null() {
-                if !self.linear {
-                    (self.cl.Flush)(resources.queue);
-                }
-                if !self.wait_event(resources.queue, write_done) {
-                    return None;
-                }
-            }
+        }
+        if !writes.wait() {
+            entry.pool_cap = 0;
+            return None;
         }
         Some(entry)
     }
@@ -1141,15 +1266,22 @@ impl GpuContext {
                 .pressure
                 .events
                 .load(std::sync::atomic::Ordering::Acquire),
+            queue_failed: self.queue_failed(),
         }
     }
 
     pub fn cpu_render(&self) -> bool {
-        self.pressure.cpu.load(std::sync::atomic::Ordering::Acquire)
+        self.queue_failed() || self.pressure.cpu.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn queue_failed(&self) -> bool {
+        self.pressure
+            .queue_failed
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn retry(&self) {
-        if !self.cpu_render() {
+        if self.queue_failed() || !self.cpu_render() {
             return;
         }
         let Ok(fallback) = self.pressure.fallback.try_lock() else {
@@ -1163,7 +1295,7 @@ impl GpuContext {
             (Some(then), Some(now)) => now >= then.saturating_add(self.reserve),
             _ => true,
         };
-        if (freed || waited >= RETRY_MOST) && self.cpu_render() {
+        if (freed || waited >= RETRY_MOST) && self.cpu_render() && !self.queue_failed() {
             self.blend_slots.restore(self.units.len());
             self.pressure
                 .strained
@@ -1215,6 +1347,9 @@ impl GpuContext {
     }
 
     pub fn recover(&self, mark: Mark) -> bool {
+        if self.queue_failed() {
+            return !mark.queue_failed;
+        }
         if !self.exhausted_since(mark) {
             return false;
         }
@@ -1251,6 +1386,7 @@ impl GpuContext {
     }
 
     fn relieve(&self) {
+        self.host_buffers.clear();
         if let Ok(mut state) = self.layer.try_lock() {
             state.release_cached();
         }
@@ -1378,7 +1514,7 @@ impl GpuContext {
             if let Some(&(_, program)) = variants.iter().find(|(key, _)| *key == variant) {
                 program
             } else {
-                let extra = if variant >> 19 != 0 {
+                let extra = if (variant >> 19) & 0xF != 0 {
                     format!(
                         "#define FAST_OCC {}\n#define FAST_GPU {}\n#define FAST_BLEND {}\n",
                         (variant >> 19) & 1,
@@ -1389,7 +1525,7 @@ impl GpuContext {
                     String::new()
                 };
                 let source = format!(
-                    "#define ALGO {}\n#define CUBIC {}\n#define CUBIC_REF {}\n#define HAS_SAD {}\n#define LINEAR_LUMA {}\n#define DITHER {}\n#define BLEND {}\n#define STILL {}\n#define LAYER {}\n#define HOLD {}\n#define FUSE {}\n#define ADAPTIVE {}\n{extra}#define DEPTH {}\n{}",
+                    "#define ALGO {}\n#define CUBIC {}\n#define CUBIC_REF {}\n#define HAS_SAD {}\n#define LINEAR_LUMA {}\n#define DITHER {}\n#define BLEND {}\n#define STILL {}\n#define LAYER {}\n#define HOLD {}\n#define FUSE {}\n#define ADAPTIVE {}\n{extra}#define UV_PAIR {}\n#define CUBIC_FIELD_16 {}\n#define DEPTH {}\n{}",
                     variant & 0xFF,
                     (variant >> 8) & 1,
                     (variant >> 9) & 1,
@@ -1402,6 +1538,8 @@ impl GpuContext {
                     (variant >> 16) & 1,
                     (variant >> 17) & 1,
                     (variant >> 18) & 1,
+                    u32::from(variant & UV_PAIR_VARIANT != 0),
+                    u32::from(variant & CUBIC_FIELD_16_VARIANT != 0),
                     self.depth,
                     KERNEL_SRC
                 );
@@ -1425,13 +1563,68 @@ impl GpuContext {
         Some(kernel)
     }
 
-    unsafe fn wait_event(&self, queue: ClCommandQueue, event: ClEvent) -> bool {
-        let done = unsafe { self.cl.wait_event(queue, event) };
-        if !done {
-            unsafe { self.note((self.cl.Finish)(queue)) };
+    unsafe fn settle_host_transfers(&self, queue: ClCommandQueue, events: &[ClEvent]) {
+        for event in events.iter().filter(|event| !event.is_null()) {
+            let status = unsafe { self.note((self.cl.WaitForEvents)(1, event)) };
+            if matches!(
+                status,
+                CL_SUCCESS | CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST
+            ) {
+                continue;
+            }
+            if unsafe { self.note((self.cl.Finish)(queue)) } == CL_SUCCESS {
+                return;
+            }
+            let mut execution_status = 1;
+            let queried = unsafe {
+                self.note((self.cl.GetEventInfo)(
+                    *event,
+                    CL_EVENT_COMMAND_EXECUTION_STATUS,
+                    size_of::<ClInt>(),
+                    (&raw mut execution_status).cast(),
+                    std::ptr::null_mut(),
+                ))
+            };
+            if queried != CL_SUCCESS || execution_status > 0 {
+                eprintln!("open-svpflow: failed to synchronize an OpenCL host transfer");
+                std::process::abort();
+            }
         }
-        unsafe { (self.cl.ReleaseEvent)(event) };
-        done
+    }
+
+    unsafe fn finish_host_queue(&self, queue: ClCommandQueue) -> bool {
+        if unsafe { (self.cl.Finish)(queue) } == CL_SUCCESS {
+            return true;
+        }
+        let first = !self
+            .pressure
+            .queue_failed
+            .swap(true, std::sync::atomic::Ordering::AcqRel);
+        if first {
+            self.host_buffers.clear();
+            eprintln!("open-svpflow: failed to drain an OpenCL queue, switching to the CPU render");
+        }
+        false
+    }
+
+    fn defer_host_buffers(&self, queue: ClCommandQueue, data: impl Send + 'static) {
+        if unsafe { (self.cl.RetainCommandQueue)(queue) } != CL_SUCCESS {
+            std::mem::forget(data);
+            return;
+        }
+        self.deferred_buffers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(DeferredBuffers {
+                queue,
+                data: Box::new(data),
+            });
+    }
+
+    fn finish_render_queue(&self, unit: &mut Unit) {
+        if !unsafe { self.finish_host_queue(unit.queue) } {
+            self.defer_host_buffers(unit.queue, unit.take_host_buffers());
+        }
     }
 
     unsafe fn set_i32(&self, k: ClKernel, i: u32, v: i32) -> bool {
@@ -1439,12 +1632,42 @@ impl GpuContext {
     }
 
     fn variant(p: &KernelParams, high: bool) -> u32 {
+        let cubic_field_16 = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+            && !high
+            && p.algorithm == 23
+            && p.cubic != 0
+            && p.block_w == 16
+            && p.block_h == 16
+            && p.origin_x == 0
+            && p.origin_y == 0
+            && matches!(p.x_ratio, 1 | 2)
+            && matches!(p.y_ratio, 1 | 2);
+        Self::base_variant(p, high)
+            | if cubic_field_16 {
+                CUBIC_FIELD_16_VARIANT
+            } else {
+                0
+            }
+    }
+
+    fn base_variant(p: &KernelParams, high: bool) -> u32 {
         u32::try_from(p.algorithm & 0xFF).unwrap_or(23)
             | u32::from(p.cubic != 0) << 8
             | u32::from(p.cubic_ref != 0) << 9
             | u32::from(p.has_sad != 0) << 10
             | u32::from(p.linear_luma != 0) << 11
             | u32::from(p.dither != 0 && !high) << 12
+    }
+
+    fn standalone_chroma_variant(variant: u32, params: &KernelParams, high: bool) -> u32 {
+        const FIELD_SAMPLING_MASK: u32 = 0xFF | (1 << 8);
+        let chroma = Self::variant(params, high);
+        let base = variant & !CUBIC_FIELD_16_VARIANT;
+        if (variant ^ chroma) & FIELD_SAMPLING_MASK == 0 {
+            base | (chroma & CUBIC_FIELD_16_VARIANT)
+        } else {
+            base
+        }
     }
 
     unsafe fn upload_motion(
@@ -1577,10 +1800,9 @@ impl GpuContext {
     }
 
     #[allow(clippy::too_many_arguments)]
-    unsafe fn bind_fields(
+    unsafe fn render_fields(
         &self,
         unit: &mut Unit,
-        variant: u32,
         py: &KernelParams,
         motion_key: i64,
         motion_width: usize,
@@ -1589,9 +1811,8 @@ impl GpuContext {
         coverage: (&[u8], &[u8]),
         area: Option<(&[u8], &[u8])>,
         cover: Option<&Cover<'_>>,
-    ) -> Option<ClKernel> {
+    ) -> Option<[ClMem; 3]> {
         let count = motion_width.checked_mul(motion_height)?;
-        let k = self.variant_kernel(&mut unit.variant_kernels, variant)?;
         let q = unit.queue;
         unsafe {
             let (base_mem, ext_mem) = self.upload_motion(
@@ -1625,15 +1846,31 @@ impl GpuContext {
             } else {
                 base_mem
             };
-            for (index, mem) in [(4, base_mem), (5, ext_mem), (6, mask_mem)] {
-                if (self.cl.SetKernelArg)(k, index, size_of::<ClMem>(), (&raw const mem).cast())
-                    != CL_SUCCESS
-                {
-                    return None;
-                }
+            Some([base_mem, ext_mem, mask_mem])
+        }
+    }
+
+    fn render_image_args(images: &[ClMem]) -> impl Iterator<Item = (ClUint, &ClMem)> {
+        (4..RENDER_PARAMS_ARG)
+            .chain(RENDER_PARAMS_ARG + 1..)
+            .zip(images)
+    }
+
+    fn bind_render_images(&self, kernel: ClKernel, images: &[ClMem]) -> Option<()> {
+        for (index, mem) in Self::render_image_args(images) {
+            let result = unsafe {
+                (self.cl.SetKernelArg)(
+                    kernel,
+                    index,
+                    size_of::<ClMem>(),
+                    std::ptr::from_ref(mem).cast(),
+                )
+            };
+            if result != CL_SUCCESS {
+                return None;
             }
         }
-        Some(k)
+        Some(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1651,12 +1888,20 @@ impl GpuContext {
         quad: bool,
     ) -> Option<()> {
         unsafe {
-            (self.cl.SetKernelArg)(k, 0, size_of::<ClMem>(), (&raw const dmem).cast());
+            for (index, mem) in [(0, dmem), (2, s0.0), (3, s1.0)] {
+                if (self.cl.SetKernelArg)(k, index, size_of::<ClMem>(), (&raw const mem).cast())
+                    != CL_SUCCESS
+                {
+                    return None;
+                }
+            }
             self.set_i32(k, 1, stride).then_some(())?;
-            (self.cl.SetKernelArg)(k, 2, size_of::<ClMem>(), (&raw const s0.0).cast());
-            (self.cl.SetKernelArg)(k, 3, size_of::<ClMem>(), (&raw const s1.0).cast());
-            if (self.cl.SetKernelArg)(k, 7, size_of::<KernelParams>(), (&raw const p).cast())
-                != CL_SUCCESS
+            if (self.cl.SetKernelArg)(
+                k,
+                RENDER_PARAMS_ARG,
+                size_of::<KernelParams>(),
+                (&raw const p).cast(),
+            ) != CL_SUCCESS
             {
                 return None;
             }
@@ -1936,20 +2181,37 @@ impl GpuContext {
         let layer = layer.filter(|l| !l.is_empty());
         let _readback = self.readbacks.take()?;
         let mut unit = self.acquire();
+        if self.queue_failed() {
+            return None;
+        }
         let use_quad = fast.1 && self.depth == 8 && still.is_none() && layer.is_none();
         let fast_bits = if fast.0 >= 1 { 1 << 19 } else { 0 }
             | if use_quad { 1 << 20 } else { 0 };
+        let high = self.depth > 8;
+        let render_variant = if fast_bits == 0 {
+            Self::variant(&py, high)
+        } else {
+            Self::base_variant(&py, high)
+        };
+        let variant = render_variant
+            | self.mask_variant(still)
+            | if layer.is_some() {
+                layer::LAYER_VARIANT
+            } else {
+                0
+            }
+            | fast_bits;
+        let [u_variant, v_variant] = if fast_bits == 0 {
+            [pu, pv].map(|params| Self::standalone_chroma_variant(variant, &params, high))
+        } else {
+            [variant; 2]
+        };
         unsafe {
-            let k = self.bind_fields(
+            let k = self.variant_kernel(&mut unit.variant_kernels, variant)?;
+            self.host_buffers.restore(&mut unit);
+            let q = unit.queue;
+            let Some(fields) = self.render_fields(
                 &mut unit,
-                Self::variant(&py, self.depth > 8)
-                    | self.mask_variant(still)
-                    | if layer.is_some() {
-                        layer::LAYER_VARIANT
-                    } else {
-                        0
-                    }
-                    | fast_bits,
                 &py,
                 motion_key,
                 motion_width,
@@ -1958,46 +2220,84 @@ impl GpuContext {
                 coverage,
                 area,
                 cover,
-            )?;
+            ) else {
+                self.finish_render_queue(&mut unit);
+                return None;
+            };
+            let mut images = [std::ptr::null_mut(); 8];
+            images[..3].copy_from_slice(&fields);
+            let mut image_count = 3;
             let mut waits = Self::source_waits(src0[0], src1[0]);
             if let Some(StillMask(still, ready)) = still {
-                if (self.cl.SetKernelArg)(k, 8, size_of::<ClMem>(), (&raw const still).cast())
-                    != CL_SUCCESS
-                {
-                    return None;
-                }
+                images[image_count] = still;
+                image_count += 1;
                 if !ready.is_null() {
                     waits.push(ready);
                 }
             }
             if let Some(layer) = layer {
-                let base = 8 + ClUint::from(still.is_some());
                 let [fit, cover] = layer.images();
-                for (index, mem) in (base..).zip([fit, cover, src0[1].0, src1[1].0]) {
-                    if (self.cl.SetKernelArg)(k, index, size_of::<ClMem>(), (&raw const mem).cast())
-                        != CL_SUCCESS
-                    {
-                        return None;
-                    }
-                }
+                images[image_count..image_count + 4]
+                    .copy_from_slice(&[fit, cover, src0[1].0, src1[1].0]);
+                image_count += 4;
             }
-            let q = unit.queue;
+            let images = &images[..image_count];
+            if self.bind_render_images(k, images).is_none() {
+                self.finish_render_queue(&mut unit);
+                return None;
+            }
             let xq = unit.xfer;
             let depth = if self.depth > 8 { 2 } else { 1 };
-            let mut dst = self
-                .dst_pool
-                .lock()
-                .ok()?
-                .pop()
-                .unwrap_or([(std::ptr::null_mut(), 0); 3]);
+            let mut dst = match self.dst_pool.lock() {
+                Ok(mut pool) => pool.pop().unwrap_or([(std::ptr::null_mut(), 0); 3]),
+                Err(_) => {
+                    self.finish_render_queue(&mut unit);
+                    return None;
+                }
+            };
             let mems = [
                 self.ensure_buffer(&mut dst[0], dst_y.len()),
                 self.ensure_buffer(&mut dst[1], dst_u.len()),
                 self.ensure_buffer(&mut dst[2], dst_v.len()),
             ];
             let [Some(y_mem), Some(u_mem), Some(v_mem)] = mems else {
+                self.finish_render_queue(&mut unit);
                 self.put_dst(dst);
                 return None;
+            };
+            let uv_pair = cfg!(all(target_os = "macos", target_arch = "aarch64"))
+                && fast_bits == 0
+                && chroma_pair_supported(self.depth, py, pu, pv)
+                && area.is_none()
+                && still.is_none()
+                && layer.is_none()
+                && self.hold.is_null()
+                && src0[1].0 == src0[2].0
+                && src1[1].0 == src1[2].0
+                && src0[1].1 == src0[2].1
+                && src1[1].1 == src1[2].1;
+            let uv_kernel = if uv_pair {
+                (|| {
+                    let kernel = self.variant_kernel(
+                        &mut unit.variant_kernels,
+                        Self::variant(&pu, false) | UV_PAIR_VARIANT,
+                    )?;
+                    self.bind_render_images(kernel, &fields)?;
+                    if (self.cl.SetKernelArg)(
+                        kernel,
+                        8,
+                        size_of::<ClMem>(),
+                        (&raw const v_mem).cast(),
+                    ) != CL_SUCCESS
+                        || !self.set_i32(kernel, 9, sv)
+                        || !self.set_i32(kernel, 10, pv.offset_x)
+                    {
+                        return None;
+                    }
+                    Some(kernel)
+                })()
+            } else {
+                None
             };
             let mut kernel_done: ClEvent = std::ptr::null_mut();
             let queued = self
@@ -2014,42 +2314,77 @@ impl GpuContext {
                     use_quad,
                 )
                 .and_then(|()| {
-                    self.enqueue_plane(
-                        q,
-                        k,
-                        u_mem,
-                        su / depth,
-                        pu,
-                        src0[1],
-                        src1[1],
-                        &[],
-                        std::ptr::null_mut(),
-                        use_quad,
-                    )
-                })
-                .and_then(|()| {
-                    self.enqueue_plane(
-                        q,
-                        k,
-                        v_mem,
-                        sv / depth,
-                        pv,
-                        src0[2],
-                        src1[2],
-                        &[],
-                        &raw mut kernel_done,
-                        use_quad,
-                    )
+                    if let Some(kernel) = uv_kernel {
+                        self.enqueue_plane(
+                            q,
+                            kernel,
+                            u_mem,
+                            su,
+                            pu,
+                            src0[1],
+                            src1[1],
+                            &[],
+                            &raw mut kernel_done,
+                            false,
+                        )
+                    } else {
+                        let mut kernel_for = |plane_variant| {
+                            if plane_variant == variant {
+                                return Some(k);
+                            }
+                            let kernel =
+                                self.variant_kernel(&mut unit.variant_kernels, plane_variant)?;
+                            self.bind_render_images(kernel, images)?;
+                            Some(kernel)
+                        };
+                        let ku = kernel_for(u_variant)?;
+                        let kv = if u_variant == v_variant {
+                            ku
+                        } else {
+                            kernel_for(v_variant)?
+                        };
+                        self.enqueue_plane(
+                            q,
+                            ku,
+                            u_mem,
+                            su / depth,
+                            pu,
+                            src0[1],
+                            src1[1],
+                            &[],
+                            std::ptr::null_mut(),
+                            use_quad,
+                        )
+                        .and_then(|()| {
+                            self.enqueue_plane(
+                                q,
+                                kv,
+                                v_mem,
+                                sv / depth,
+                                pv,
+                                src0[2],
+                                src1[2],
+                                &[],
+                                &raw mut kernel_done,
+                                use_quad,
+                            )
+                        })
+                    }
                 });
             if queued.is_none() {
-                self.note((self.cl.Finish)(q));
+                self.finish_render_queue(&mut unit);
                 self.put_dst(dst);
                 return None;
             }
-            (self.cl.Flush)(q);
-            let mut done: ClEvent = std::ptr::null_mut();
+            if self.note((self.cl.Flush)(q)) != CL_SUCCESS {
+                self.finish_render_queue(&mut unit);
+                (self.cl.ReleaseEvent)(kernel_done);
+                self.put_dst(dst);
+                return None;
+            }
             let total = dst_y.len() + dst_u.len() + dst_v.len();
             let pin = self.take_pin(xq, total);
+            let mut reads = HostTransfers::new(self, xq);
             let mut offset = 0;
             for (index, (dmem, output)) in [
                 (y_mem, &mut *dst_y),
@@ -2078,18 +2413,11 @@ impl GpuContext {
                     target.cast(),
                     count,
                     list,
-                    if index == 2 {
-                        (&raw mut done).cast()
-                    } else {
-                        std::ptr::null_mut()
-                    },
+                    (&raw mut reads.events[index]).cast(),
                 )) != CL_SUCCESS
                 {
-                    if !done.is_null() {
-                        (self.cl.ReleaseEvent)(done);
-                    }
-                    self.note((self.cl.Finish)(xq));
-                    self.note((self.cl.Finish)(q));
+                    drop(reads);
+                    self.finish_render_queue(&mut unit);
                     (self.cl.ReleaseEvent)(kernel_done);
                     self.put_dst(dst);
                     if let Some(pin) = pin {
@@ -2098,16 +2426,15 @@ impl GpuContext {
                     return None;
                 }
             }
-            (self.cl.ReleaseEvent)(kernel_done);
-            let held = (
-                std::mem::take(&mut unit.held),
-                std::mem::take(&mut unit.packed_base),
-                std::mem::take(&mut unit.packed_ext),
-                std::mem::take(&mut unit.packed_mask),
-            );
+            let held = unit.take_host_buffers();
             drop(unit);
-            let finished = self.wait_event(xq, done);
-            drop(held);
+            let finished = reads.wait();
+            if !finished && !self.finish_host_queue(q) {
+                self.defer_host_buffers(q, held);
+            } else if !self.queue_failed() {
+                self.host_buffers.recycle(held);
+            }
+            (self.cl.ReleaseEvent)(kernel_done);
             self.put_dst(dst);
             if let Some(pin) = pin {
                 if finished {
@@ -2125,8 +2452,14 @@ impl GpuContext {
     }
 
     fn put_dst(&self, dst: [(ClMem, usize); 3]) {
-        if let Ok(mut pool) = self.dst_pool.lock() {
+        if !self.queue_failed() && let Ok(mut pool) = self.dst_pool.lock() {
             pool.push(dst);
+            return;
+        }
+        for (mem, _) in dst {
+            if !mem.is_null() {
+                unsafe { (self.cl.ReleaseMemObject)(mem) };
+            }
         }
     }
 }
@@ -2358,6 +2691,12 @@ pub(crate) const KERNEL_SRC: &str = r"
 #ifndef FUSE
 #define FUSE 0
 #endif
+#ifndef UV_PAIR
+#define UV_PAIR 0
+#endif
+#ifndef CUBIC_FIELD_16
+#define CUBIC_FIELD_16 0
+#endif
 #ifndef ADAPTIVE
 #define ADAPTIVE 0
 #endif
@@ -2413,21 +2752,10 @@ inline float median3(float a, float b, float c) {
     return fmax(lo, fmin(hi, c));
 }
 
-inline float4 cubic_sample(read_only image2d_t image, float2 position) {
-    float2 grid = position - (float2)(0.5f, 0.5f);
-    float2 index = floor(grid);
-    float2 f = grid - index;
-    float2 r = 1.0f - f;
-    float2 r2 = r * r;
-    float2 f2 = f * f;
-    float2 w0 = 1.0f/6.0f * r2 * r;
-    float2 w1 = 2.0f/3.0f - 0.5f * f2 * (2.0f - f);
-    float2 w2 = 2.0f/3.0f - 0.5f * r2 * (2.0f - r);
-    float2 w3 = 1.0f/6.0f * f2 * f;
-    float2 g0 = w0 + w1;
-    float2 g1 = w2 + w3;
-    float2 h0 = (w1 / g0) - 0.5f + index;
-    float2 h1 = (w3 / g1) + 1.5f + index;
+#define CUBIC_OUTER_WEIGHT(t) (1.0f/6.0f * ((t)*(t)) * (t))
+#define CUBIC_INNER_WEIGHT(t) (2.0f/3.0f - 0.5f * ((t)*(t)) * (2.0f - (t)))
+
+inline float4 cubic_tap_sample(read_only image2d_t image, float2 h0, float2 h1, float2 g0) {
     float4 a = read_imagef(image, linear_sampler, h0);
     float4 b = read_imagef(image, linear_sampler, (float2)(h1.x, h0.y));
     float4 c = read_imagef(image, linear_sampler, (float2)(h0.x, h1.y));
@@ -2437,6 +2765,22 @@ inline float4 cubic_sample(read_only image2d_t image, float2 position) {
     return mix(b, a, g0.x);
 }
 
+inline float4 cubic_sample(read_only image2d_t image, float2 position) {
+    float2 grid = position - (float2)(0.5f, 0.5f);
+    float2 index = floor(grid);
+    float2 f = grid - index;
+    float2 r = 1.0f - f;
+    float2 w0 = CUBIC_OUTER_WEIGHT(r);
+    float2 w1 = CUBIC_INNER_WEIGHT(f);
+    float2 w2 = CUBIC_INNER_WEIGHT(r);
+    float2 w3 = CUBIC_OUTER_WEIGHT(f);
+    float2 g0 = w0 + w1;
+    float2 g1 = w2 + w3;
+    float2 h0 = (w1 / g0) - 0.5f + index;
+    float2 h1 = (w3 / g1) + 1.5f + index;
+    return cubic_tap_sample(image, h0, h1, g0);
+}
+
 inline float4 field_sample(read_only image2d_t image, float2 position, int cubic) {
 #if CUBIC
     return cubic_sample(image, position);
@@ -2444,6 +2788,54 @@ inline float4 field_sample(read_only image2d_t image, float2 position, int cubic
     return read_imagef(image, field_sampler, position);
 #endif
 }
+
+#if CUBIC_FIELD_16
+typedef struct {
+    float2 h0, h1, g0;
+} RenderFieldCoords;
+
+#define CUBIC_FIELD_G0(f, r) (CUBIC_OUTER_WEIGHT(r) + CUBIC_INNER_WEIGHT(f))
+#define CUBIC_FIELD_G1(f, r) (CUBIC_INNER_WEIGHT(r) + CUBIC_OUTER_WEIGHT(f))
+#define CUBIC_FIELD_TUPLE(f, r) (float4)( \
+    CUBIC_INNER_WEIGHT(f) / CUBIC_FIELD_G0(f, r) - 0.5f, \
+    CUBIC_OUTER_WEIGHT(f) / CUBIC_FIELD_G1(f, r) + 1.5f, \
+    CUBIC_FIELD_G0(f, r), 0.0f)
+#define CUBIC_FIELD_STEP(n) CUBIC_FIELD_TUPLE((n)/16.0f, (16-(n))/16.0f)
+
+__constant float4 cubic_field_steps[16] = {
+    CUBIC_FIELD_STEP(0),  CUBIC_FIELD_STEP(1),  CUBIC_FIELD_STEP(2),  CUBIC_FIELD_STEP(3),
+    CUBIC_FIELD_STEP(4),  CUBIC_FIELD_STEP(5),  CUBIC_FIELD_STEP(6),  CUBIC_FIELD_STEP(7),
+    CUBIC_FIELD_STEP(8),  CUBIC_FIELD_STEP(9),  CUBIC_FIELD_STEP(10), CUBIC_FIELD_STEP(11),
+    CUBIC_FIELD_STEP(12), CUBIC_FIELD_STEP(13), CUBIC_FIELD_STEP(14), CUBIC_FIELD_STEP(15)
+};
+
+inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {
+    uint2 shifted = convert_uint2(pixel) * (uint2)(p->x_ratio, p->y_ratio) + 8u;
+    float2 index = convert_float2(shifted >> 4) - 1.0f;
+    float4 x = cubic_field_steps[shifted.x & 15u];
+    float4 y = cubic_field_steps[shifted.y & 15u];
+    RenderFieldCoords coords = {
+        (float2)(x.x, y.x) + index, (float2)(x.y, y.y) + index, (float2)(x.z, y.z)
+    };
+    return coords;
+}
+
+inline float4 render_field_sample(read_only image2d_t image, RenderFieldCoords coords) {
+    return cubic_tap_sample(image, coords.h0, coords.h1, coords.g0);
+}
+#else
+typedef float2 RenderFieldCoords;
+
+inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {
+    return native_divide(
+        convert_float2(pixel * (int2)(p->x_ratio, p->y_ratio) - (int2)(p->origin_x, p->origin_y)),
+        (float2)(p->block_w, p->block_h));
+}
+
+inline float4 render_field_sample(read_only image2d_t image, RenderFieldCoords coords) {
+    return field_sample(image, coords, CUBIC);
+}
+#endif
 
 inline float2 moved(const Params *p, float vx, float vy, int time) {
     float2 step = native_divide(
@@ -2684,11 +3076,21 @@ kernel void linear_luma(read_only image2d_t source, write_only image2d_t destina
     write_imagef(destination, position, (float4)(value, 0.0f, 0.0f, 0.0f));
 }
 
+#if UV_PAIR
+inline float blend_value(
+    read_only image2d_t source_f, read_only image2d_t source_b, Params *p,
+    float4 vector, float4 mask, float4 ext, float ref_f0, float ref_b0, float time);
+inline float blend_round(float result, const Params *p, int layered, int x, int y);
+#endif
+
 kernel void render_frame(
     global uchar *destination, int destination_stride,
     read_only image2d_t source_f, read_only image2d_t source_b,
     read_only image2d_t vectors, read_only image2d_t vectors_ext,
     read_only image2d_t masks, Params p
+#if UV_PAIR
+    , global uchar *destination_v, int destination_v_stride, int offset_x_v
+#endif
 #if STILL || HOLD
     , read_only image2d_t still
 #endif
@@ -2840,14 +3242,21 @@ kernel void render_frame(
     int x = get_global_id(0), y = get_global_id(1);
     if (x >= p.width || y >= p.height) return;
 
-    float2 field_position = native_divide(
-        (float2)(x*p.x_ratio-p.origin_x, y*p.y_ratio-p.origin_y),
-        (float2)(p.block_w, p.block_h));
-    float4 vector = field_sample(vectors, field_position, CUBIC);
+    RenderFieldCoords coords = render_field_coords((int2)(x, y), &p);
+    float4 vector = render_field_sample(vectors, coords);
 #if ALGO >= 21 || HAS_SAD
-    float4 mask = field_sample(masks, field_position, CUBIC);
+    float4 mask = render_field_sample(masks, coords);
 #endif
     float time = native_divide((float)p.phase, 256.0f);
+#if UV_PAIR
+    float4 ext = render_field_sample(vectors_ext, coords);
+    float result_u = blend_value(source_f, source_b, &p, vector, mask, ext, 0.0f, 0.0f, time);
+    Params other = p;
+    other.offset_x = offset_x_v;
+    float result_v = blend_value(source_f, source_b, &other, vector, mask, ext, 0.0f, 0.0f, time);
+    destination[y*destination_stride+x] = (uchar)blend_round(result_u, &p, 0, x, y);
+    destination_v[y*destination_v_stride+x] = (uchar)blend_round(result_v, &other, 0, x, y);
+#else
     float result;
     int layered = 0;
 #if LAYER
@@ -2911,7 +3320,7 @@ kernel void render_frame(
 # if FAST_OCC
     float r_lo = ref_f, r_hi = ref_b;
     if (mask.y > 0.01f || mask.z > 0.01f) {
-        float4 ext = field_sample(vectors_ext, field_position, CUBIC);
+        float4 ext = render_field_sample(vectors_ext, coords);
         if (mask.y > 0.01f) {
             float ref_bb = linear_source_sample(source_b, &p, ext.z, ext.y, 256-p.phase);
             r_lo = mix(ref_f, median3(ref_b, ref_bb, ref_f), mask.y);
@@ -2925,7 +3334,7 @@ kernel void render_frame(
 # else
     float r_lo = ref_f, r_hi = ref_b;
     if (mask.y != 0.0f || mask.z != 0.0f) {
-        float4 ext = field_sample(vectors_ext, field_position, CUBIC);
+        float4 ext = render_field_sample(vectors_ext, coords);
         if (mask.y != 0.0f) {
             float ref_bb = linear_source_sample(source_b, &p, ext.z, ext.y, 256-p.phase);
             r_lo = mix(ref_f, median3(ref_b, ref_bb, ref_f), mask.y);
@@ -2985,6 +3394,7 @@ kernel void render_frame(
     destination[y*destination_stride+x] = (uchar)clamp(round(result), 0.0f, 255.0f);
 #endif
 #endif
+#endif
 }
 
 #if BLEND && DEPTH == 8
@@ -3026,6 +3436,9 @@ inline float4 layer_sample(read_only image2d_array_t image, float2 position, int
 #endif
 }
 
+#endif
+
+#if (BLEND && DEPTH == 8) || UV_PAIR
 inline float blend_value(
     read_only image2d_t source_f, read_only image2d_t source_b, Params *p,
     float4 vector, float4 mask, float4 ext, float ref_f0, float ref_b0, float time)
@@ -3132,6 +3545,9 @@ inline float blend_round(float result, const Params *p, int layered, int x, int 
     return clamp(round(result), 0.0f, 255.0f);
 }
 
+#endif
+
+#if BLEND && DEPTH == 8
 #if FUSE
 inline float fuse_slot(
     read_only image2d_t source, read_only image2d_t source_f, read_only image2d_t source_b,
@@ -4542,4 +4958,425 @@ unsafe fn interleave4_u8_zero_outer_neon(
         idx += 16;
     }
     idx
+}
+
+fn chroma_pair_supported(
+    depth: u32,
+    y: KernelParams,
+    u: KernelParams,
+    mut v: KernelParams,
+) -> bool {
+    let v_offset = v.offset_x;
+    v.offset_x = u.offset_x;
+    depth == 8
+        && u == v
+        && y.algorithm == 23
+        && u.algorithm == 23
+        && y.cubic == u.cubic
+        && y.cubic_ref == u.cubic_ref
+        && y.dither == u.dither
+        && y.has_sad == 0
+        && u.has_sad == 0
+        && u.linear_luma == 0
+        && u.x_ratio == 2
+        && u.y_ratio == 2
+        && y.width % 2 == 0
+        && y.height % 2 == 0
+        && u.width == y.width / 2
+        && u.height == y.height / 2
+        && u.offset_x == 0
+        && v_offset == u.width
+        && u.offset_y == y.height
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GpuContext, HostBufferPool, KernelParams, Unit, chroma_pair_supported};
+
+    #[test]
+    fn completed_host_uploads_reuse_staging_allocations() {
+        let null = std::ptr::null_mut();
+        let pool = HostBufferPool::new(2);
+        let mut first = Unit::new(null, null, null);
+        first.packed_base = vec![1; 64];
+        first.packed_ext = vec![2; 48];
+        first.packed_mask = vec![3; 32];
+        let owner = std::sync::Arc::new(());
+        first.held.push(Box::new(std::sync::Arc::clone(&owner)));
+        let original = (
+            first.packed_base.as_ptr(),
+            first.packed_ext.as_ptr(),
+            first.packed_mask.as_ptr(),
+        );
+        let submitted = first.take_host_buffers();
+
+        let mut next = Unit::new(null, null, null);
+        pool.restore(&mut next);
+        assert_eq!(next.packed_base.capacity(), 0);
+        assert_eq!(std::sync::Arc::strong_count(&owner), 2);
+
+        pool.recycle(submitted);
+        pool.restore(&mut next);
+        assert_eq!(
+            original,
+            (
+                next.packed_base.as_ptr(),
+                next.packed_ext.as_ptr(),
+                next.packed_mask.as_ptr(),
+            )
+        );
+        assert!(next.held.is_empty());
+        assert_eq!(std::sync::Arc::strong_count(&owner), 1);
+    }
+
+    #[test]
+    fn failed_owned_queue_drain_stays_on_cpu() {
+        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {
+            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());
+            return;
+        };
+
+        unsafe extern "C" fn out_of_resources(_: super::ClCommandQueue) -> super::ClInt {
+            super::CL_OUT_OF_RESOURCES
+        }
+
+        let queue = gpu.units[0].lock().unwrap().queue;
+        let mark = gpu.mark();
+        let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_resources);
+        unsafe { gpu.finish_host_queue(queue) };
+        gpu.cl.core.Finish = finish;
+
+        assert!(gpu.cpu_render());
+        assert!(!gpu.exhausted_since(mark));
+        assert!(gpu.recover(mark));
+        assert!(!gpu.recover(gpu.mark()));
+        gpu.retry();
+        assert!(gpu.cpu_render());
+    }
+
+    #[test]
+    fn failed_render_queue_keeps_host_buffers_until_it_drains() {
+        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {
+            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());
+            return;
+        };
+
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
+
+        struct PendingBuffer(Arc<AtomicBool>);
+
+        impl Drop for PendingBuffer {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+
+        unsafe extern "C" fn out_of_host_memory(_: super::ClCommandQueue) -> super::ClInt {
+            super::CL_OUT_OF_HOST_MEMORY
+        }
+
+        let released = Arc::new(AtomicBool::new(false));
+        let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_host_memory);
+        {
+            let mut unit = gpu.units[0].lock().unwrap();
+            unit.held.push(Box::new(PendingBuffer(Arc::clone(&released))));
+            gpu.finish_render_queue(&mut unit);
+        }
+        assert!(!released.load(Ordering::Acquire));
+        assert!(gpu.cpu_render());
+        gpu.cl.core.Finish = finish;
+        drop(gpu);
+        assert!(released.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn render_images_skip_the_params_argument() {
+        let images = [std::ptr::null_mut(); 8];
+        let expected = [4, 5, 6, 8, 9, 10, 11, 12];
+        for count in [3, 4, 7, 8] {
+            let slots: Vec<_> = GpuContext::render_image_args(&images[..count])
+                .map(|(index, _)| index)
+                .collect();
+            assert_eq!(slots, expected[..count]);
+        }
+    }
+
+    fn plane_params() -> [KernelParams; 3] {
+        let y = KernelParams {
+            algorithm: 23,
+            width: 640,
+            height: 360,
+            x_ratio: 1,
+            y_ratio: 1,
+            pel: 4,
+            block_w: 16,
+            block_h: 16,
+            origin_x: 0,
+            origin_y: 0,
+            phase: 128,
+            has_sad: 0,
+            linear_luma: 1,
+            cubic: 1,
+            cubic_ref: 0,
+            offset_x: 0,
+            offset_y: 0,
+            sad_blend: 0.5,
+            dither: 0,
+        };
+        let u = KernelParams {
+            width: y.width / 2,
+            height: y.height / 2,
+            x_ratio: 2,
+            y_ratio: 2,
+            linear_luma: 0,
+            offset_y: y.height,
+            ..y
+        };
+        let v = KernelParams {
+            offset_x: u.width,
+            ..u
+        };
+        [y, u, v]
+    }
+
+    #[test]
+    fn cubic_render_selects_a_variant_for_sixteen_pixel_fields() {
+        let [y, u, v] = plane_params();
+        let specialized = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+        for plane in [y, u, v] {
+            let variant = GpuContext::variant(&plane, false);
+            for generic in [
+                KernelParams {
+                    block_w: 8,
+                    ..plane
+                },
+                KernelParams {
+                    block_h: 8,
+                    ..plane
+                },
+                KernelParams {
+                    origin_x: 1,
+                    ..plane
+                },
+                KernelParams {
+                    origin_y: 1,
+                    ..plane
+                },
+                KernelParams {
+                    x_ratio: 4,
+                    ..plane
+                },
+                KernelParams {
+                    y_ratio: 4,
+                    ..plane
+                },
+            ] {
+                assert_eq!(
+                    variant != GpuContext::variant(&generic, false),
+                    specialized,
+                    "{plane:?} versus {generic:?}",
+                );
+            }
+        }
+
+        for plane in [
+            KernelParams { algorithm: 22, ..y },
+            KernelParams { cubic: 0, ..y },
+        ] {
+            assert_eq!(
+                GpuContext::variant(&plane, false),
+                GpuContext::variant(
+                    &KernelParams {
+                        origin_x: 1,
+                        ..plane
+                    },
+                    false
+                ),
+            );
+        }
+
+        assert_eq!(
+            GpuContext::variant(&y, true),
+            GpuContext::variant(&KernelParams { origin_x: 1, ..y }, true),
+        );
+    }
+
+    #[test]
+    fn standalone_chroma_respects_the_shared_render_variant() {
+        let [y, u, _] = plane_params();
+        let variant = GpuContext::variant(&y, false);
+        let generic = GpuContext::variant(&KernelParams { block_w: 8, ..y }, false);
+        let unsupported_ratio = KernelParams { x_ratio: 4, ..u };
+        assert_eq!(
+            GpuContext::standalone_chroma_variant(variant, &unsupported_ratio, false),
+            generic,
+        );
+        assert_eq!(
+            GpuContext::standalone_chroma_variant(generic, &u, false),
+            variant,
+        );
+
+        for luma in [
+            KernelParams { algorithm: 22, ..y },
+            KernelParams { cubic: 0, ..y },
+        ] {
+            let variant = GpuContext::variant(&luma, false);
+            assert_eq!(
+                GpuContext::standalone_chroma_variant(variant, &u, false),
+                variant,
+            );
+        }
+    }
+
+    #[test]
+    fn chroma_pair_accepts_matching_eight_bit_420_planes() {
+        let [y, u, v] = plane_params();
+        assert!(chroma_pair_supported(8, y, u, v));
+        let y = KernelParams {
+            linear_luma: 0,
+            ..y
+        };
+        assert!(chroma_pair_supported(8, y, u, v));
+    }
+
+    #[test]
+    fn chroma_pair_accepts_matching_dither() {
+        let [mut y, mut u, mut v] = plane_params();
+        y.dither = 1;
+        u.dither = 1;
+        v.dither = 1;
+        assert!(chroma_pair_supported(8, y, u, v));
+    }
+
+    #[test]
+    fn chroma_pair_rejects_high_depth_and_other_chroma_layouts() {
+        let [y, u, v] = plane_params();
+        for depth in [10, 16] {
+            assert!(!chroma_pair_supported(depth, y, u, v));
+        }
+        for (x_ratio, y_ratio) in [(1, 1), (2, 1)] {
+            let u = KernelParams {
+                width: y.width / x_ratio,
+                height: y.height / y_ratio,
+                x_ratio,
+                y_ratio,
+                ..u
+            };
+            let v = KernelParams {
+                offset_x: u.width,
+                ..u
+            };
+            assert!(!chroma_pair_supported(8, y, u, v));
+        }
+    }
+
+    #[test]
+    fn chroma_pair_rejects_mismatched_chroma_parameters() {
+        let [y, u, v] = plane_params();
+        for changed in [
+            KernelParams {
+                width: v.width - 1,
+                ..v
+            },
+            KernelParams {
+                height: v.height - 1,
+                ..v
+            },
+            KernelParams {
+                phase: v.phase + 1,
+                ..v
+            },
+            KernelParams {
+                offset_y: v.offset_y + 1,
+                ..v
+            },
+            KernelParams { cubic_ref: 1, ..v },
+            KernelParams {
+                sad_blend: 0.375,
+                ..v
+            },
+        ] {
+            assert!(!chroma_pair_supported(8, y, u, changed));
+        }
+    }
+
+    #[test]
+    fn chroma_pair_rejects_incompatible_luma_sampling_and_masks() {
+        let [y, u, v] = plane_params();
+        for changed in [
+            KernelParams { algorithm: 21, ..y },
+            KernelParams { cubic: 0, ..y },
+            KernelParams { cubic_ref: 1, ..y },
+            KernelParams { dither: 1, ..y },
+            KernelParams { has_sad: 1, ..y },
+        ] {
+            assert!(!chroma_pair_supported(8, changed, u, v));
+        }
+        assert!(!chroma_pair_supported(
+            8,
+            y,
+            KernelParams { has_sad: 1, ..u },
+            KernelParams { has_sad: 1, ..v },
+        ));
+        assert!(!chroma_pair_supported(
+            8,
+            y,
+            KernelParams {
+                linear_luma: 1,
+                ..u
+            },
+            KernelParams {
+                linear_luma: 1,
+                ..v
+            },
+        ));
+    }
+
+    #[test]
+    fn chroma_pair_rejects_wrong_offsets_and_odd_luma_dimensions() {
+        let [y, u, v] = plane_params();
+        assert!(!chroma_pair_supported(
+            8,
+            y,
+            u,
+            KernelParams { offset_x: 0, ..v }
+        ));
+        assert!(!chroma_pair_supported(
+            8,
+            y,
+            u,
+            KernelParams {
+                offset_x: v.offset_x + 1,
+                ..v
+            }
+        ));
+        assert!(!chroma_pair_supported(
+            8,
+            y,
+            KernelParams { offset_x: 1, ..u },
+            v
+        ));
+        assert!(!chroma_pair_supported(
+            8,
+            KernelParams {
+                width: y.width + 1,
+                ..y
+            },
+            u,
+            v
+        ));
+        assert!(!chroma_pair_supported(
+            8,
+            KernelParams {
+                height: y.height + 1,
+                ..y
+            },
+            u,
+            v
+        ));
+    }
 }
