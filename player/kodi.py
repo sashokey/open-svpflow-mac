@@ -1,4 +1,5 @@
 import codecs
+from ipaddress import IPv4Address, IPv4Network
 import json
 import re
 import socket
@@ -8,6 +9,7 @@ import time
 PORT = 9090
 MAX_REPLY = 1024 * 1024
 DISPLAY_LOOKUP_TIMEOUT = 1
+PRIVATE_NETWORKS = tuple(IPv4Network(network) for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
 DISPLAY_LABELS = ("System.ScreenMode", "System.ScreenResolution")
 DISPLAY_MODE = re.compile(
     r"\s*([0-9]{1,5})\s*[x×]\s*([0-9]{1,5})p?\s*@\s*([0-9]{1,5}(?:[.,][0-9]{1,9})?)\s*(?:Hz)?\s*(?:-.*)?",
@@ -18,9 +20,12 @@ DISPLAY_MODE = re.compile(
 class KodiClient:
     def __init__(self, host):
         try:
-            self.host = socket.gethostbyname(host)
+            address = IPv4Address(socket.gethostbyname(host))
         except OSError as error:
             raise RuntimeError(f"Could not resolve the Kodi address {host}.") from error
+        if not (address.is_loopback or address.is_link_local or any(address in network for network in PRIVATE_NETWORKS)):
+            raise RuntimeError("The Kodi address must resolve to a local IPv4 address.")
+        self.host = str(address)
         self.local_address = None
         self.response_ms = None
         if self.call("JSONRPC.Ping") != "pong":

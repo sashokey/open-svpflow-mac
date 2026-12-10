@@ -133,6 +133,32 @@ class StreamTransportTests(unittest.TestCase):
         self.assertNotIn("temp_file", muxer)
 
 
+class KodiAddressTests(unittest.TestCase):
+    def test_blocks_public_and_special_use_addresses_before_ping(self):
+        from unittest.mock import patch
+        from kodi import KodiClient
+
+        for host, address in (("8.8.8.8", "8.8.8.8"), ("remote-kodi.local", "1.1.1.1"),
+                              ("0.0.0.0", "0.0.0.0"), ("100.64.0.1", "100.64.0.1"),
+                              ("224.0.0.1", "224.0.0.1")):
+            with (self.subTest(host=host), patch("kodi.socket.gethostbyname", return_value=address),
+                  patch.object(KodiClient, "call", return_value="pong") as ping):
+                with self.assertRaisesRegex(RuntimeError, "local IPv4 address"):
+                    KodiClient(host)
+                ping.assert_not_called()
+
+    def test_pings_resolved_private_link_local_and_loopback_addresses(self):
+        from unittest.mock import patch
+        from kodi import KodiClient
+
+        for address in ("10.0.0.7", "172.31.0.7", "192.168.0.7", "169.254.0.7", "127.0.0.1"):
+            with (self.subTest(address=address), patch("kodi.socket.gethostbyname", return_value=address) as resolve,
+                  patch.object(KodiClient, "call", return_value="pong") as ping):
+                self.assertEqual(KodiClient("kodi.local").host, address)
+                resolve.assert_called_once_with("kodi.local")
+                ping.assert_called_once_with("JSONRPC.Ping")
+
+
 class KodiDisplayMatchingTests(unittest.TestCase):
     def start_stream(self, display_reply, *, enabled=True, seek=False):
         from tempfile import TemporaryDirectory
