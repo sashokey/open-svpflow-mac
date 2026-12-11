@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player"))
 import application
 import settings_api
-from streaming import StreamMovie
+from streaming import StreamMovie, StreamOutput, StreamSession
 
 
 class StreamSettingsTests(unittest.TestCase):
@@ -289,6 +289,13 @@ class KodiDisplayMatchingTests(unittest.TestCase):
 
 
 class StreamControlTests(unittest.TestCase):
+    def session(self, pipeline, movie=None, generation="g1"):
+        stream = StreamSession.__new__(StreamSession)
+        stream.current = StreamOutput(movie or StreamMovie("/movie.mkv"), pipeline, generation)
+        stream.candidate = None
+        stream.candidate_error = None
+        return stream
+
     def test_seek_validation_rejects_nonfinite_positions_before_ipc(self):
         from streaming import control_request
         for position in (-1, float("nan"), float("inf"), "20"):
@@ -303,11 +310,8 @@ class StreamControlTests(unittest.TestCase):
 
     def test_seek_starts_a_new_pipeline_at_the_source_position(self):
         from unittest.mock import Mock
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
-        stream.movie = StreamMovie("/movie.mkv", metadata={"duration": 900})
-        stream.pipeline = Mock(rate=Fraction(60))
+        stream = self.session(Mock(rate=Fraction(60)), StreamMovie("/movie.mkv", metadata={"duration": 900}))
         stream.paused = False
         stream.open_pipeline = Mock()
         stream.snapshot = Mock(return_value={"ok": True})
@@ -316,13 +320,10 @@ class StreamControlTests(unittest.TestCase):
 
     def test_paused_hls_resumes_from_source_position_without_native_kodi_pause(self):
         from unittest.mock import Mock
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
-        stream.movie = StreamMovie("/movie.mkv", metadata={"duration": 900})
-        stream.pipeline = Mock(rate=Fraction(60))
+        stream = self.session(Mock(rate=Fraction(60)), StreamMovie("/movie.mkv", metadata={"duration": 900}))
         stream.ready, stream.paused, stream.position = True, False, 120
-        stream.generation, stream.server = "g1", Mock()
+        stream.server = Mock()
         assertion = Mock()
         assertion.poll.return_value = None
         stream.sleep_assertion = assertion
@@ -338,7 +339,7 @@ class StreamControlTests(unittest.TestCase):
         self.assertEqual(stream.request_control({"action": "pause", "value": True}),
                          {"paused": True, "position": 120})
         stream.kodi.stop.assert_called_once_with(1)
-        stream.pipeline.close.assert_called_once()
+        stream.current.pipeline.close.assert_called_once()
         assertion.terminate.assert_called_once()
         self.assertEqual(stream.request_control({"action": "seek", "value": 700}),
                          {"paused": True, "position": 700})
@@ -350,15 +351,12 @@ class StreamControlTests(unittest.TestCase):
         import os
         import subprocess
         from unittest.mock import Mock, patch
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
         pipeline = Mock(rate=Fraction(60), exited=False)
         pipeline.connect_player.return_value.get.side_effect = lambda name, default=None: {
             "options/start": "600", "duration": 900,
         }.get(name, default)
-        stream.pipeline = pipeline
-        stream.generation, stream.movie = "g2", StreamMovie("/movies/film.mkv")
+        stream = self.session(pipeline, StreamMovie("/movies/film.mkv"), generation="g2")
         stream.offset, stream.ready, stream.viewer_seen = 600, False, False
         stream.paused = False
         stream.sleep_assertion = None
@@ -386,40 +384,35 @@ class StreamControlTests(unittest.TestCase):
     def test_failed_mpv_spawn_keeps_the_existing_pipeline(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import Mock, patch
-        from streaming import StreamSession
 
         with TemporaryDirectory() as folder:
-            stream = StreamSession.__new__(StreamSession)
             previous = Mock()
-            stream.pipeline = previous
+            stream = self.session(previous, StreamMovie("/movie.mkv", subtitle="no"))
             stream.sequence = 1
             stream.directory = stream.state = stream.resources = Path(folder)
             stream.server = Mock()
-            stream.generation = stream.viewer_generation = "g1"
+            stream.viewer_generation = "g1"
             stream.runtime = {"mpv": "mpv"}
             stream.profile = stream.watch_later = stream.environment = {}
-            stream.movie = StreamMovie("/movie.mkv", subtitle="no")
             with (patch("streaming.load_document", return_value={}),
                   patch("streaming.producer_command", return_value=[]),
                   patch("streaming.StreamPipeline", side_effect=OSError("mpv unavailable"))):
                 with self.assertRaisesRegex(OSError, "mpv unavailable"):
                     stream.open_pipeline(22)
-            self.assertIs(stream.pipeline, previous)
+            self.assertIs(stream.current.pipeline, previous)
             previous.close.assert_not_called()
             stream.server.retain.assert_called_once_with("g1", "g1")
 
     def test_completed_short_encode_can_advance_the_queue_without_source_ipc(self):
         import time
         from unittest.mock import Mock
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
+        movie = StreamMovie("/movies/film.mkv", queue=["/movies/next.mkv"])
+        stream = self.session(Mock(finished=True), movie)
         stream.ready, stream.urls, stream.viewer_seen = True, ("http://mac/film",), True
         stream.position, stream.offset = 1, 0
         stream.next_refresh, stream.missing_since = 0, time.monotonic() - 2
-        stream.movie = StreamMovie("/movies/film.mkv", queue=["/movies/next.mkv"])
-        stream.pipeline = Mock(finished=True)
-        stream.generation, stream.server = "g1", Mock()
+        stream.server = Mock()
         stream.kodi = Mock()
         stream.kodi.player_for.return_value = None
         stream.replace_movies = Mock()
@@ -435,12 +428,10 @@ class StreamControlTests(unittest.TestCase):
 
     def test_startup_still_times_out_when_kodi_fetches_media_but_never_plays(self):
         from unittest.mock import Mock
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
-        stream.pipeline = Mock(exited=False)
+        stream = self.session(Mock(exited=False))
         stream.ready, stream.viewer_seen, stream.deadline = True, False, 0
-        stream.generation = stream.viewer_generation = "g1"
+        stream.viewer_generation = "g1"
         stream.server = Mock()
         stream.server.playlist_status.return_value = (3.0, False)
         stream.paused = False
@@ -452,22 +443,19 @@ class StreamControlTests(unittest.TestCase):
 
     def test_clean_encoder_exit_allows_the_final_playlist_upload_to_finish(self):
         from unittest.mock import Mock, patch
-        from streaming import StreamSession
 
-        stream = StreamSession.__new__(StreamSession)
-        stream.pipeline = Mock(exited=True, finished=True)
-        stream.generation = stream.viewer_generation = "g1"
+        stream = self.session(Mock(exited=True, finished=True))
+        stream.viewer_generation = "g1"
         stream.ready, stream.viewer_seen, stream.paused = True, True, False
         stream.stop = Mock()
         stream.stop.is_set.return_value = False
-        stream.final_playlist_deadline = None
         stream.server = Mock()
         stream.server.playlist_status.return_value = (6, False)
         stream.refresh_playback = Mock()
         with patch("streaming.require_graph_output"), patch("streaming.time.monotonic", return_value=100) as clock:
             stream.poll()
             stream.refresh_playback.assert_called_once()
-            clock.return_value = stream.final_playlist_deadline + 1
+            clock.return_value = stream.current.final_playlist_deadline + 1
             with self.assertRaisesRegex(RuntimeError, "finish the HLS stream"):
                 stream.poll()
             stream.server.playlist_status.return_value = (6.2, True)
@@ -487,6 +475,72 @@ class StreamControlTests(unittest.TestCase):
 
 
 class HLSMediaServerTests(unittest.TestCase):
+    def test_candidate_uploads_while_the_active_manifest_waits_for_its_segment(self):
+        from concurrent.futures import ThreadPoolExecutor, wait
+        from http.client import HTTPConnection
+        from threading import Event
+        from unittest.mock import patch
+        from urllib.parse import urlsplit
+        from media_server import MediaServer
+
+        server = MediaServer("127.0.0.1", "127.0.0.1", ahead=1)
+        self.addCleanup(server.close)
+        active_port = urlsplit(server.start("g1")).port
+        candidate_port = urlsplit(server.start("g2")).port
+        server.store("g1", "index0.ts", b"first")
+        first = b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nindex0.ts\n"
+        server.store("g1", "index.m3u8", first)
+        waiting = Event()
+        sent = Event()
+        wait_for_space = server.wait_for_space
+
+        def observe_wait(media, size):
+            waiting.set()
+            wait_for_space(media, size)
+
+        def put(port, path, body=b"segment"):
+            connection = HTTPConnection("127.0.0.1", port, timeout=3)
+            try:
+                connection.request("PUT", path, body=body)
+                if path.endswith(".m3u8"):
+                    sent.set()
+                with connection.getresponse() as response:
+                    response.read()
+                    return response.status
+            finally:
+                connection.close()
+
+        with patch.object(server, "wait_for_space", side_effect=observe_wait), ThreadPoolExecutor(max_workers=3) as workers:
+            active = workers.submit(put, active_port, "/g1/index1.ts")
+            try:
+                self.assertTrue(waiting.wait(timeout=1))
+                manifest = workers.submit(put, active_port, "/g1/index.m3u8", first + b"#EXTINF:1,\nindex1.ts\n")
+                self.assertTrue(sent.wait(timeout=1))
+                candidate = workers.submit(put, candidate_port, "/g2/index0.ts")
+                self.assertIn(candidate, wait([candidate], timeout=1).done)
+                self.assertEqual(candidate.result(), 201)
+                self.assertFalse(active.done())
+                self.assertFalse(wait([manifest], timeout=0.1).done)
+            finally:
+                server.update_position("g1", 1)
+            self.assertEqual(active.result(timeout=1), 201)
+            self.assertEqual(manifest.result(timeout=1), 201)
+            self.assertEqual(server.playlist_status("g1"), (2, False))
+
+    def test_retiring_one_of_two_producers_frees_capacity_but_keeps_media_readable(self):
+        from media_server import MediaServer
+
+        server = MediaServer("127.0.0.1", "127.0.0.1")
+        self.addCleanup(server.close)
+        server.start("g1")
+        server.store("g1", "index0.ts", b"first")
+        server.start("g2")
+        with self.assertRaises(RuntimeError):
+            server.start("g3")
+        server.finish_uploads("g1")
+        server.start("g3")
+        self.assertEqual(server.read_media("g1", "index0.ts"), b"first")
+
     def test_partial_kodi_download_counts_successful_chunks(self):
         from unittest.mock import Mock
         from media_server import MediaRequest

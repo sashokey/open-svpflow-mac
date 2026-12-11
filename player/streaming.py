@@ -26,7 +26,9 @@ from stream_process import (StreamPipeline, prepare_watch_later, producer_comman
 
 
 FINAL_PLAYLIST_TIMEOUT = 12
+PLAYLIST_START_TIMEOUT = 24
 KODI_PLAYBACK_TIMEOUT = 15
+INCOMPLETE_STREAM_ERROR = "mpv stopped before it could finish the HLS stream."
 DISPLAY_REFRESH_ROUNDING_TOLERANCE = Fraction(1, 10000)
 
 
@@ -188,6 +190,52 @@ class StreamMovie:
                 track["selected"] = track["id"] == value
 
 
+@dataclass
+class StreamOutput:
+    movie: StreamMovie
+    pipeline: StreamPipeline
+    generation: str
+    start: float | None = None
+    ask_id: str | None = None
+    deadline: float = field(default_factory=lambda: time.monotonic() + PLAYLIST_START_TIMEOUT)
+    final_playlist_deadline: float | None = None
+    closed: bool = False
+
+    def playable(self, server):
+        exited = self.pipeline.exited
+        finished = exited and self.pipeline.finished
+        duration, complete = server.playlist_status(self.generation)
+        if exited and (not finished or not complete):
+            now = time.monotonic()
+            if finished and self.final_playlist_deadline is None:
+                self.final_playlist_deadline = now + FINAL_PLAYLIST_TIMEOUT
+            if finished and now < self.final_playlist_deadline:
+                return False
+            require_graph_output(self.pipeline.report, self.pipeline.rate)
+            raise RuntimeError(INCOMPLETE_STREAM_ERROR)
+        if duration >= 3 or (duration > 0 and finished and complete):
+            return True
+        if time.monotonic() > self.deadline or (finished and complete):
+            require_graph_output(self.pipeline.report, self.pipeline.rate)
+            raise RuntimeError("mpv did not prepare a playable HLS segment.")
+        return False
+
+    def confirm(self):
+        require_graph_output(self.pipeline.report, self.pipeline.rate)
+        client = self.pipeline.connect_player()
+        if client is not None:
+            self.movie.read_tracks(client)
+        if self.pipeline.exited and not self.pipeline.finished:
+            raise RuntimeError(INCOMPLETE_STREAM_ERROR)
+
+    def close(self, server):
+        if self.closed:
+            return
+        server.finish_uploads(self.generation)
+        self.pipeline.close()
+        self.closed = True
+
+
 class StreamSession:
     def __init__(self, directory, startup):
         self.directory = directory
@@ -195,41 +243,50 @@ class StreamSession:
         self.resources = Path(startup["resources"])
         self.runtime = startup["runtime"]
         self.watch_later = startup.get("watch_later", {})
-        self.movie = StreamMovie.from_files(startup["files"])
         self.environment = runtime_environment(self.runtime["vsscript"], config_root=directory / "configuration")
         self.environment["OPEN_SVPFLOW_GRAPH_DIR"] = str(directory)
         self.stop = threading.Event()
         self.pending = []
         self.sequence = 0
-        self.pipeline = None
+        self.current = None
+        self.candidate = None
+        self.candidate_error = None
         self.viewer_generation = None
         self.sleep_assertion = None
         self.urls = ()
         self.position = 0.0
+        self.offset = 0.0
+        self.ready = False
+        self.viewer_seen = False
+        self.missing_since = None
         self.paused = False
         profile = startup["profile"]
         self.kodi = KodiClient(profile["kodi_host"])
         self.profile, self.display_match = resolve_stream_display(self.kodi, profile)
         self.server = MediaServer(self.kodi.local_address, self.kodi.host)
         try:
-            self.open_pipeline(None)
+            self.open_pipeline(None, StreamMovie.from_files(startup["files"]))
         except (OSError, ValueError, RuntimeError):
             self.close()
             raise
 
     def save_watch_later(self, complete=False, *, preferences=None):
-        movie = self.movie
+        movie = self.current.movie
         if complete or movie.viewer_position:
             write_watch_later(self.watch_later if preferences is None else preferences,
                               movie.path, movie.viewer_position, movie.audio, movie.subtitle, complete=complete)
 
-    def prepare_resume(self, movie, start, complete):
+    def completed_movie(self):
+        return (self.current.pipeline.finished and self.server.playlist_status(self.current.generation)[1] and
+                self.reached_source_end())
+
+    def prepare_resume(self, movie, start):
         preferences = self.watch_later if start is None else dict(self.watch_later, resume=False)
         private = prepare_watch_later(preferences, movie.path, self.directory / f"resume-{self.sequence}")
-        if self.pipeline is not None and preferences.get("resume", True):
-            original = watch_later_file(preferences, self.movie.path)
+        if self.current is not None and preferences.get("resume", True):
+            original = watch_later_file(preferences, self.current.movie.path)
             if original is not None and original == watch_later_file(preferences, movie.path):
-                self.save_watch_later(complete, preferences=private)
+                self.save_watch_later(self.completed_movie(), preferences=private)
         return private
 
     def start_producer(self, generation, movie, start, preferences):
@@ -243,87 +300,95 @@ class StreamSession:
                                 upload_url=upload_url)
         return StreamPipeline(argv, address, self.environment, self.profile, report)
 
-    def open_pipeline(self, start, movie=None):
-        previous = self.pipeline
-        previous_generation = self.generation if previous is not None else None
-        movie = movie if movie is not None else self.movie
-        replacing = previous is not None and start is None
-        complete = (replacing and previous.finished and self.server.playlist_status(previous_generation)[1] and
-                    self.reached_source_end())
+    def require_available(self):
+        if self.candidate is not None:
+            raise RuntimeError("A new stream is already being prepared. Try again shortly.")
+
+    def open_pipeline(self, start, movie=None, *, ask_id=None):
+        self.require_available()
+        if movie is None:
+            movie = replace(self.current.movie)
         self.sequence += 1
         generation = f"g{self.sequence}"
-        preferences = self.prepare_resume(movie, start, complete)
-        pipeline = None
+        preferences = self.prepare_resume(movie, start)
         try:
             pipeline = self.start_producer(generation, movie, start, preferences)
-            if replacing:
-                self.save_watch_later(complete)
         except (OSError, ValueError, RuntimeError):
-            self.server.retain(previous_generation, self.viewer_generation)
-            if pipeline is not None:
-                pipeline.close()
+            self.server.retain(self.current.generation if self.current else None, self.viewer_generation)
             raise
-        self.movie = movie
-        self.pipeline = pipeline
-        self.generation = generation
-        self.offset = start or 0
-        self.position = self.offset
-        self.paused = False
-        self.ready = False
-        self.viewer_seen = False
-        self.missing_since = None
-        self.kodi_error_since = None
-        self.next_refresh = 0
-        self.deadline = time.monotonic() + 24
-        self.final_playlist_deadline = None
-        if previous is not None:
-            self.server.finish_uploads(previous_generation)
-            previous.close()
-        self.server.retain(generation, self.viewer_generation)
+        output = StreamOutput(movie, pipeline, generation, start, ask_id)
+        if self.current is None:
+            self.current = output
+        else:
+            self.candidate = output
 
-    def open_on_kodi(self):
-        pipeline = self.pipeline
-        require_graph_output(pipeline.report, pipeline.rate)
-        client = pipeline.connect_player()
-        if client is not None:
-            self.movie.read_tracks(client)
-            self.offset = self.movie.metadata["start"] or self.offset
-        entry, playlist = self.server.publish(self.generation)
-        self.kodi.open(entry)
-        self.urls = (entry, playlist)
+    def open_on_kodi(self, output):
+        output.confirm()
+        if output is self.candidate and output.start is None:
+            self.save_watch_later(self.completed_movie())
+        urls = self.server.publish(output.generation)
+        self.kodi.open(urls[0])
         if self.sleep_assertion is None or self.sleep_assertion.poll() is not None:
             self.sleep_assertion = subprocess.Popen(
                 ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
+        self.urls = urls
+        self.offset = output.start if output.start is not None else output.movie.metadata.get("start", 0)
         self.position = self.offset
+        self.paused = False
         self.ready = True
+        self.viewer_seen = False
+        self.missing_since = None
+        self.kodi_error_since = None
+        self.next_refresh = 0
         self.deadline = time.monotonic() + 18
 
+    def poll_candidate(self):
+        output = self.candidate
+        try:
+            if not output.playable(self.server):
+                return False
+            self.open_on_kodi(output)
+        except (OSError, RuntimeError, ValueError) as error:
+            self.candidate = None
+            output.close(self.server)
+            self.server.retain(self.current.generation, self.viewer_generation)
+            self.report_candidate_error(error)
+            return False
+        previous = self.current
+        self.current, self.candidate = output, None
+        if output.ask_id is not None:
+            self.pending.pop(0)
+        previous.close(self.server)
+        self.server.retain(output.generation, self.viewer_generation)
+        return True
+
+    def report_candidate_error(self, error):
+        self.candidate_error = str(error)
+        if self.missing_since is not None and self.completed_movie():
+            self.ready = False
+            self.paused = True
+            self.release_sleep_assertion()
+
     def poll(self):
-        pipeline = self.pipeline
-        if pipeline is None or self.paused or self.stop.is_set():
+        if self.stop.is_set():
             return
-        exited = pipeline.exited
-        finished = exited and pipeline.finished
-        duration, complete = self.server.playlist_status(self.generation)
-        if exited and (not finished or not complete):
-            now = time.monotonic()
-            if finished and self.final_playlist_deadline is None:
-                self.final_playlist_deadline = now + FINAL_PLAYLIST_TIMEOUT
-            if not finished or now >= self.final_playlist_deadline:
-                require_graph_output(pipeline.report, pipeline.rate)
-                raise RuntimeError("mpv stopped before it could finish the HLS stream.")
+        if self.candidate is not None and self.poll_candidate():
+            return
+        if self.paused:
+            return
+        playable = self.current.playable(self.server)
         if not self.ready:
-            if duration >= 3 or (duration > 0 and finished and complete):
-                self.open_on_kodi()
-            elif time.monotonic() > self.deadline or (finished and complete):
-                require_graph_output(pipeline.report, pipeline.rate)
-                raise RuntimeError("mpv did not prepare a playable HLS segment.")
+            if playable:
+                self.open_on_kodi(self.current)
             return
-        if self.viewer_generation != self.generation and self.server.has_reader(self.generation):
-            self.viewer_generation = self.generation
-            self.server.retain(self.generation)
+        if self.viewer_generation != self.current.generation and self.server.has_reader(self.current.generation):
+            self.viewer_generation = self.current.generation
+            if self.candidate is None:
+                self.server.retain(self.viewer_generation)
+            else:
+                self.server.retain(self.viewer_generation, self.candidate.generation)
         self.refresh_playback()
         if not self.viewer_seen and time.monotonic() > self.deadline:
             raise RuntimeError("Kodi did not start playing the HLS stream. Check the Mac’s local network access.")
@@ -346,23 +411,31 @@ class StreamSession:
             duration = self.source_duration()
             timestamp = self.offset + offset
             self.position = min(duration, timestamp) if duration else timestamp
-            self.movie.viewer_position = self.position
-            self.server.update_position(self.generation, offset)
+            self.current.movie.viewer_position = self.position
+            self.server.update_position(self.current.generation, offset)
             return
-        if self.viewer_seen:
-            now = time.monotonic()
-            if self.missing_since is None:
-                self.missing_since = now
-            elif now - self.missing_since >= 1.5:
-                finished = self.pipeline.finished
-                if finished and not self.server.playlist_status(self.generation)[1]:
-                    return
-                complete = finished and self.reached_source_end()
-                if complete and self.movie.queue:
-                    self.replace_movies(self.movie.queue)
-                else:
-                    self.save_watch_later(complete)
-                    self.stop.set()
+        if self.viewer_seen and self.candidate is None:
+            self.handle_missing_viewer()
+
+    def handle_missing_viewer(self):
+        now = time.monotonic()
+        if self.missing_since is None:
+            self.missing_since = now
+            return
+        if now - self.missing_since < 1.5:
+            return
+        finished = self.current.pipeline.finished
+        if finished and not self.server.playlist_status(self.current.generation)[1]:
+            return
+        complete = finished and self.reached_source_end()
+        if complete and self.current.movie.queue:
+            try:
+                self.replace_movies(self.current.movie.queue)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.report_candidate_error(error)
+        else:
+            self.save_watch_later(complete)
+            self.stop.set()
 
     def handle_kodi_error(self, error):
         now = time.monotonic()
@@ -375,35 +448,45 @@ class StreamSession:
                                "Check its network connection and remote control settings.") from error
 
     def source_duration(self):
-        duration = self.movie.metadata.get("duration") or 0
-        if not duration and self.pipeline.finished:
-            duration = self.offset + self.server.playlist_status(self.generation)[0]
+        duration = self.current.movie.metadata.get("duration") or 0
+        if not duration and self.current.pipeline.finished:
+            duration = self.offset + self.server.playlist_status(self.current.generation)[0]
         return duration
 
     def reached_source_end(self):
         duration = self.source_duration()
         return self.viewer_seen and duration > 0 and self.position >= duration - 3
 
+    def status(self):
+        if self.candidate_error is not None:
+            message, self.candidate_error = self.candidate_error, None
+            return {"ok": False, "status": "error", "message": message}
+        self.refresh_playback()
+        return self.snapshot()
+
     def snapshot(self):
         duration = self.source_duration()
         response = self.kodi.response_ms
-        playback = {"title": self.movie.metadata.get("title") or Path(self.movie.path).name,
+        movie = self.current.movie
+        playback = {"title": movie.metadata.get("title") or Path(movie.path).name,
                     "position": min(self.position, duration) if duration else self.position,
-                    "paused": self.paused, "duration": duration, "tracks": self.movie.metadata.get("tracks", []),
-                    "target_fps": float(self.pipeline.rate),
+                    "paused": self.paused, "duration": duration, "tracks": movie.metadata.get("tracks", []),
+                    "target_fps": float(self.current.pipeline.rate),
                     "connection": {"reachable": response is not None, "response_ms": response,
-                                   "sent_mbps": self.server.delivery_mbps(self.generation)}}
+                                   "sent_mbps": self.server.delivery_mbps(self.current.generation)}}
         if self.display_match is not None:
             playback["display_match"] = self.display_match
-        status = "started" if self.viewer_seen else "starting"
+        status = "started" if self.viewer_seen and self.candidate is None else "starting"
         result = {"ok": True, "status": status, "after_start": "keep_open", "output": "hls", "playback": playback}
-        if self.pending:
+        if self.pending and self.candidate is None:
             result.update(status="ask", files=self.pending[0][1], ask_id=self.pending[0][0])
         return result
 
     def request_open(self, request):
         action, files, ask_id = request["action"], request["files"], request["ask_id"]
         if ask_id is not None:
+            if self.candidate is not None and self.candidate.ask_id == ask_id:
+                raise RuntimeError("The selected movie is still being prepared.")
             if not self.pending or self.pending[0][0] != ask_id:
                 return dict(self.snapshot(), stale_ask=True)
             _, files = self.pending[0]
@@ -412,15 +495,17 @@ class StreamSession:
         if action == "ask":
             self.pending.append((uuid4().hex, files))
         if action == "append":
-            self.movie.queue.extend(files)
+            self.current.movie.queue.extend(files)
+            if self.candidate is not None and self.candidate.start is None:
+                self.candidate.movie.queue.extend(files)
         if action == "replace" and files:
-            self.replace_movies(files)
-        if ask_id is not None:
+            self.replace_movies(files, ask_id=ask_id)
+        elif ask_id is not None:
             self.pending.pop(0)
         return self.snapshot()
 
-    def replace_movies(self, files):
-        self.open_pipeline(None, StreamMovie.from_files(files))
+    def replace_movies(self, files, *, ask_id=None):
+        self.open_pipeline(None, StreamMovie.from_files(files), ask_id=ask_id)
 
     def stop_viewer(self):
         if self.urls and (player := self.kodi.player_for(self.urls)) is not None:
@@ -441,6 +526,7 @@ class StreamSession:
             finally:
                 self.stop.set()
             return {"ok": True, "status": "idle"}
+        self.require_available()
         if action == "pause":
             if parameter and not self.paused:
                 self.refresh_playback(force=True)
@@ -448,43 +534,39 @@ class StreamSession:
                 self.ready = False
                 self.paused = True
                 try:
-                    self.server.finish_uploads(self.generation)
-                    self.pipeline.close()
+                    self.current.close(self.server)
                 finally:
                     self.release_sleep_assertion()
                 self.save_watch_later()
             elif not parameter and self.paused:
                 self.open_pipeline(self.position)
         elif action == "seek":
-            duration = self.movie.metadata.get("duration")
-            position = min(parameter, max(0, duration - 1 / float(self.pipeline.rate))) if duration else parameter
+            duration = self.current.movie.metadata.get("duration")
+            position = min(parameter, max(0, duration - 1 / float(self.current.pipeline.rate))) if duration else parameter
             if self.paused:
                 self.position = position
             else:
                 self.open_pipeline(position)
         elif action in ("audio", "subtitle", "add-subtitle"):
             self.refresh_playback(force=True)
-            movie = self.movie.with_track(action, parameter)
+            movie = self.current.movie.with_track(action, parameter)
             if self.paused:
                 movie.update_paused_tracks(action, parameter)
-                self.movie = movie
+                self.current.movie = movie
             else:
                 self.open_pipeline(self.position, movie)
         return self.snapshot()
 
     def close(self):
         self.stop.set()
-        try:
+        with contextlib.ExitStack() as cleanup:
+            cleanup.callback(self.server.close)
+            cleanup.callback(self.release_sleep_assertion)
+            for output in (self.current, self.candidate):
+                if output is not None:
+                    cleanup.callback(output.close, self.server)
             with contextlib.suppress(RuntimeError):
                 self.stop_viewer()
-            if self.pipeline is not None:
-                self.server.finish_uploads(self.generation)
-                self.pipeline.close()
-        finally:
-            try:
-                self.release_sleep_assertion()
-            finally:
-                self.server.close()
 
 
 def serve(directory):
@@ -524,8 +606,7 @@ def serve(directory):
                         elif command == "control":
                             result = stream.request_control(request["payload"])
                         else:
-                            stream.refresh_playback()
-                            result = stream.snapshot()
+                            result = stream.status()
                     except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
                         result = {"ok": False, "status": "error", "message": str(error)}
                         if stream.stop.is_set():

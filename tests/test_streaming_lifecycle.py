@@ -22,7 +22,7 @@ class StreamLifecycleTests(unittest.TestCase):
         self.clock = self.enterContext(patch("streaming.time.monotonic", return_value=100))
         self.enterContext(patch("streaming.runtime_environment", return_value={}))
         self.enterContext(patch("policy.plugin_paths", return_value=(ROOT / "lib/libsvpflow1_vs.dylib",)))
-        self.enterContext(patch("streaming.require_graph_output"))
+        self.confirm_graph = self.enterContext(patch("streaming.require_graph_output"))
         self.assertion = self.enterContext(patch("streaming.subprocess.Popen")).return_value
         self.assertion.poll.return_value = None
         self.kodi = self.enterContext(patch("streaming.KodiClient")).return_value
@@ -31,7 +31,7 @@ class StreamLifecycleTests(unittest.TestCase):
         self.kodi.response_ms = 8
         self.server = self.enterContext(patch("streaming.MediaServer")).return_value
         self.server.start.return_value = "http://127.0.0.1:1234/index.m3u8"
-        self.server.publish.return_value = ("http://mac/film.strm", "http://mac/index.m3u8")
+        self.server.publish.side_effect = lambda name: (f"http://mac/{name}/film.strm", f"http://mac/{name}/index.m3u8")
         self.server.playlist_status.return_value = (45, False)
         self.server.delivery_mbps.return_value = 5
         self.pipeline = Mock(rate=Fraction(60), finished=False, exited=False)
@@ -50,6 +50,143 @@ class StreamLifecycleTests(unittest.TestCase):
         self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
         self.spawn.return_value.connect_player.return_value = None
 
+    def test_playback_continues_until_the_new_playlist_and_graph_are_ready(self):
+        self.server.playlist_status.side_effect = {"g1": (45, False), "g2": (1, False)}.__getitem__
+        result = self.stream.request_open({"action": "replace", "files": ["/other.mkv"], "ask_id": None})
+        self.assertEqual(result["status"], "starting")
+        self.assertEqual(result["playback"]["title"], "Film")
+        self.kodi.playback.return_value = 44
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["position"], 44)
+        self.assertFalse(self.saved.exists())
+        self.pipeline.close.assert_not_called()
+        self.assertEqual(self.kodi.open.call_count, 1)
+        self.assertEqual(self.confirm_graph.call_count, 1)
+        with self.assertRaisesRegex(RuntimeError, "prepar"):
+            self.stream.request_control({"action": "seek", "value": 20})
+        self.assertEqual(self.spawn.call_count, 2)
+        self.server.playlist_status.side_effect = {"g1": (45, False), "g2": (3, False)}.__getitem__
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["title"], "other.mkv")
+        self.assertEqual(self.saved.read_text(), "start=44.000000\naid=2\nsid=3\n")
+        self.pipeline.close.assert_called_once()
+        self.assertEqual(self.kodi.open.call_args.args[0], "http://mac/g2/film.strm")
+        self.assertEqual(self.confirm_graph.call_count, 2)
+
+    def test_early_producer_exit_restores_pending_confirmation_and_queue(self):
+        pending = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,
+                                            "files": ["/other.mkv"]})
+        request = {"action": "replace", "files": [], "ask_id": pending["ask_id"]}
+        self.assertNotIn("ask_id", self.stream.request_open(request))
+        candidate = self.spawn.return_value
+        candidate.exited = True
+        self.stream.poll()
+        failure = self.stream.status()
+        self.assertFalse(failure["ok"])
+        self.assertIn("mpv stopped", failure["message"])
+        self.assertEqual(self.stream.status(), pending)
+        self.assertFalse(self.saved.exists())
+        self.pipeline.close.assert_not_called()
+        candidate.close.assert_called_once()
+        self.stream.request_open(dict(request, action="cancel"))
+        self.finish_current_movie()
+        self.assertEqual(self.spawn.call_args.args[0][-1], "/next.mkv")
+
+    def test_graph_error_discards_the_candidate_and_its_track_selection(self):
+        self.stream.request_control({"action": "subtitle", "value": "no"})
+        self.confirm_graph.side_effect = RuntimeError("Graph failed")
+        self.stream.poll()
+        self.assertEqual(self.stream.status()["message"], "Graph failed")
+        self.pipeline.close.assert_not_called()
+        self.spawn.return_value.close.assert_called_once()
+        self.assertEqual(self.kodi.open.call_count, 1)
+        self.stream.request_control({"action": "stop"})
+        self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
+
+    def test_candidate_exiting_during_metadata_lookup_does_not_replace_the_viewer(self):
+        candidate = self.spawn.return_value
+
+        def disconnected():
+            candidate.exited = True
+            return None
+
+        candidate.connect_player.side_effect = disconnected
+        self.stream.replace_movies(["/other.mkv"])
+        self.stream.poll()
+        self.assertFalse(self.stream.status()["ok"])
+        self.assertFalse(self.saved.exists())
+        self.assertEqual(self.kodi.open.call_count, 1)
+        self.pipeline.close.assert_not_called()
+
+    def test_candidate_timeout_keeps_a_paused_stream_paused(self):
+        self.stream.request_control({"action": "pause", "value": True})
+        self.stream.request_control({"action": "pause", "value": False})
+        self.server.playlist_status.return_value = (0, False)
+        self.clock.return_value += 25
+        self.stream.poll()
+        self.assertIn("playable HLS segment", self.stream.status()["message"])
+        self.assertTrue(self.stream.snapshot()["playback"]["paused"])
+        self.spawn.return_value.close.assert_called_once()
+
+    def test_stop_during_buffering_closes_both_producers_and_saves_the_active_movie(self):
+        self.stream.replace_movies(["/other.mkv"])
+        self.stream.request_control({"action": "stop"})
+        self.stream.close()
+        self.pipeline.close.assert_called_once()
+        self.spawn.return_value.close.assert_called_once()
+        self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
+        self.assertEqual(self.kodi.open.call_count, 1)
+
+    def test_seek_without_new_metadata_uses_the_requested_position(self):
+        self.stream.current.movie.metadata["start"] = 12
+        self.stream.request_control({"action": "seek", "value": 20})
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["position"], 20)
+
+    def finish_current_movie(self):
+        self.pipeline.finished = self.pipeline.exited = True
+        self.server.playlist_status.return_value = (120, True)
+        self.kodi.playback.return_value = 120
+        self.stream.refresh_playback(force=True)
+        self.kodi.player_for.return_value = None
+        self.stream.refresh_playback(force=True)
+        self.clock.return_value += 2
+        self.stream.poll()
+
+    def test_failed_automatic_advance_keeps_the_queue_without_retrying_or_preventing_sleep(self):
+        self.finish_current_movie()
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        self.assertFalse(self.stream.status()["ok"])
+        self.clock.return_value += 2
+        self.stream.poll()
+        self.assertEqual(self.spawn.call_count, 2)
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
+        self.assertTrue(self.stream.snapshot()["playback"]["paused"])
+        self.assertion.terminate.assert_called_once()
+
+    def test_automatic_spawn_failure_is_reported_once_and_preserves_the_queue(self):
+        self.spawn.side_effect = OSError("mpv unavailable")
+        self.finish_current_movie()
+        self.assertEqual(self.stream.status()["message"], "mpv unavailable")
+        self.clock.return_value += 2
+        self.stream.poll()
+        self.assertTrue(self.stream.status()["ok"])
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
+        self.assertEqual(self.spawn.call_count, 2)
+
+    def test_unread_candidate_error_does_not_prevent_a_normal_viewer_stop(self):
+        self.stream.replace_movies(["/other.mkv"])
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        self.kodi.player_for.return_value = None
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.clock.return_value += 2
+        self.stream.poll()
+        self.assertTrue(self.stream.stop.is_set())
+
     def test_failed_movie_replacement_keeps_the_current_movie_and_watch_later_owner(self):
         before = self.stream.snapshot()
         with patch("streaming.StreamPipeline", side_effect=OSError("mpv unavailable")):
@@ -66,14 +203,7 @@ class StreamLifecycleTests(unittest.TestCase):
         with patch("streaming.StreamPipeline", side_effect=OSError("mpv unavailable")):
             with self.assertRaises(OSError):
                 self.stream.replace_movies(["/other.mkv", "/last.mkv"])
-        self.pipeline.finished = True
-        self.server.playlist_status.return_value = (120, True)
-        self.kodi.playback.return_value = 120
-        self.stream.refresh_playback(force=True)
-        self.kodi.player_for.return_value = None
-        self.stream.refresh_playback(force=True)
-        self.clock.return_value += 2
-        self.stream.poll()
+        self.finish_current_movie()
         self.assertEqual(self.spawn.call_args.args[0][-1], "/next.mkv")
 
     def test_failed_confirmation_can_retry_the_same_pending_open(self):
@@ -85,8 +215,10 @@ class StreamLifecycleTests(unittest.TestCase):
                 self.stream.request_open(request)
         self.assertEqual(self.stream.snapshot(), pending)
         result = self.stream.request_open(request)
-        self.assertEqual(result["playback"]["title"], "other.mkv")
         self.assertNotIn("ask_id", result)
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["title"], "other.mkv")
+        self.assertNotIn("ask_id", self.stream.snapshot())
 
     def test_failed_track_changes_do_not_affect_later_seeks_or_saved_choices(self):
         subtitle = self.root / "extra.srt"
@@ -105,11 +237,11 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertFalse(any(arg.startswith("--sub-file=") for arg in argv))
 
     def test_failed_watch_later_write_retires_only_the_candidate(self):
-        candidate = Mock()
-        self.spawn.return_value = candidate
+        candidate = self.spawn.return_value
+        self.stream.replace_movies(["/other.mkv"])
         with patch("streaming.write_watch_later", side_effect=OSError("disk full")):
-            with self.assertRaisesRegex(OSError, "disk full"):
-                self.stream.replace_movies(["/other.mkv"])
+            self.stream.poll()
+        self.assertEqual(self.stream.status()["message"], "disk full")
         candidate.close.assert_called_once()
         self.pipeline.close.assert_not_called()
         self.assertEqual(self.stream.snapshot()["playback"]["title"], "Film")
@@ -120,6 +252,7 @@ class StreamLifecycleTests(unittest.TestCase):
         argv = self.spawn.call_args.args[0]
         directory = next(arg.split("=", 1)[1] for arg in argv if arg.startswith("--watch-later-dir="))
         self.assertEqual((Path(directory) / self.saved.name).read_text(), "start=42.500000\naid=2\nsid=3\n")
+        self.stream.poll()
         self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
 
     def test_paused_track_changes_apply_at_resume(self):
@@ -136,6 +269,8 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertIn("--aid=1", argv)
         self.assertIn("--sid=no", argv)
         self.assertEqual(argv.count("--sub-file=" + str(subtitle.resolve())), 1)
+        self.stream.poll()
+        self.pipeline.close.assert_called_once()
 
     def test_only_continuous_loss_of_playback_for_fifteen_seconds_ends_the_stream(self):
         self.kodi.player_for.side_effect = RuntimeError("offline")

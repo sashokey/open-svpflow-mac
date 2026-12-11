@@ -14,6 +14,7 @@ PLAYLIST_NAME = "index.m3u8"
 PLAYLIST_SEGMENTS = 12
 BUFFER_SECONDS_AHEAD = 6
 MAX_BUFFER_BYTES = 256 * 1024 * 1024
+MAX_PRODUCERS = 2
 MAX_GENERATION_BYTES = 192 * 1024 * 1024
 MAX_SEGMENT_BYTES = 16 * 1024 * 1024
 MAX_PLAYLIST_BYTES = 64 * 1024
@@ -143,7 +144,8 @@ class MediaRequest(BaseHTTPRequestHandler):
 class UploadRequest(BaseHTTPRequestHandler):
     def do_PUT(self):
         match = MEDIA_PATH.fullmatch(urlsplit(self.path).path)
-        if not match or (match[2] != PLAYLIST_NAME and not SEGMENT_NAME.fullmatch(match[2])):
+        if (not match or match[1] != self.server.generation or
+                (match[2] != PLAYLIST_NAME and not SEGMENT_NAME.fullmatch(match[2]))):
             self.send_error(404)
             return
         generation, name = match.groups()
@@ -199,6 +201,7 @@ class UploadRequest(BaseHTTPRequestHandler):
 class UploadServer(HTTPServer):
     def __init__(self, media):
         self.media = media
+        self.generation = None
         super().__init__(("127.0.0.1", 0), UploadRequest)
 
     def get_request(self):
@@ -218,21 +221,32 @@ class MediaServer(ThreadingHTTPServer):
         self.lock = threading.Condition()
         self.worker_slots = threading.BoundedSemaphore(8)
         super().__init__((address, 0), MediaRequest)
+        self.upload_servers = []
         try:
-            self.upload_server = UploadServer(self)
+            for _ in range(MAX_PRODUCERS):
+                self.upload_servers.append(UploadServer(self))
         except OSError:
+            for server in self.upload_servers:
+                server.server_close()
             self.server_close()
             raise
         self.base = f"http://{address}:{self.server_port}"
-        self.worker = threading.Thread(target=self.serve_forever, daemon=True)
-        self.upload_worker = threading.Thread(target=self.upload_server.serve_forever, daemon=True)
-        self.worker.start()
-        self.upload_worker.start()
+        self.workers = [threading.Thread(target=server.serve_forever, daemon=True)
+                        for server in (self, *self.upload_servers)]
+        for worker in self.workers:
+            worker.start()
 
     def start(self, generation):
         with self.lock:
-            self.generations[generation] = MediaGeneration()
-        return f"http://127.0.0.1:{self.upload_server.server_port}/{generation}/{PLAYLIST_NAME}"
+            if generation in self.generations:
+                raise ValueError("This stream generation already exists.")
+            for server in self.upload_servers:
+                previous = self.generations.get(server.generation)
+                if previous is None or not previous.accepting_uploads:
+                    self.generations[generation] = MediaGeneration()
+                    server.generation = generation
+                    return f"http://127.0.0.1:{server.server_port}/{generation}/{PLAYLIST_NAME}"
+        raise RuntimeError("Both streaming producers are busy.")
 
     def store(self, generation, name, body):
         with self.lock:
@@ -362,12 +376,11 @@ class MediaServer(ThreadingHTTPServer):
 
     def close(self):
         self.retain()
-        self.upload_server.shutdown()
-        self.upload_server.server_close()
-        self.shutdown()
-        self.server_close()
-        self.upload_worker.join()
-        self.worker.join()
+        for server in (*self.upload_servers, self):
+            server.shutdown()
+            server.server_close()
+        for worker in self.workers:
+            worker.join()
 
 
 def opening_manifest(data):
