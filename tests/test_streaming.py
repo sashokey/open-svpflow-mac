@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player"))
 import application
 import settings_api
+from streaming import StreamMovie
 
 
 class StreamSettingsTests(unittest.TestCase):
@@ -305,7 +306,7 @@ class StreamControlTests(unittest.TestCase):
         from streaming import StreamSession
 
         stream = StreamSession.__new__(StreamSession)
-        stream.metadata = {"duration": 900}
+        stream.movie = StreamMovie("/movie.mkv", metadata={"duration": 900})
         stream.pipeline = Mock(rate=Fraction(60))
         stream.paused = False
         stream.open_pipeline = Mock()
@@ -318,7 +319,7 @@ class StreamControlTests(unittest.TestCase):
         from streaming import StreamSession
 
         stream = StreamSession.__new__(StreamSession)
-        stream.metadata = {"duration": 900}
+        stream.movie = StreamMovie("/movie.mkv", metadata={"duration": 900})
         stream.pipeline = Mock(rate=Fraction(60))
         stream.ready, stream.paused, stream.position = True, False, 120
         stream.generation, stream.server = "g1", Mock()
@@ -357,7 +358,7 @@ class StreamControlTests(unittest.TestCase):
             "options/start": "600", "duration": 900,
         }.get(name, default)
         stream.pipeline = pipeline
-        stream.generation, stream.movie = "g2", "/movies/film.mkv"
+        stream.generation, stream.movie = "g2", StreamMovie("/movies/film.mkv")
         stream.offset, stream.ready, stream.viewer_seen = 600, False, False
         stream.paused = False
         stream.sleep_assertion = None
@@ -397,8 +398,7 @@ class StreamControlTests(unittest.TestCase):
             stream.generation = stream.viewer_generation = "g1"
             stream.runtime = {"mpv": "mpv"}
             stream.profile = stream.watch_later = stream.environment = {}
-            stream.movie, stream.audio, stream.subtitle = "/movie.mkv", "auto", "no"
-            stream.external_subtitles, stream.files = [], []
+            stream.movie = StreamMovie("/movie.mkv", subtitle="no")
             with (patch("streaming.load_document", return_value={}),
                   patch("streaming.producer_command", return_value=[]),
                   patch("streaming.StreamPipeline", side_effect=OSError("mpv unavailable"))):
@@ -415,9 +415,9 @@ class StreamControlTests(unittest.TestCase):
 
         stream = StreamSession.__new__(StreamSession)
         stream.ready, stream.urls, stream.viewer_seen = True, ("http://mac/film",), True
-        stream.position, stream.offset, stream.metadata = 1, 0, {}
+        stream.position, stream.offset = 1, 0
         stream.next_refresh, stream.missing_since = 0, time.monotonic() - 2
-        stream.files = ["/movies/next.mkv"]
+        stream.movie = StreamMovie("/movies/film.mkv", queue=["/movies/next.mkv"])
         stream.pipeline = Mock(finished=True)
         stream.generation, stream.server = "g1", Mock()
         stream.kodi = Mock()
@@ -431,7 +431,7 @@ class StreamControlTests(unittest.TestCase):
         stream.save_watch_later.assert_not_called()
         stream.server.playlist_status.return_value = (1.0, True)
         stream.refresh_playback(force=True)
-        stream.replace_movies.assert_called_once_with(stream.files)
+        stream.replace_movies.assert_called_once_with(["/movies/next.mkv"])
 
     def test_startup_still_times_out_when_kodi_fetches_media_but_never_plays(self):
         from unittest.mock import Mock

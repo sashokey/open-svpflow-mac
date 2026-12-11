@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 import contextlib
@@ -21,7 +22,7 @@ from media_server import MediaServer
 from policy import source_rate
 from settings_api import MAX_STREAM_FPS, load_document, stream_profile
 from stream_process import (StreamPipeline, prepare_watch_later, producer_command, require_graph_output,
-                            track_metadata, watch_later_preferences, write_watch_later)
+                            track_metadata, watch_later_file, watch_later_preferences, write_watch_later)
 
 
 FINAL_PLAYLIST_TIMEOUT = 12
@@ -146,6 +147,46 @@ def resolve_stream_display(kodi, profile):
     return matched, {"status": "matched", "width": matched["width"], "height": matched["height"]}
 
 
+@dataclass
+class StreamMovie:
+    path: str
+    queue: list[str] = field(default_factory=list)
+    audio: int | str = "auto"
+    subtitle: int | str = "auto"
+    external_subtitles: tuple[str, ...] = ()
+    viewer_position: float | None = None
+    metadata: dict = field(default_factory=dict)
+
+    @classmethod
+    def from_files(cls, files):
+        path, *queue = files
+        return cls(path, queue)
+
+    def with_track(self, action, value):
+        if action == "add-subtitle":
+            paths = self.external_subtitles
+            if value not in paths:
+                paths += (value,)
+            return replace(self, external_subtitles=paths, subtitle="auto")
+        return replace(self, **{action: value})
+
+    def read_tracks(self, client):
+        self.metadata = track_metadata(client, Path(self.path).name)
+        for kind, name in (("audio", "audio"), ("sub", "subtitle")):
+            selected = next((track["id"] for track in self.metadata["tracks"]
+                             if track["type"] == kind and track["selected"]), None)
+            if selected is not None:
+                setattr(self, name, selected)
+
+    def update_paused_tracks(self, action, value):
+        if action == "add-subtitle":
+            return
+        kind = "audio" if action == "audio" else "sub"
+        for track in self.metadata.get("tracks", []):
+            if track["type"] == kind:
+                track["selected"] = track["id"] == value
+
+
 class StreamSession:
     def __init__(self, directory, startup):
         self.directory = directory
@@ -153,8 +194,7 @@ class StreamSession:
         self.resources = Path(startup["resources"])
         self.runtime = startup["runtime"]
         self.watch_later = startup.get("watch_later", {})
-        self.files = list(startup["files"])
-        self.movie = self.files.pop(0)
+        self.movie = StreamMovie.from_files(startup["files"])
         self.environment = runtime_environment(self.runtime["vsscript"], config_root=directory / "configuration")
         self.environment["OPEN_SVPFLOW_GRAPH_DIR"] = str(directory)
         self.stop = threading.Event()
@@ -165,13 +205,8 @@ class StreamSession:
         self.viewer_generation = None
         self.sleep_assertion = None
         self.urls = ()
-        self.viewer_position = None
         self.position = 0.0
         self.paused = False
-        self.metadata = {}
-        self.audio = "auto"
-        self.subtitle = "auto"
-        self.external_subtitles = []
         profile = startup["profile"]
         self.kodi = KodiClient(profile["kodi_host"])
         self.profile, self.display_match = resolve_stream_display(self.kodi, profile)
@@ -182,31 +217,53 @@ class StreamSession:
             self.close()
             raise
 
-    def save_watch_later(self, complete=False):
-        if complete or self.viewer_position:
-            write_watch_later(self.watch_later, self.movie, self.viewer_position,
-                              self.audio, self.subtitle, complete=complete)
+    def save_watch_later(self, complete=False, *, preferences=None):
+        movie = self.movie
+        if complete or movie.viewer_position:
+            write_watch_later(self.watch_later if preferences is None else preferences,
+                              movie.path, movie.viewer_position, movie.audio, movie.subtitle, complete=complete)
 
-    def open_pipeline(self, start):
-        previous = self.pipeline
-        previous_generation = self.generation if previous else None
-        self.sequence += 1
-        generation = f"g{self.sequence}"
+    def prepare_resume(self, movie, start, complete):
+        preferences = self.watch_later if start is None else dict(self.watch_later, resume=False)
+        private = prepare_watch_later(preferences, movie.path, self.directory / f"resume-{self.sequence}")
+        if self.pipeline is not None and preferences.get("resume", True):
+            original = watch_later_file(preferences, self.movie.path)
+            if original is not None and original == watch_later_file(preferences, movie.path):
+                self.save_watch_later(complete, preferences=private)
+        return private
+
+    def start_producer(self, generation, movie, start, preferences):
         address = self.directory / f"p{self.sequence}.sock"
+        report = self.directory / f"graph-{self.sequence}.json"
         settings = load_document(self.state / "settings.json")
         upload_url = self.server.start(generation)
+        argv = producer_command(self.runtime["mpv"], self.resources, plugin_directory(self.resources), settings,
+                                self.profile, address, movie.path, start, movie.audio, movie.subtitle,
+                                movie.external_subtitles, attempt=self.sequence, watch_later=preferences,
+                                upload_url=upload_url)
+        return StreamPipeline(argv, address, self.environment, self.profile, report)
+
+    def open_pipeline(self, start, movie=None):
+        previous = self.pipeline
+        previous_generation = self.generation if previous is not None else None
+        movie = movie if movie is not None else self.movie
+        replacing = previous is not None and start is None
+        complete = (replacing and previous.finished and self.server.playlist_status(previous_generation)[1] and
+                    self.reached_source_end())
+        self.sequence += 1
+        generation = f"g{self.sequence}"
+        preferences = self.prepare_resume(movie, start, complete)
+        pipeline = None
         try:
-            preferences = self.watch_later if start is None else dict(self.watch_later, resume=False)
-            preferences = prepare_watch_later(preferences, self.movie, self.directory / f"resume-{self.sequence}")
-            argv = producer_command(self.runtime["mpv"], self.resources, plugin_directory(self.resources), settings,
-                                    self.profile, address, self.movie, start, self.audio, self.subtitle,
-                                    self.external_subtitles, attempt=self.sequence, watch_later=preferences,
-                                    upload_url=upload_url)
-            report = self.directory / f"graph-{self.sequence}.json"
-            pipeline = StreamPipeline(argv, address, self.environment, self.profile, report)
+            pipeline = self.start_producer(generation, movie, start, preferences)
+            if replacing:
+                self.save_watch_later(complete)
         except (OSError, ValueError, RuntimeError):
             self.server.retain(previous_generation, self.viewer_generation)
+            if pipeline is not None:
+                pipeline.close()
             raise
+        self.movie = movie
         self.pipeline = pipeline
         self.generation = generation
         self.offset = start or 0
@@ -228,13 +285,8 @@ class StreamSession:
         require_graph_output(pipeline.report, pipeline.rate)
         client = pipeline.connect_player()
         if client is not None:
-            self.metadata = track_metadata(client, Path(self.movie).name)
-            self.offset = self.metadata["start"] or self.offset
-            for kind, field in (("audio", "audio"), ("sub", "subtitle")):
-                selected = next((track["id"] for track in self.metadata["tracks"]
-                                 if track["type"] == kind and track["selected"]), None)
-                if selected is not None:
-                    setattr(self, field, selected)
+            self.movie.read_tracks(client)
+            self.offset = self.movie.metadata["start"] or self.offset
         entry, playlist = self.server.publish(self.generation)
         self.kodi.open(entry)
         self.urls = (entry, playlist)
@@ -289,7 +341,7 @@ class StreamSession:
                 duration = self.source_duration()
                 timestamp = self.offset + offset
                 self.position = min(duration, timestamp) if duration else timestamp
-                self.viewer_position = self.position
+                self.movie.viewer_position = self.position
                 self.server.update_position(self.generation, offset)
                 return
         except RuntimeError:
@@ -303,14 +355,14 @@ class StreamSession:
                 if finished and not self.server.playlist_status(self.generation)[1]:
                     return
                 complete = finished and self.reached_source_end()
-                if complete and self.files:
-                    self.replace_movies(self.files)
+                if complete and self.movie.queue:
+                    self.replace_movies(self.movie.queue)
                 else:
                     self.save_watch_later(complete)
                     self.stop.set()
 
     def source_duration(self):
-        duration = self.metadata.get("duration") or 0
+        duration = self.movie.metadata.get("duration") or 0
         if not duration and self.pipeline.finished:
             duration = self.offset + self.server.playlist_status(self.generation)[0]
         return duration
@@ -322,9 +374,9 @@ class StreamSession:
     def snapshot(self):
         duration = self.source_duration()
         response = self.kodi.response_ms
-        playback = {"title": self.metadata.get("title") or Path(self.movie).name,
+        playback = {"title": self.movie.metadata.get("title") or Path(self.movie.path).name,
                     "position": min(self.position, duration) if duration else self.position,
-                    "paused": self.paused, "duration": duration, "tracks": self.metadata.get("tracks", []),
+                    "paused": self.paused, "duration": duration, "tracks": self.movie.metadata.get("tracks", []),
                     "target_fps": float(self.pipeline.rate),
                     "connection": {"reachable": response is not None, "response_ms": response,
                                    "sent_mbps": self.server.delivery_mbps(self.generation)}}
@@ -341,25 +393,21 @@ class StreamSession:
         if ask_id is not None:
             if not self.pending or self.pending[0][0] != ask_id:
                 return dict(self.snapshot(), stale_ask=True)
-            _, files = self.pending.pop(0)
+            _, files = self.pending[0]
         if action == "auto":
             action = request["preference"]
         if action == "ask":
             self.pending.append((uuid4().hex, files))
         if action == "append":
-            self.files.extend(files)
+            self.movie.queue.extend(files)
         if action == "replace" and files:
             self.replace_movies(files)
+        if ask_id is not None:
+            self.pending.pop(0)
         return self.snapshot()
 
     def replace_movies(self, files):
-        complete = (self.pipeline.finished and self.server.playlist_status(self.generation)[1] and
-                    self.reached_source_end())
-        self.save_watch_later(complete=complete)
-        self.movie, self.files = files[0], files[1:]
-        self.viewer_position, self.audio, self.subtitle = None, "auto", "auto"
-        self.external_subtitles, self.metadata = [], {}
-        self.open_pipeline(None)
+        self.open_pipeline(None, StreamMovie.from_files(files))
 
     def stop_viewer(self):
         if self.urls and (player := self.kodi.player_for(self.urls)) is not None:
@@ -395,29 +443,20 @@ class StreamSession:
             elif not parameter and self.paused:
                 self.open_pipeline(self.position)
         elif action == "seek":
-            duration = self.metadata.get("duration")
+            duration = self.movie.metadata.get("duration")
             position = min(parameter, max(0, duration - 1 / float(self.pipeline.rate))) if duration else parameter
             if self.paused:
                 self.position = position
             else:
                 self.open_pipeline(position)
-        elif action in ("audio", "subtitle"):
+        elif action in ("audio", "subtitle", "add-subtitle"):
             self.refresh_playback(force=True)
-            setattr(self, action, parameter)
+            movie = self.movie.with_track(action, parameter)
             if self.paused:
-                kind = "audio" if action == "audio" else "sub"
-                for track in self.metadata.get("tracks", []):
-                    if track["type"] == kind:
-                        track["selected"] = track["id"] == parameter
+                movie.update_paused_tracks(action, parameter)
+                self.movie = movie
             else:
-                self.open_pipeline(self.position)
-        elif action == "add-subtitle":
-            self.refresh_playback(force=True)
-            if parameter not in self.external_subtitles:
-                self.external_subtitles.append(parameter)
-            self.subtitle = "auto"
-            if not self.paused:
-                self.open_pipeline(self.position)
+                self.open_pipeline(self.position, movie)
         return self.snapshot()
 
     def close(self):
