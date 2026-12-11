@@ -175,9 +175,13 @@ class StreamMovie:
 
     def read_tracks(self, client):
         self.metadata = track_metadata(client, Path(self.path).name)
-        for kind, name in (("audio", "audio"), ("sub", "subtitle")):
+        for kind, name, option in (("audio", "audio", "aid"), ("sub", "subtitle", "sid")):
             selected = next((track["id"] for track in self.metadata["tracks"]
                              if track["type"] == kind and track["selected"]), None)
+            if selected is None:
+                configured = client.get("options/" + option)
+                if configured is False or configured == "no":
+                    selected = "no"
             if selected is not None:
                 setattr(self, name, selected)
 

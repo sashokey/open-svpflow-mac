@@ -255,6 +255,32 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
 
+    def test_disabled_watch_later_tracks_survive_resume_seek_and_save(self):
+        saved = watch_later_file(self.watch_later, "/restored.mkv")
+        saved.parent.mkdir()
+        saved.write_text("start=51.000000\naid=no\nsid=no\n")
+        client = Mock()
+        client.get.side_effect = {
+            "options/start": 51, "duration": 120, "options/aid": False, "options/sid": False,
+            "track-list": [{"type": "audio", "id": 2, "selected": False},
+                           {"type": "sub", "id": 3, "selected": False}],
+        }.get
+        self.spawn.return_value.connect_player.return_value = client
+        self.stream.replace_movies(["/restored.mkv"])
+        self.stream.poll()
+        self.kodi.playback.return_value = 2
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["position"], 53)
+        self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
+        self.spawn.return_value.connect_player.return_value = None
+        self.stream.request_control({"action": "seek", "value": 70})
+        tracks = [arg for arg in self.spawn.call_args.args[0] if arg.startswith(("--aid=", "--sid="))]
+        self.assertEqual(tracks, ["--aid=no", "--sid=no"])
+        self.stream.poll()
+        self.kodi.playback.return_value = 1
+        self.stream.request_control({"action": "stop"})
+        self.assertEqual(saved.read_text(), "start=71.000000\naid=no\nsid=no\n")
+
     def test_paused_track_changes_apply_at_resume(self):
         self.stream.request_control({"action": "pause", "value": True})
         subtitle = self.root / "extra.srt"

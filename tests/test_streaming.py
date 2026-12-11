@@ -699,6 +699,17 @@ class HLSMediaServerTests(unittest.TestCase):
 
 
 class StreamResumeTests(unittest.TestCase):
+    def test_only_explicitly_disabled_tracks_override_automatic_selection(self):
+        from unittest.mock import Mock
+
+        for value, expected in ((False, "no"), ("no", "no"), ("auto", "auto"), (None, "auto")):
+            with self.subTest(value=value):
+                client = Mock()
+                client.get.side_effect = {"options/aid": value, "options/sid": value}.get
+                movie = StreamMovie("/movie.mkv")
+                movie.read_tracks(client)
+                self.assertEqual((movie.audio, movie.subtitle), (expected, expected))
+
     def test_streaming_resume_uses_a_private_copy_and_writes_the_kodi_position_in_mpv_format(self):
         import hashlib
         from tempfile import TemporaryDirectory
