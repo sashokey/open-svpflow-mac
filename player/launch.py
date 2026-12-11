@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from policy import build_command, read_settings, validate_settings
+from policy import build_command, media_source, read_settings, validate_settings
 from dependencies import plugin_directory
 
 
@@ -97,8 +97,9 @@ def main(arguments=None):
             settings["output_bits"] = "source" if options.bits == "source" else int(options.bits)
         if options.backend is not None:
             settings["backend"] = options.backend
-        commands = [build_command(options.mpv, movie, root / "player" / "graph.vpy", plugins, settings, fps, options.mpv_option, options.start, options.duration) for movie in options.movie]
-        command = commands[0] + [value[-1] for value in commands[1:]]
+        command = build_command(options.mpv, options.movie[0], root / "player/graph.vpy", plugins,
+                                settings, fps, options.mpv_option, options.start, options.duration)
+        remaining = [media_source(movie) for movie in options.movie[1:]]
         executable = shutil.which(command[0])
         if executable is None:
             raise ValueError("External mpv was not found; install it or pass --mpv")
@@ -106,7 +107,8 @@ def main(arguments=None):
         compatibility = root / "player" / "compat.lua"
         if not compatibility.is_file():
             raise ValueError("The player compatibility script is unavailable")
-        command.insert(len(commands[0]) - 2, "--script=" + str(compatibility))
+        command.insert(-2, "--script=" + str(compatibility))
+        command.extend(remaining)
         with tempfile.TemporaryDirectory(prefix="open-svpflow-vs-") as config_root:
             environment = runtime_environment(options.vsscript, config_root=config_root)
             environment["OPEN_SVPFLOW_GRAPH_DIR"] = config_root

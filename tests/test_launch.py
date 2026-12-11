@@ -69,6 +69,15 @@ class LaunchTests(unittest.TestCase):
                 self.assertEqual(launch.main(self.plugin_options + ["--", str(first), str(second)]), 0)
             self.assertEqual(run.call_args.args[0][-3:], ["--", str(first.resolve()), str(second.resolve())])
 
+    def test_playlist_constructs_the_filter_chain_once(self):
+        import policy
+        with (patch.object(policy, "interpolation_filters", wraps=policy.interpolation_filters) as filters,
+              patch.object(launch.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run):
+            movies = ["memory://first", "memory://second", "memory://third"]
+            self.assertEqual(launch.main(self.plugin_options + ["--", *movies]), 0)
+        self.assertEqual(run.call_args.args[0][-4:], ["--", *movies])
+        self.assertEqual(filters.call_count, 1)
+
     def test_invalid_later_source_prevents_any_player_launch(self):
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first.mkv"

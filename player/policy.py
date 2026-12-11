@@ -161,14 +161,19 @@ def interpolation_filters(graph, plugins, settings, fps="auto", *, attempt=None,
     return normalizer + ",@svp-interpolate:vapoursynth=file=" + quoted + buffer_options + ":user-data=" + quoted_token
 
 
-def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), start=None, duration=None, *, attempt=None):
-    need(type(mpv) is str and mpv, "External mpv executable is required")
+def media_source(movie):
     text = str(movie)
     need(text and not any(ord(char) < 32 for char in text), "A movie source without control characters is required")
     media = text
     if text != "-" and re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", text) is None:
         media = Path(text).expanduser().resolve()
         need(media.is_file(), "A readable local movie file is required")
+    return str(media)
+
+
+def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), start=None, duration=None, *, attempt=None):
+    need(type(mpv) is str and mpv, "External mpv executable is required")
+    media = media_source(movie)
     argv = [mpv, "--hr-seek-framedrop=no"]
     wrapper_filter = "--vf-add=" + interpolation_filters(graph, plugins, settings, fps, attempt=attempt)
     for value, name in ((start, "start"), (duration, "length")):
@@ -181,4 +186,4 @@ def build_command(mpv, movie, graph, plugins, settings, fps="auto", extra=(), st
     argv.extend(extra[:insertion])
     argv.append(wrapper_filter)
     argv.extend(extra[insertion:])
-    return argv + ["--", str(media)]
+    return argv + ["--", media]
