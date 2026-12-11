@@ -253,3 +253,6 @@
 "The Kodi display mode is unsupported. Using manual stream settings." = "The Kodi display mode is unsupported. Using manual stream settings.";
 "Kodi response %@ ms" = "Kodi response %@ ms";
 "HLS sent %@ Mbps" = "HLS sent %@ Mbps";
+"A new stream is already being prepared. Try again shortly." = "A new stream is already being prepared. Try again shortly.";
+"The selected movie is still being prepared." = "The selected movie is still being prepared.";
+"Kodi did not report playback for 15 seconds. Check its network connection and remote control settings." = "Kodi did not report playback for 15 seconds. Check its network connection and remote control settings.";

@@ -253,3 +253,6 @@
 "The Kodi display mode is unsupported. Using manual stream settings." = "Mode layar Kodi tidak didukung. Pengaturan streaming manual digunakan.";
 "Kodi response %@ ms" = "Respons Kodi %@ md";
 "HLS sent %@ Mbps" = "Pengiriman HLS %@ Mbps";
+"A new stream is already being prepared. Try again shortly." = "Stream baru sedang disiapkan. Coba lagi sebentar lagi.";
+"The selected movie is still being prepared." = "Film yang dipilih masih disiapkan.";
+"Kodi did not report playback for 15 seconds. Check its network connection and remote control settings." = "Kodi tidak melaporkan status pemutaran selama 15 detik. Periksa koneksi jaringan dan pengaturan remote control.";

@@ -43,6 +43,11 @@ class PackageTests(unittest.TestCase):
             sys.path.pop(0)
         description = describe_settings()
         labels = set(description["limitations"])
+        labels.update((
+            "A new stream is already being prepared. Try again shortly.",
+            "The selected movie is still being prepared.",
+            "Kodi did not report playback for 15 seconds. Check its network connection and remote control settings.",
+        ))
         for field in description["fields"]:
             labels.add(field["label"])
             labels.update(option["label"] for option in field.get("options", []))

@@ -253,3 +253,6 @@
 "The Kodi display mode is unsupported. Using manual stream settings." = "Kodi کا ڈسپلے موڈ معاونت یافتہ نہیں ہے۔ اسٹریم کی دستی ترتیبات استعمال ہو رہی ہیں۔";
 "Kodi response %@ ms" = "Kodi کا جواب %@ ملی سیکنڈ";
 "HLS sent %@ Mbps" = "HLS کی ترسیل %@ Mbps";
+"A new stream is already being prepared. Try again shortly." = "نئی اسٹریم تیار ہو رہی ہے۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔";
+"The selected movie is still being prepared." = "منتخب فلم ابھی تیار ہو رہی ہے۔";
+"Kodi did not report playback for 15 seconds. Check its network connection and remote control settings." = "Kodi نے 15 سیکنڈ سے پلے بیک کی حالت نہیں بتائی۔ نیٹ ورک کنکشن اور ریموٹ کنٹرول کی ترتیبات دیکھیں۔";

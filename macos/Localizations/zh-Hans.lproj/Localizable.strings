@@ -253,3 +253,6 @@
 "The Kodi display mode is unsupported. Using manual stream settings." = "不支持 Kodi 的显示模式。正在使用手动串流设置。";
 "Kodi response %@ ms" = "Kodi 响应 %@ 毫秒";
 "HLS sent %@ Mbps" = "HLS 发送 %@ Mbps";
+"A new stream is already being prepared. Try again shortly." = "正在准备新的串流。请稍后再试。";
+"The selected movie is still being prepared." = "仍在准备所选影片。";
+"Kodi did not report playback for 15 seconds. Check its network connection and remote control settings." = "Kodi 已有 15 秒未报告播放状态。请检查其网络连接和远程控制设置。";
