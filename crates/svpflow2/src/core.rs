@@ -3669,29 +3669,30 @@ fn gpu_render_frame(
             dither: 0,
         }
     };
-    gpu.render_frame(
-        src0.sources(linear),
-        src1.sources(linear),
-        dst.y.data,
-        dst.y.stride as i32,
-        make(false, 0, 0),
-        dst.u.data,
-        dst.u.stride as i32,
-        make(true, 0, plane_y.height),
-        dst.v.data,
-        dst.v.stride as i32,
-        make(true, plane_uv.width, plane_y.height),
-        i64::from(source_frame),
-        grid_w,
-        grid_h,
-        motions,
-        (coverage.a, coverage.b),
-        area.map(|mask| (mask.a, mask.b)),
-        None,
-        None,
-        None,
-        (0, false),
-    )
+    gpu.render_frame(crate::gpu::RenderFrame {
+        sources: [src0.sources(linear), src1.sources(linear)],
+        outputs: [
+            (dst.y.data, dst.y.stride as i32),
+            (dst.u.data, dst.u.stride as i32),
+            (dst.v.data, dst.v.stride as i32),
+        ],
+        params: [
+            make(false, 0, 0),
+            make(true, 0, plane_y.height),
+            make(true, plane_uv.width, plane_y.height),
+        ],
+        motion: crate::gpu::MotionField {
+            key: i64::from(source_frame),
+            grid: (grid_w, grid_h),
+            vectors: motions,
+            coverage: (coverage.a, coverage.b),
+            area: area.map(|mask| (mask.a, mask.b)),
+            cover: None,
+        },
+        still: None,
+        layer: None,
+        fast: (0, false),
+    })
     .is_some()
 }
 

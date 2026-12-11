@@ -543,36 +543,31 @@ impl FilterState {
                 i32::try_from(pitch).ok()?,
             ))
         };
-        let (Some((y, sy)), Some((u, su)), Some((v, sv))) =
+        let (Some(y), Some(u), Some(v)) =
             (plane(0, h), plane(1, h / cy), plane(2, h / cy))
         else {
             unsafe { api.free(output.cast_const()) };
             return std::ptr::null();
         };
-        let key = motion_key;
-        let done = gpu.render_frame(
-            current.sources(linear),
-            next.sources(linear),
-            y,
-            sy,
-            params[0],
-            u,
-            su,
-            params[1],
-            v,
-            sv,
-            params[2],
-            key,
-            usize::try_from(width).unwrap_or(0),
-            usize::try_from(height).unwrap_or(0),
-            motions,
-            coverage,
-            area,
+        let done = gpu.render_frame(crate::gpu::RenderFrame {
+            sources: [current.sources(linear), next.sources(linear)],
+            outputs: [y, u, v],
+            params,
+            motion: crate::gpu::MotionField {
+                key: motion_key,
+                grid: (
+                    usize::try_from(width).unwrap_or(0),
+                    usize::try_from(height).unwrap_or(0),
+                ),
+                vectors: motions,
+                coverage,
+                area,
+                cover,
+            },
             still,
-            layer.map(|layer| &**layer),
-            cover,
-            (self.options.fast(), self.options.fast_gpu()),
-        );
+            layer: layer.map(std::convert::AsRef::as_ref),
+            fast: (self.options.fast(), self.options.fast_gpu()),
+        });
         if done.is_none() {
             unsafe { api.free(output.cast_const()) };
             return std::ptr::null();

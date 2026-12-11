@@ -59,6 +59,7 @@ impl OpenCl {
 mod blend;
 mod cover;
 mod layer;
+mod render;
 #[cfg(all(test, target_os = "macos"))]
 mod render_tests;
 mod vram;
@@ -69,6 +70,7 @@ pub use blend::BlendJob;
 #[cfg(feature = "blend")]
 pub use blend::OutputPlane;
 pub use cover::Cover;
+pub(crate) use render::{MotionField, RenderFrame};
 
 type ClDeviceId = *mut c_void;
 type ClContext = *mut c_void;
@@ -1628,8 +1630,14 @@ impl GpuContext {
     }
 
     fn finish_render_queue(&self, unit: &mut Unit) {
-        if !unsafe { self.finish_host_queue(unit.queue) } {
-            self.defer_host_buffers(unit.queue, unit.take_host_buffers());
+        self.drain_uploads(unit.queue, unit.take_host_buffers());
+    }
+
+    fn drain_uploads(&self, queue: ClCommandQueue, buffers: HostBuffers) {
+        if !unsafe { self.finish_host_queue(queue) } {
+            self.defer_host_buffers(queue, buffers);
+        } else if !self.queue_failed() {
+            self.host_buffers.recycle(buffers);
         }
     }
 
@@ -1805,19 +1813,13 @@ impl GpuContext {
         Some(())
     }
 
-    #[allow(clippy::too_many_arguments)]
     unsafe fn render_fields(
         &self,
         unit: &mut Unit,
         py: &KernelParams,
-        motion_key: i64,
-        motion_width: usize,
-        motion_height: usize,
-        motions: [(&[u16], &[u16]); 4],
-        coverage: (&[u8], &[u8]),
-        area: Option<(&[u8], &[u8])>,
-        cover: Option<&Cover<'_>>,
+        motion: &MotionField<'_>,
     ) -> Option<[ClMem; 3]> {
+        let (motion_width, motion_height) = motion.grid;
         let count = motion_width.checked_mul(motion_height)?;
         let q = unit.queue;
         unsafe {
@@ -1825,12 +1827,12 @@ impl GpuContext {
                 unit,
                 0,
                 py.algorithm,
-                motion_key,
+                motion.key,
                 motion_width,
                 motion_height,
-                motions,
+                motion.vectors,
             )?;
-            let mask_mem = if let Some(cover) = cover {
+            let mask_mem = if let Some(cover) = motion.cover {
                 self.bind_cover(unit, cover)?
             } else if py.algorithm >= 21 || py.has_sad != 0 {
                 let Unit {
@@ -1838,7 +1840,13 @@ impl GpuContext {
                 } = unit;
                 packed_mask.clear();
                 let needs_coverage = py.algorithm >= 21;
-                Self::pack_masks(packed_mask, count, needs_coverage, coverage, area)?;
+                Self::pack_masks(
+                    packed_mask,
+                    count,
+                    needs_coverage,
+                    motion.coverage,
+                    motion.area,
+                )?;
                 let mem = self.ensure_image(mask, motion_width, motion_height, CL_UNORM_INT8)?;
                 self.enqueue_image_raw(
                     q,
@@ -2157,304 +2165,6 @@ impl GpuContext {
         } else {
             unsafe { (self.cl.ReleaseMemObject)(pin.mem) };
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn render_frame(
-        &self,
-        src0: [GpuBuf; 3],
-        src1: [GpuBuf; 3],
-        dst_y: &mut [u8],
-        sy: i32,
-        py: KernelParams,
-        dst_u: &mut [u8],
-        su: i32,
-        pu: KernelParams,
-        dst_v: &mut [u8],
-        sv: i32,
-        pv: KernelParams,
-        motion_key: i64,
-        motion_width: usize,
-        motion_height: usize,
-        motions: [(&[u16], &[u16]); 4],
-        coverage: (&[u8], &[u8]),
-        area: Option<(&[u8], &[u8])>,
-        still: Option<StillMask>,
-        layer: Option<&Layer>,
-        cover: Option<&Cover<'_>>,
-        fast: (u8, bool),
-    ) -> Option<()> {
-        let layer = layer.filter(|l| !l.is_empty());
-        let _readback = self.readbacks.take()?;
-        let mut unit = self.acquire();
-        if self.queue_failed() {
-            return None;
-        }
-        let use_quad = fast.1 && self.depth == 8 && still.is_none() && layer.is_none();
-        let fast_bits = if fast.0 >= 1 { 1 << 19 } else { 0 }
-            | if use_quad { 1 << 20 } else { 0 };
-        let high = self.depth > 8;
-        let render_variant = if fast_bits == 0 {
-            Self::variant(&py, high)
-        } else {
-            Self::base_variant(&py, high)
-        };
-        let variant = render_variant
-            | self.mask_variant(still)
-            | if layer.is_some() {
-                layer::LAYER_VARIANT
-            } else {
-                0
-            }
-            | fast_bits;
-        let [u_variant, v_variant] = if fast_bits == 0 {
-            [pu, pv].map(|params| Self::standalone_chroma_variant(variant, &params, high))
-        } else {
-            [variant; 2]
-        };
-        unsafe {
-            let k = self.variant_kernel(&mut unit.variant_kernels, variant)?;
-            self.host_buffers.restore(&mut unit);
-            let q = unit.queue;
-            let Some(fields) = self.render_fields(
-                &mut unit,
-                &py,
-                motion_key,
-                motion_width,
-                motion_height,
-                motions,
-                coverage,
-                area,
-                cover,
-            ) else {
-                self.finish_render_queue(&mut unit);
-                return None;
-            };
-            let mut images = [std::ptr::null_mut(); 8];
-            images[..3].copy_from_slice(&fields);
-            let mut image_count = 3;
-            let mut waits = Self::source_waits(src0[0], src1[0]);
-            if let Some(StillMask(still, ready)) = still {
-                images[image_count] = still;
-                image_count += 1;
-                if !ready.is_null() {
-                    waits.push(ready);
-                }
-            }
-            if let Some(layer) = layer {
-                let [fit, cover] = layer.images();
-                images[image_count..image_count + 4]
-                    .copy_from_slice(&[fit, cover, src0[1].0, src1[1].0]);
-                image_count += 4;
-            }
-            let images = &images[..image_count];
-            if self.bind_render_images(k, images).is_none() {
-                self.finish_render_queue(&mut unit);
-                return None;
-            }
-            let xq = unit.xfer;
-            let depth = if self.depth > 8 { 2 } else { 1 };
-            let mut dst = match self.dst_pool.lock() {
-                Ok(mut pool) => pool.pop().unwrap_or([(std::ptr::null_mut(), 0); 3]),
-                Err(_) => {
-                    self.finish_render_queue(&mut unit);
-                    return None;
-                }
-            };
-            let mems = [
-                self.ensure_buffer(&mut dst[0], dst_y.len()),
-                self.ensure_buffer(&mut dst[1], dst_u.len()),
-                self.ensure_buffer(&mut dst[2], dst_v.len()),
-            ];
-            let [Some(y_mem), Some(u_mem), Some(v_mem)] = mems else {
-                self.finish_render_queue(&mut unit);
-                self.put_dst(dst);
-                return None;
-            };
-            let uv_pair = cfg!(all(target_os = "macos", target_arch = "aarch64"))
-                && fast_bits == 0
-                && chroma_pair_supported(self.depth, py, pu, pv)
-                && area.is_none()
-                && still.is_none()
-                && layer.is_none()
-                && self.hold.is_null()
-                && src0[1].0 == src0[2].0
-                && src1[1].0 == src1[2].0
-                && src0[1].1 == src0[2].1
-                && src1[1].1 == src1[2].1;
-            let uv_kernel = if uv_pair {
-                (|| {
-                    let kernel = self.variant_kernel(
-                        &mut unit.variant_kernels,
-                        Self::variant(&pu, false) | UV_PAIR_VARIANT,
-                    )?;
-                    self.bind_render_images(kernel, &fields)?;
-                    if (self.cl.SetKernelArg)(
-                        kernel,
-                        8,
-                        size_of::<ClMem>(),
-                        (&raw const v_mem).cast(),
-                    ) != CL_SUCCESS
-                        || !self.set_i32(kernel, 9, sv)
-                        || !self.set_i32(kernel, 10, pv.offset_x)
-                    {
-                        return None;
-                    }
-                    Some(kernel)
-                })()
-            } else {
-                None
-            };
-            let mut kernel_done: ClEvent = std::ptr::null_mut();
-            let queued = self
-                .enqueue_plane(
-                    q,
-                    k,
-                    y_mem,
-                    sy / depth,
-                    py,
-                    src0[0],
-                    src1[0],
-                    &waits,
-                    std::ptr::null_mut(),
-                    use_quad,
-                )
-                .and_then(|()| {
-                    if let Some(kernel) = uv_kernel {
-                        self.enqueue_plane(
-                            q,
-                            kernel,
-                            u_mem,
-                            su,
-                            pu,
-                            src0[1],
-                            src1[1],
-                            &[],
-                            &raw mut kernel_done,
-                            false,
-                        )
-                    } else {
-                        let mut kernel_for = |plane_variant| {
-                            if plane_variant == variant {
-                                return Some(k);
-                            }
-                            let kernel =
-                                self.variant_kernel(&mut unit.variant_kernels, plane_variant)?;
-                            self.bind_render_images(kernel, images)?;
-                            Some(kernel)
-                        };
-                        let ku = kernel_for(u_variant)?;
-                        let kv = if u_variant == v_variant {
-                            ku
-                        } else {
-                            kernel_for(v_variant)?
-                        };
-                        self.enqueue_plane(
-                            q,
-                            ku,
-                            u_mem,
-                            su / depth,
-                            pu,
-                            src0[1],
-                            src1[1],
-                            &[],
-                            std::ptr::null_mut(),
-                            use_quad,
-                        )
-                        .and_then(|()| {
-                            self.enqueue_plane(
-                                q,
-                                kv,
-                                v_mem,
-                                sv / depth,
-                                pv,
-                                src0[2],
-                                src1[2],
-                                &[],
-                                &raw mut kernel_done,
-                                use_quad,
-                            )
-                        })
-                    }
-                });
-            if queued.is_none() {
-                self.finish_render_queue(&mut unit);
-                self.put_dst(dst);
-                return None;
-            }
-            if self.note((self.cl.Flush)(q)) != CL_SUCCESS {
-                self.finish_render_queue(&mut unit);
-                (self.cl.ReleaseEvent)(kernel_done);
-                self.put_dst(dst);
-                return None;
-            }
-            let total = dst_y.len() + dst_u.len() + dst_v.len();
-            let pin = self.take_pin(xq, total);
-            let mut reads = HostTransfers::new(self, xq);
-            let mut offset = 0;
-            for (index, (dmem, output)) in [
-                (y_mem, &mut *dst_y),
-                (u_mem, &mut *dst_u),
-                (v_mem, &mut *dst_v),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let target = match &pin {
-                    Some(pin) => pin.ptr.add(offset),
-                    None => output.as_mut_ptr(),
-                };
-                offset += output.len();
-                let (count, list) = if index == 0 {
-                    (1, (&raw const kernel_done).cast())
-                } else {
-                    (0, std::ptr::null())
-                };
-                if self.note((self.cl.EnqueueReadBuffer)(
-                    xq,
-                    dmem,
-                    CL_FALSE,
-                    0,
-                    output.len(),
-                    target.cast(),
-                    count,
-                    list,
-                    (&raw mut reads.events[index]).cast(),
-                )) != CL_SUCCESS
-                {
-                    drop(reads);
-                    self.finish_render_queue(&mut unit);
-                    (self.cl.ReleaseEvent)(kernel_done);
-                    self.put_dst(dst);
-                    if let Some(pin) = pin {
-                        self.put_pin(pin);
-                    }
-                    return None;
-                }
-            }
-            let held = unit.take_host_buffers();
-            drop(unit);
-            let finished = reads.wait();
-            if !finished && !self.finish_host_queue(q) {
-                self.defer_host_buffers(q, held);
-            } else if !self.queue_failed() {
-                self.host_buffers.recycle(held);
-            }
-            (self.cl.ReleaseEvent)(kernel_done);
-            self.put_dst(dst);
-            if let Some(pin) = pin {
-                if finished {
-                    let mut at = pin.ptr.cast_const();
-                    for output in [dst_y, dst_u, dst_v] {
-                        copy_stream(at, output.as_mut_ptr(), output.len());
-                        at = at.add(output.len());
-                    }
-                }
-                self.put_pin(pin);
-            }
-            finished.then_some(())?;
-        }
-        Some(())
     }
 
     fn put_dst(&self, dst: [(ClMem, usize); 3]) {
