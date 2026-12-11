@@ -697,14 +697,24 @@ class StreamResumeTests(unittest.TestCase):
         profile = document['stream']
         preferences = {'save': True, 'resume': True, 'directory': '/test/watch_later', 'options': ['start', 'aid', 'sid']}
         with patch.object(policy, 'plugin_paths', return_value=(root / 'lib' / 'libsvpflow1_vs.dylib',)):
-            def command(start):
+            def command(start, audio='auto', subtitle='auto'):
                 return producer_command('mpv', root, root / 'lib', document, profile, '/test/ipc', '/test/movie.mkv',
-                                        start, 'auto', 'auto', [], attempt=1, watch_later=preferences,
+                                        start, audio, subtitle, [], attempt=1, watch_later=preferences,
                                         upload_url="http://127.0.0.1:1234/g1/index.m3u8")
             initial, seek = command(None), command(24.5)
+            audio, subtitle = command(None, audio=2), command(None, subtitle='no')
+            preferences['resume'] = False
+            disabled = command(None)
         self.assertIn('--resume-playback=yes', initial)
         self.assertIn('--watch-later-dir=/test/watch_later', initial)
         self.assertIn('--watch-later-options=start,aid,sid', initial)
-        self.assertFalse(any(arg.startswith('--start=') for arg in initial))
+        self.assertFalse(any(arg.startswith(('--start=', '--aid=', '--sid=')) for arg in initial))
+        self.assertIn('--aid=2', audio)
+        self.assertFalse(any(arg.startswith('--sid=') for arg in audio))
+        self.assertIn('--sid=no', subtitle)
+        self.assertFalse(any(arg.startswith('--aid=') for arg in subtitle))
         self.assertIn('--resume-playback=no', seek)
         self.assertIn('--start=24.5', seek)
+        for argv in (seek, disabled):
+            self.assertIn('--aid=auto', argv)
+            self.assertIn('--sid=auto', argv)

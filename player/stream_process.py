@@ -30,7 +30,7 @@ def watch_later_preferences(mpv, bundle_root, environment=None):
     return preferences
 
 
-def watch_later_arguments(preferences, position):
+def watch_later_arguments(preferences, position, audio, subtitle):
     resume = position is None and preferences.get("resume", True)
     arguments = ["--resume-playback=" + ("yes" if resume else "no"), "--save-position-on-quit=no"]
     if position is not None:
@@ -44,6 +44,9 @@ def watch_later_arguments(preferences, position):
                         ("write_filename", "write-filename-in-watch-later-config")):
         if preferences.get(key):
             arguments.append("--" + option + "=yes")
+    for option, track in (("aid", audio), ("sid", subtitle)):
+        if not resume or track != "auto":
+            arguments.append(f"--{option}={track}")
     return arguments
 
 
@@ -116,8 +119,7 @@ def producer_command(mpv, bundle_root, plugins, document, profile, socket_path, 
         "--audio-samplerate=48000", "--gapless-audio=yes", "--reset-on-next-file=aid,sid",
         "--hr-seek=yes", "--hr-seek-framedrop=no",
         "--input-ipc-server=" + str(socket_path), "--script=" + str(bundle_root / "player/stream_guard.lua"),
-        "--vf=" + filters, *watch_later_arguments(watch_later or {}, position),
-        "--aid=" + str(audio), "--sid=" + str(subtitle),
+        "--vf=" + filters, *watch_later_arguments(watch_later or {}, position, audio, subtitle),
         *["--sub-file=" + path for path in subtitles], "--", movie,
     ]
 
