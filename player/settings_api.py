@@ -105,7 +105,7 @@ def _migrate(value):
         controls["mv_refine"] = stages[0].get("thsad", 200)
     controls["mv_radius"] = "legacy"
     for radius in range(4):
-        candidate = _raw_options(dict(controls, mv_radius=radius), Fraction(24), Fraction(120), 8, legacy["backend"] == "gpu")
+        candidate = _raw_options(dict(controls, mv_radius=radius), Fraction(24), Fraction(120), legacy["backend"] == "gpu")
         if _radius_fields(options["analyse"]["main"]["search"]) == _radius_fields(candidate["analyse"]["main"]["search"]):
             controls["mv_radius"] = radius
             break
@@ -279,15 +279,25 @@ def rate_argument(document):
     return value["fps"] if value["rate"] == "fixed" else RATES[value["rate"]]
 
 
+def effective_precision(value):
+    native = value["native"]["super"]
+    if "pel" in native:
+        return native["pel"]
+    precision = max(1, value["fi_precision"])
+    legacy = value.get("legacy")
+    if legacy and precision == max(1, legacy["controls"]["fi_precision"]):
+        original = legacy["settings"]
+        return original["native"]["super"].get("pel", original["motion_precision"])
+    return precision
+
+
 def synthesis_bits(settings, width, height, source_bits, target, *, gpu=None):
     value = validate_interpolation(settings)
     selected = value["output_bits"]
     if selected == "auto":
         use_gpu = value["backend"] == "gpu" if gpu is None else gpu
-        if not use_gpu:
-            native = value["native"]
-            if value["fi_precision"] == 4 or native["super"].get("pel") == 4:
-                return 8
+        if not use_gpu and effective_precision(value) == 4:
+            return 8
         limit = value["limit_10bit"]
         return 10 if source_bits >= 10 and (limit >= 1000 or limit > 0 and width * height * target <= 3840 * 2160 * limit) else 8
     if selected == "source":
@@ -295,7 +305,7 @@ def synthesis_bits(settings, width, height, source_bits, target, *, gpu=None):
     return selected
 
 
-def _raw_options(value, source, target, bits, gpu):
+def _raw_options(value, source, target, gpu):
     pel = max(1, value["fi_precision"])
     step = value["mv_grid"]
     block, overlap = GRID[step]
@@ -308,7 +318,7 @@ def _raw_options(value, source, target, bits, gpu):
         scene_mode = 1
     legacy = dict(engine.DEFAULT_SETTINGS)
     legacy.update(interpolation_mode=scene_mode, shader=11 if value["fi_shader"] == 10 else value["fi_shader"], artifacts_masking={"cover": 80 if value["fi_shader"] >= 21 else 100, "area": value["fi_masking"]}, motion_precision=pel, motion_grid={"block": block, "overlap": overlap}, decrease_grid_step=1 if value["mv_refine"] else 0, coarse_width=value["mv_coarsewidth"] if value["mv_coarsewidth"] > 100 else 1050, scene_changes="blend" if value["fi_scene_changes"] == 0 else "nearest", backend="gpu" if gpu else "cpu", gpu_device=value["gpu_device"], native={"super": {}, "analyse": {}, "smooth": {}})
-    options = engine.legacy_options(legacy, source, target, bits, gpu=gpu)
+    options = engine.legacy_options(legacy, source, target, 8, gpu=gpu)
     options["super"]["full"] = value["fi_precision"] >= 2
     analyse, smooth = options["analyse"], options["smooth"]
     analyse["exact"] = True
@@ -359,11 +369,11 @@ def native_options(settings, source, target, bits, gpu=None):
     engine.need(gpu is None or type(gpu) is bool, "GPU override must be boolean")
     gpu = value["backend"] == "gpu" if gpu is None else gpu
     engine.need("legacy" in value or all(value[key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
-    options = _raw_options(value, source, target, bits, gpu)
+    options = _raw_options(value, source, target, gpu)
     if "legacy" in value:
         legacy = value["legacy"]
-        original = engine.legacy_options(legacy["settings"], source, target, bits, gpu=gpu)
-        baseline = _raw_options(validate_interpolation(legacy["controls"]), source, target, bits, gpu)
+        original = engine.legacy_options(legacy["settings"], source, target, 8, gpu=gpu)
+        baseline = _raw_options(validate_interpolation(legacy["controls"]), source, target, gpu)
         current = options
         options = _changed_options(baseline, current, original)
         if value["mv_refine"] == "legacy" or legacy["controls"]["mv_refine"] == "legacy":

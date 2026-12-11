@@ -318,6 +318,27 @@ class SettingsApiTests(unittest.TestCase):
         self.assertTrue(description["limitations"])
         self.assertIn("factory", " ".join(description["limitations"]).lower())
 
+    def test_automatic_depth_uses_the_effective_migrated_precision(self):
+        for old_pel, new_pel, expected in ((4, None, 8), (4, 2, 10), (2, 4, 8)):
+            with self.subTest(old=old_pel, new=new_pel):
+                document = settings_api.normalize_document({
+                    "backend": "cpu", "motion_precision": 2, "native": {"super": {"pel": old_pel}},
+                })
+                document["interpolation"]["output_bits"] = "auto"
+                if new_pel:
+                    document["interpolation"]["native"]["super"]["pel"] = new_pel
+                settings = settings_api.playback_settings(document)
+                bits = settings_api.synthesis_bits(settings, 1920, 1080, 10, Fraction(60))
+                self.assertEqual(bits, expected)
+                options = settings_api.native_options(settings, 24, 60, bits)
+                self.assertEqual(options["super"]["pel"], new_pel or old_pel)
+
+    def test_native_half_pixel_can_override_quarter_pixel_at_ten_bits(self):
+        settings = {"schema": 2, "backend": "cpu", "fi_precision": 4, "native": {"super": {"pel": 2}}}
+        bits = settings_api.synthesis_bits(settings, 1920, 1080, 10, Fraction(60))
+        self.assertEqual(bits, 10)
+        self.assertEqual(settings_api.native_options(settings, 24, 60, bits)["super"]["pel"], 2)
+
     def test_automatic_depth_respects_cpu_precision_and_backend_override(self):
         document = settings_api.default_document()
         document["interpolation"].update(backend="cpu", fi_precision=4)
