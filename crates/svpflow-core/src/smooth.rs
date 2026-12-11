@@ -270,12 +270,23 @@ impl VectorField {
     }
 
     pub fn quality(&self, backward: bool, limits: &SceneLimits, luma: &[u8]) -> i32 {
+        self.classify_luma(backward, limits, luma.iter().copied())
+    }
+
+    pub fn quality_from_table(&self, limits: &SceneLimits, table: &[u8; 511]) -> i32 {
+        let luma = self.backward.iter().zip(&self.forward).map(|(back, fwd)| {
+            table[usize::from(back.luma) + usize::from(fwd.luma)]
+        });
+        self.classify_luma(false, limits, luma)
+    }
+
+    fn classify_luma(&self, backward: bool, limits: &SceneLimits, luma: impl Iterator<Item = u8>) -> i32 {
         let count = self.shape.blocks();
         if count == 0 {
             return 3;
         }
         let (mut considered, mut scene, mut m2, mut m1) = (0i32, 0, 0, 0);
-        for (vector, &luma) in self.set(backward).iter().zip(luma).take(count) {
+        for (vector, luma) in self.set(backward).iter().zip(luma).take(count) {
             let score = vector.sad.wrapping_mul(255) / i32::from(luma.max(1));
             if score < limits.zero {
                 continue;

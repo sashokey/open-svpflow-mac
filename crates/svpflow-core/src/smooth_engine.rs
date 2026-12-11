@@ -161,12 +161,7 @@ pub fn quality(
     let table = table.get_or_insert_with(|| field.luma_table(params.luma));
     field.avg_luma(luma, table);
     let class = field.quality(false, limits, luma);
-    let mut cached = luma.to_vec();
-    if let Some(tail) = cached.len().checked_sub(4) {
-        let mean = (field.luma_geomean() * 1_000_000.0) as i32;
-        cached[tail..].copy_from_slice(&mean.to_le_bytes());
-    }
-    (class, cached)
+    (class, luma.to_vec())
 }
 
 pub fn classify(
@@ -592,7 +587,7 @@ pub struct Engine {
     width: i32,
     height: i32,
     table: Option<[u8; 511]>,
-    quality: Vec<(i32, i32, Vec<u8>)>,
+    quality: Vec<(i32, i32)>,
     fields: Vec<(i32, Arc<VectorField>)>,
 }
 
@@ -823,20 +818,19 @@ impl Engine {
         let step = self.rates.step(&params, frame);
         let (n, raw) = (step.n, step.raw);
         let mut phase = step.phase;
-        let mut luma = vec![0u8; self.shape.blocks()];
         let (class, neighbors_ok) = classify(&params, n, phase, |k| {
-            if let Some((_, class, _)) = self.quality.iter().find(|(key, _, _)| *key == k) {
+            if let Some((_, class)) = self.quality.iter().find(|(key, _)| *key == k) {
                 return *class;
             }
             let Some(field) = self.field(k, &vectors) else {
                 return 3;
             };
-            let (class, cached) =
-                quality(&field, &params, &self.limits, &mut self.table, &mut luma);
+            let table = self.table.get_or_insert_with(|| field.luma_table(params.luma));
+            let class = field.quality_from_table(&self.limits, table);
             if self.quality.len() >= 64 {
                 self.quality.remove(0);
             }
-            self.quality.push((k, class, cached));
+            self.quality.push((k, class));
             class
         });
         phase = adapt_phase(&params, &self.rates, raw, class, phase);

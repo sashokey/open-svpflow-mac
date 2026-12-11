@@ -48,6 +48,27 @@ class GraphTests(unittest.TestCase):
             self.skipTest("Requires built interpolation plugins")
         return plugins
 
+    def native_output(self, source, fps, **overrides):
+        core = vs.core
+        self.graph["load_plugins"](core, self.plugins())
+        settings = {"schema": 2, "backend": "cpu", "fi_mode": 5, "fi_shader": 11, "mv_grid": 16, **overrides}
+        options = self.graph["policy"].engine_options(settings, source.fps, Fraction(fps), 8)
+        sup = core.svp1.Super(source, options["super"])
+        vectors = core.svp1.Analyse(sup["clip"], sup["data"], source, options["analyse"])
+        return core.svp2.SmoothFps(source, sup["clip"], sup["data"], vectors["clip"], vectors["data"],
+                                    options["smooth"])
+
+    def test_quality_map_does_not_depend_on_the_order_of_frame_requests(self):
+        source = vs.core.std.Splice([vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
+                                    length=1, fpsnum=25, color=[value, 128, 128]) for value in range(128, 132)])
+        for visible in (True, False):
+            settings = {"native": {"smooth": {"debug": {"qmap": visible}}}, "scene_zero": 1}
+            cold = self.native_output(source, 100, **settings)
+            warm = self.native_output(source, 100, **settings)
+            with cold.get_frame(1) as first, warm.get_frame(2), warm.get_frame(1) as second:
+                for a, b in zip(first, second):
+                    self.assertEqual(sum(x != y for x, y in zip(bytes(a), bytes(b))), 0)
+
     def test_auto_quarter_pixel_cpu_processes_ten_bit_sources(self):
         plugins = self.plugins()
         source = self.source(vs.YUV420P10)

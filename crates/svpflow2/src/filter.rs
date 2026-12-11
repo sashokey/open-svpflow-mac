@@ -419,6 +419,7 @@ unsafe fn collect_state(
         field_cache: std::sync::Mutex::new(Vec::new()),
         quality_cache: std::sync::Mutex::new(Vec::new()),
         quality_cells: std::sync::Mutex::new(Vec::new()),
+        luma_table: std::sync::OnceLock::new(),
         motion_cache: std::sync::Mutex::new(Vec::new()),
         repeat_cache: std::sync::Mutex::new(Box::new([(i32::MIN, false); 512])),
         still_cache: std::sync::Mutex::default(),

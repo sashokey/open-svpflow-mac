@@ -429,22 +429,25 @@ impl FilterState {
         )
     }
 
-    fn cached_quality(&self, frame: i32, luma: &mut [u8]) -> Option<i32> {
+    fn luma_table(&self, field: &VectorField) -> &[u8; 511] {
+        self.luma_table.get_or_init(|| field.luma_table(self.options.scene_luma()))
+    }
+
+    fn cached_quality(&self, frame: i32) -> Option<i32> {
         let cache = self.quality_cache.lock().ok()?;
-        let (_, class, cached) = cache.iter().find(|(k, _, _)| *k == frame)?;
-        luma.copy_from_slice(cached);
+        let (_, class) = cache.iter().find(|(k, _)| *k == frame)?;
         Some(*class)
     }
 
-    fn store_quality(&self, frame: i32, class: i32, luma: &[u8]) {
+    fn store_quality(&self, frame: i32, class: i32) {
         if let Ok(mut cache) = self.quality_cache.lock() {
-            if cache.iter().any(|(k, _, _)| *k == frame) {
+            if cache.iter().any(|(k, _)| *k == frame) {
                 return;
             }
             if cache.len() >= 64 {
                 cache.remove(0);
             }
-            cache.push((frame, class, luma.to_vec()));
+            cache.push((frame, class));
         }
     }
 
@@ -587,7 +590,7 @@ impl FilterState {
         frame: i32,
         class: i32,
         field: &VectorField,
-        (luma, limits): (&[u8], &SceneLimits),
+        limits: &SceneLimits,
     ) {
         if !crate::video_format::is_cpu_source(&self.video_info) {
             return;
@@ -619,7 +622,9 @@ impl FilterState {
             && let Some([(y, yp), (u, up), (v, _)]) = planes()
         {
             let mut map = vec![3u8; shape.blocks()];
-            field.quality_map(backward, limits, luma, &mut map);
+            let mut luma = vec![0; shape.blocks()];
+            field.avg_luma(&mut luma, self.luma_table(field));
+            field.quality_map(backward, limits, &luma, &mut map);
             draw_quality_map(
                 &map,
                 &shape,
@@ -892,44 +897,32 @@ impl FilterState {
             phase = rates.phase(&params, raw);
         }
         let shape = FieldShape::from_data(&vector_data);
-        let mut luma = vec![0u8; shape.blocks()];
-        let mut luma_table = None;
         let limits = engine::limits(&params);
         let load = |k: i32| self.cached_field(&fetch, &api, (k, n), shape);
-        let mut quality = |k: i32| -> i32 {
+        let quality = |k: i32| -> i32 {
             if narrow && k != n {
                 return 3;
             }
+            let compute = || {
+                let field = load(k)?;
+                Some(field.quality_from_table(&limits, self.luma_table(&field)))
+            };
             if self.nvof.is_none()
                 && let Some(cell) = crate::core::cache_cell(&self.quality_cells, i64::from(k), 64)
             {
-                let mut fresh = false;
-                let value = cell.get_or_init(|| {
-                    let field = load(k)?;
-                    fresh = true;
-                    let (class, cached) =
-                        engine::quality(&field, &params, &limits, &mut luma_table, &mut luma);
-                    Some(std::sync::Arc::new((class, cached)))
-                });
-                return value.as_ref().map_or(3, |value| {
-                    if !fresh {
-                        luma.copy_from_slice(&value.1);
-                    }
-                    value.0
-                });
+                return cell.get_or_init(|| compute().map(std::sync::Arc::new))
+                    .as_deref().copied().unwrap_or(3);
             }
-            if let Some(class) = self.cached_quality(k, &mut luma) {
+            if let Some(class) = self.cached_quality(k) {
                 return class;
             }
-            let Some(field) = load(k) else {
+            let Some(class) = compute() else {
                 return 3;
             };
-            let (class, cached) =
-                engine::quality(&field, &params, &limits, &mut luma_table, &mut luma);
-            self.store_quality(k, class, &cached);
+            self.store_quality(k, class);
             class
         };
-        let (class, neighbors_ok) = engine::classify(&params, n, phase, &mut quality);
+        let (class, neighbors_ok) = engine::classify(&params, n, phase, quality);
         let field = || load(n).unwrap_or_else(|| std::sync::Arc::new(VectorField::new(shape)));
         phase = engine::adapt_phase(&params, &rates, raw, class, phase);
         let source = fetch.get(self.clips.source, n);
@@ -991,7 +984,7 @@ impl FilterState {
                         frame,
                         class,
                         &field,
-                        (&luma, &limits),
+                        &limits,
                     );
                 };
                 if self.options.debug_tt() {
@@ -1018,7 +1011,7 @@ impl FilterState {
                 neighbors_ok,
                 force13,
                 class,
-                (&luma, &limits),
+                &limits,
                 &params,
                 &vector_data,
                 blend,
@@ -1085,7 +1078,7 @@ impl FilterState {
         neighbors_ok: bool,
         force13: bool,
         class: i32,
-        (luma, limits): (&[u8], &SceneLimits),
+        limits: &SceneLimits,
         params: &ReferenceParams,
         vector_data: &metadata::VectorData,
         blend: Option<&crate::gpu::BlendJob>,
@@ -1237,7 +1230,7 @@ impl FilterState {
                         frame,
                         class,
                         field,
-                        (luma, limits),
+                        limits,
                     );
                 };
                 unsafe { self.apply_light_border(api, output.cast_mut(), frame) };
@@ -1353,7 +1346,7 @@ impl FilterState {
             }
         }
         unsafe { self.hold(api, output, source) };
-        unsafe { self.reference_overlays(api, output, frame, class, field, (luma, limits)) };
+        unsafe { self.reference_overlays(api, output, frame, class, field, limits) };
         unsafe { self.apply_light_border(api, output, frame) };
         if self.options.debug_tt() {
             unsafe { self.apply_timing_bar(api, output, frame) };
