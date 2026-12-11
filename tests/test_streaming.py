@@ -353,7 +353,7 @@ class StreamControlTests(unittest.TestCase):
         from unittest.mock import Mock, patch
 
         pipeline = Mock(rate=Fraction(60), exited=False)
-        pipeline.connect_player.return_value.get.side_effect = lambda name, default=None: {
+        pipeline.player_properties.return_value.get.side_effect = lambda name, default=None: {
             "options/start": "600", "duration": 900,
         }.get(name, default)
         stream = self.session(pipeline, StreamMovie("/movies/film.mkv"), generation="g2")
@@ -376,7 +376,7 @@ class StreamControlTests(unittest.TestCase):
         )
         self.assertTrue(stream.ready)
         stream.kodi.open.assert_called_once_with("http://mac/g2/open.strm")
-        pipeline.connect_player.return_value.command.assert_not_called()
+        pipeline.player_properties.return_value.command.assert_not_called()
         stream.server.has_reader.return_value = True
         stream.poll()
         stream.server.retain.assert_called_once_with("g2")
@@ -699,6 +699,47 @@ class HLSMediaServerTests(unittest.TestCase):
 
 
 class StreamResumeTests(unittest.TestCase):
+    def test_mpv_records_resume_properties_before_a_short_encode_can_exit(self):
+        import os
+        import shutil
+        from tempfile import TemporaryDirectory
+        from stream_process import StreamPipeline, prepare_watch_later, watch_later_arguments, watch_later_file
+
+        executable = shutil.which("mpv") or shutil.which("/opt/homebrew/bin/mpv")
+        if executable is None:
+            self.skipTest("mpv is unavailable")
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as folder:
+            directory = Path(folder).resolve()
+            movie = directory / "clip.y4m"
+            frame = b"FRAME\n" + bytes([16]) * 256 + bytes([128]) * 128
+            movie.write_bytes(b"YUV4MPEG2 W16 H16 F1:1 Ip A1:1 C420jpeg\n" + frame * 120)
+            subtitle = directory / "captions.srt"
+            subtitle.write_text("1\n00:01:58,000 --> 00:01:59,999\nTest\n")
+            preferences = {"directory": str(directory / "native"), "options": ["start", "aid", "sid"]}
+            saved = watch_later_file(preferences, str(movie))
+            saved.parent.mkdir()
+            saved.write_text("start=118.000000\naid=no\nsid=no\n")
+            private = prepare_watch_later(preferences, str(movie), directory / "private")
+            argv = [executable, "--no-config", "--no-media-controls", "--no-input-terminal", "--no-keep-open",
+                    "--o=" + str(directory / "encoded.mkv"), "--ovc=ffv1", "--reset-on-next-file=aid,sid",
+                    "--script=" + str(root / "player/stream_guard.lua"), "--sub-file=" + str(subtitle),
+                    *watch_later_arguments(private, None, "auto", "auto"), "--", str(movie)]
+            report = directory / "graph-1.json"
+            report.write_text('{"target_fps":1}')
+            env = dict(os.environ, MPV_HOME=str(directory), XDG_STATE_HOME=str(directory))
+            pipeline = StreamPipeline(argv, directory / "p1.sock", env, {"fps": "1"}, report)
+            try:
+                self.assertEqual(pipeline.source.wait(timeout=10), 0)
+                output = StreamOutput(StreamMovie(str(movie)), pipeline, "g1")
+                output.confirm()
+                self.assertEqual(output.movie.metadata.get("start"), 118)
+                self.assertEqual(output.movie.metadata["duration"], 120)
+                self.assertEqual([(t["type"], t["selected"]) for t in output.movie.metadata["tracks"]], [("sub", False)])
+                self.assertEqual((output.movie.audio, output.movie.subtitle), ("no", "no"))
+            finally:
+                pipeline.close()
+
     def test_only_explicitly_disabled_tracks_override_automatic_selection(self):
         from unittest.mock import Mock
 

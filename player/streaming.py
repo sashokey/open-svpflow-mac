@@ -173,13 +173,13 @@ class StreamMovie:
             return replace(self, external_subtitles=paths, subtitle="auto")
         return replace(self, **{action: value})
 
-    def read_tracks(self, client):
-        self.metadata = track_metadata(client, Path(self.path).name)
+    def read_tracks(self, properties):
+        self.metadata = track_metadata(properties, Path(self.path).name)
         for kind, name, option in (("audio", "audio", "aid"), ("sub", "subtitle", "sid")):
             selected = next((track["id"] for track in self.metadata["tracks"]
                              if track["type"] == kind and track["selected"]), None)
             if selected is None:
-                configured = client.get("options/" + option)
+                configured = properties.get("options/" + option)
                 if configured is False or configured == "no":
                     selected = "no"
             if selected is not None:
@@ -226,9 +226,9 @@ class StreamOutput:
 
     def confirm(self):
         require_graph_output(self.pipeline.report, self.pipeline.rate)
-        client = self.pipeline.connect_player()
-        if client is not None:
-            self.movie.read_tracks(client)
+        properties = self.pipeline.player_properties()
+        if properties is not None:
+            self.movie.read_tracks(properties)
         if self.pipeline.exited and not self.pipeline.finished:
             raise RuntimeError(INCOMPLETE_STREAM_ERROR)
 

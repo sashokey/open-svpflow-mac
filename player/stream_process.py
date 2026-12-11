@@ -158,10 +158,18 @@ class StreamPipeline:
     def __init__(self, argv, address, environment, profile, report):
         self.address = address
         self.report = report
+        self.track_report = Path(address).with_suffix(".json")
+        environment = dict(environment, OPEN_SVPFLOW_STREAM_TRACKS=str(self.track_report))
         self.rate = Fraction(profile["fps"])
         self.source = subprocess.Popen(argv, env=environment, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.client = None
+
+    def player_properties(self):
+        try:
+            return read_json(self.track_report)
+        except (OSError, ValueError):
+            return self.connect_player()
 
     def connect_player(self):
         if self.client is not None and not self.client.closed:

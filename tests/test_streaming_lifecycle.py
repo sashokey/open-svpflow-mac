@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "player"))
 import settings_api
 import streaming
-from stream_process import watch_later_file
+from stream_process import StreamPipeline, watch_later_file
 
 
 class StreamLifecycleTests(unittest.TestCase):
@@ -35,11 +35,11 @@ class StreamLifecycleTests(unittest.TestCase):
         self.server.playlist_status.return_value = (45, False)
         self.server.delivery_mbps.return_value = 5
         self.pipeline = Mock(rate=Fraction(60), finished=False, exited=False)
-        self.pipeline.connect_player.return_value.get.side_effect = {
+        self.pipeline.player_properties.return_value = {
             "media-title": "Film", "duration": 120,
             "track-list": [{"type": "audio", "id": 2, "selected": True},
                            {"type": "sub", "id": 3, "selected": True}],
-        }.get
+        }
         self.spawn = self.enterContext(patch("streaming.StreamPipeline", return_value=self.pipeline))
         startup = {"state": self.root, "resources": ROOT, "runtime": {"mpv": "mpv", "vsscript": None},
                    "profile": settings_api.STREAM_DEFAULTS, "files": ["/film.mkv", "/next.mkv"],
@@ -48,7 +48,7 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.stream.poll()
         self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
-        self.spawn.return_value.connect_player.return_value = None
+        self.spawn.return_value.player_properties.return_value = None
 
     def test_playback_continues_until_the_new_playlist_and_graph_are_ready(self):
         self.server.playlist_status.side_effect = {"g1": (45, False), "g2": (1, False)}.__getitem__
@@ -111,7 +111,7 @@ class StreamLifecycleTests(unittest.TestCase):
             candidate.exited = True
             return None
 
-        candidate.connect_player.side_effect = disconnected
+        candidate.player_properties.side_effect = disconnected
         self.stream.replace_movies(["/other.mkv"])
         self.stream.poll()
         self.assertFalse(self.stream.status()["ok"])
@@ -265,14 +265,14 @@ class StreamLifecycleTests(unittest.TestCase):
             "track-list": [{"type": "audio", "id": 2, "selected": False},
                            {"type": "sub", "id": 3, "selected": False}],
         }.get
-        self.spawn.return_value.connect_player.return_value = client
+        self.spawn.return_value.player_properties.return_value = client
         self.stream.replace_movies(["/restored.mkv"])
         self.stream.poll()
         self.kodi.playback.return_value = 2
         self.stream.poll()
         self.assertEqual(self.stream.snapshot()["playback"]["position"], 53)
         self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
-        self.spawn.return_value.connect_player.return_value = None
+        self.spawn.return_value.player_properties.return_value = None
         self.stream.request_control({"action": "seek", "value": 70})
         tracks = [arg for arg in self.spawn.call_args.args[0] if arg.startswith(("--aid=", "--sid="))]
         self.assertEqual(tracks, ["--aid=no", "--sid=no"])
@@ -280,6 +280,30 @@ class StreamLifecycleTests(unittest.TestCase):
         self.kodi.playback.return_value = 1
         self.stream.request_control({"action": "stop"})
         self.assertEqual(saved.read_text(), "start=71.000000\naid=no\nsid=no\n")
+
+    def test_short_resumed_encode_keeps_offset_and_disabled_tracks_after_mpv_exits(self):
+        def finish_encode(argv, *, env, **kwargs):
+            path = env.get("OPEN_SVPFLOW_STREAM_TRACKS")
+            if path:
+                Path(path).write_text(json.dumps({"options/start": "118", "duration": 120,
+                                                  "options/aid": False, "options/sid": False, "track-list": []}))
+            process = Mock()
+            process.poll.return_value = 0
+            return process
+
+        with patch("streaming.StreamPipeline", StreamPipeline), patch("stream_process.subprocess.Popen", side_effect=finish_encode):
+            self.stream.replace_movies(["/short.mkv"])
+        self.server.playlist_status.return_value = (2, True)
+        self.stream.poll()
+        self.kodi.playback.return_value = 1
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["position"], 119)
+        self.stream.save_watch_later()
+        saved = watch_later_file(self.watch_later, "/short.mkv")
+        self.assertEqual(saved.read_text(), "start=119.000000\naid=no\nsid=no\n")
+        self.stream.request_control({"action": "seek", "value": 20})
+        tracks = [arg for arg in self.spawn.call_args.args[0] if arg.startswith(("--aid=", "--sid="))]
+        self.assertEqual(tracks, ["--aid=no", "--sid=no"])
 
     def test_paused_track_changes_apply_at_resume(self):
         self.stream.request_control({"action": "pause", "value": True})
