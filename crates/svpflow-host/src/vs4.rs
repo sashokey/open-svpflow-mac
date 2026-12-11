@@ -91,6 +91,7 @@ const MAP_SET_ERROR: usize = 408;
 const MAP_GET_ERROR: usize = 416;
 const MAP_NUM_KEYS: usize = 424;
 const MAP_GET_KEY: usize = 432;
+const MAP_DELETE_KEY: usize = 440;
 const MAP_NUM_ELEMENTS: usize = 448;
 const MAP_GET_TYPE: usize = 456;
 const MAP_GET_INT: usize = 472;
@@ -161,6 +162,7 @@ fn table() -> ConstRaw {
                     prop_get_data_size as *const () as usize,
                 ),
                 (vs3::PROP_GET_NODE, prop_get_node as *const () as usize),
+                (vs3::PROP_DELETE_KEY, prop_delete_key as *const () as usize),
                 (vs3::PROP_SET_INT, prop_set_int as *const () as usize),
             ])
         })
@@ -478,6 +480,7 @@ forward!(prop_get_float, MAP_GET_FLOAT, (map: ConstRaw, key: *const c_char, inde
 forward!(prop_get_data, MAP_GET_DATA, (map: ConstRaw, key: *const c_char, index: i32, error: *mut i32) -> *const c_char);
 forward!(prop_get_data_size, MAP_GET_DATA_SIZE, (map: ConstRaw, key: *const c_char, index: i32, error: *mut i32) -> i32);
 forward!(prop_get_node, MAP_GET_NODE, (map: ConstRaw, key: *const c_char, index: i32, error: *mut i32) -> Raw);
+forward!(prop_delete_key, MAP_DELETE_KEY, (map: Raw, key: *const c_char) -> i32);
 forward!(prop_set_int, MAP_SET_INT, (map: Raw, key: *const c_char, value: i64, append: i32) -> i32);
 
 fn registry() -> &'static Mutex<Vec<(usize, Create)>> {

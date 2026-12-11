@@ -32,6 +32,7 @@ pub type PropGetData =
     unsafe extern "system" fn(ConstRaw, *const c_char, i32, *mut i32) -> *const c_char;
 pub type PropGetDataSize = unsafe extern "system" fn(ConstRaw, *const c_char, i32, *mut i32) -> i32;
 pub type PropGetNode = unsafe extern "system" fn(ConstRaw, *const c_char, i32, *mut i32) -> Raw;
+pub type PropDeleteKey = unsafe extern "system" fn(Raw, *const c_char) -> i32;
 pub type PropSetInt = unsafe extern "system" fn(Raw, *const c_char, i64, i32) -> i32;
 pub type GetFrame =
     unsafe extern "system" fn(i32, i32, *mut Raw, *mut Raw, Raw, Raw, ConstRaw) -> ConstRaw;
@@ -76,6 +77,7 @@ pub const PROP_GET_FLOAT: usize = slot(50);
 pub const PROP_GET_DATA: usize = slot(51);
 pub const PROP_GET_DATA_SIZE: usize = slot(52);
 pub const PROP_GET_NODE: usize = slot(53);
+pub const PROP_DELETE_KEY: usize = slot(56);
 pub const PROP_SET_INT: usize = slot(57);
 
 const SLOTS: usize = 110;

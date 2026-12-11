@@ -138,6 +138,7 @@ api! {
     prop_get_float: fn(Raw, ConstRaw, *const c_char, i32, *mut i32) -> f64;
     prop_get_data: fn(Raw, ConstRaw, *const c_char, i32, *mut i32) -> *const c_char;
     prop_get_data_size: fn(Raw, ConstRaw, *const c_char, i32, *mut i32) -> i32;
+    prop_delete_key: fn(Raw, Raw, *const c_char) -> i32;
     prop_set_int: fn(Raw, Raw, *const c_char, i64, i32) -> i32;
     save_string: fn(Raw, *const c_char, i32) -> *mut c_char;
     get_env_property: fn(Raw, i32) -> usize;
@@ -384,6 +385,16 @@ unsafe extern "system" fn prop_get_node(
         _ => None,
     };
     unsafe { find(args, key, error, pick) }.unwrap_or(std::ptr::null_mut())
+}
+
+unsafe extern "system" fn prop_delete_key(map: Raw, key: *const c_char) -> i32 {
+    if let Some(args) = unsafe { args(map) } {
+        let key = unsafe { CStr::from_ptr(key) };
+        let before = args.values.len();
+        args.values.retain(|(name, _)| name.as_c_str() != key);
+        return i32::from(args.values.len() != before);
+    }
+    unsafe { (loaded().prop_delete_key)(env(), map, key) }
 }
 
 unsafe extern "system" fn prop_set_int(
@@ -752,6 +763,7 @@ fn table() -> ConstRaw {
                     prop_get_data_size as *const () as usize,
                 ),
                 (vs3::PROP_GET_NODE, prop_get_node as *const () as usize),
+                (vs3::PROP_DELETE_KEY, prop_delete_key as *const () as usize),
                 (vs3::PROP_SET_INT, prop_set_int as *const () as usize),
             ])
         })

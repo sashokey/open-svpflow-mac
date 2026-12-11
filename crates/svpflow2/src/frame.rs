@@ -11,6 +11,7 @@ pub(crate) struct PlaneApi {
     prop_get_int: Option<vs::PropGetInt>,
     prop_get_data: Option<vs::PropGetData>,
     prop_get_data_size: Option<vs::PropGetDataSize>,
+    prop_delete_key: Option<vs::PropDeleteKey>,
     prop_set_int: Option<vs::PropSetInt>,
     get_stride: vs::GetStride,
     get_read_ptr: vs::GetReadPtr,
@@ -47,6 +48,7 @@ impl PlaneApi {
             prop_get_int: unsafe { vs::table_fn(vsapi, vs::PROP_GET_INT) },
             prop_get_data: unsafe { vs::table_fn(vsapi, vs::PROP_GET_DATA) },
             prop_get_data_size: unsafe { vs::table_fn(vsapi, vs::PROP_GET_DATA_SIZE) },
+            prop_delete_key: unsafe { vs::table_fn(vsapi, vs::PROP_DELETE_KEY) },
             prop_set_int: unsafe { vs::table_fn(vsapi, vs::PROP_SET_INT) },
             get_stride: unsafe { vs::table_fn(vsapi, vs::GET_STRIDE) }?,
             get_read_ptr: unsafe { vs::table_fn(vsapi, vs::GET_READ_PTR) }?,
@@ -449,6 +451,8 @@ impl PlaneApi {
         }
         if let Some(pts) = timing.pts {
             unsafe { set_int(props, strings::PTS.as_ptr().cast(), pts, 0) };
+        } else if let Some(delete_key) = self.prop_delete_key {
+            unsafe { delete_key(props, strings::PTS.as_ptr().cast()) };
         }
     }
 }

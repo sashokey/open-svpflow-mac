@@ -71,6 +71,19 @@ class GraphTests(unittest.TestCase):
         with self.native_output(source, 50).get_frame(1) as frame:
             self.assertNotIn("_PTS", frame.props)
 
+    def test_copied_frame_does_not_inherit_the_next_sources_timestamp(self):
+        def stamp(n, f):
+            out = f.copy()
+            if n:
+                out.props["_PTS"] = 40000 * n
+            return out
+
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8, length=3, fpsnum=25)
+        stamped = vs.core.std.ModifyFrame(source, clips=source, selector=stamp)
+        output = self.native_output(stamped, 100)
+        self.assertEqual([frame.props.get("_PTS") for frame in output.frames()],
+                         [None, None, None, None, 40000, 50000, 60000, 70000, 80000])
+
     def test_native_duration_uses_exact_fractions_and_nominal_fallback(self):
         source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8, length=3, fpsnum=25)
         stripped = vs.core.std.RemoveFrameProps(source, props=["_DurationNum", "_DurationDen"])

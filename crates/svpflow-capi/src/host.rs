@@ -1402,6 +1402,14 @@ unsafe extern "system" fn prop_get_node(
     unsafe { find(map, key, index, error, pick) }.unwrap_or(std::ptr::null_mut())
 }
 
+unsafe extern "system" fn prop_delete_key(map: Raw, key: *const c_char) -> i32 {
+    let map = unsafe { &mut *map.cast::<Map>() };
+    let key = unsafe { CStr::from_ptr(key) };
+    let before = map.values.len();
+    map.values.retain(|(name, _)| name.as_c_str() != key);
+    i32::from(map.values.len() != before)
+}
+
 unsafe extern "system" fn prop_set_int(
     map: Raw,
     key: *const c_char,
@@ -1522,6 +1530,7 @@ fn table() -> ConstRaw {
                     prop_get_data_size as *const () as usize,
                 ),
                 (vs3::PROP_GET_NODE, prop_get_node as *const () as usize),
+                (vs3::PROP_DELETE_KEY, prop_delete_key as *const () as usize),
                 (vs3::PROP_SET_INT, prop_set_int as *const () as usize),
             ])
         })
