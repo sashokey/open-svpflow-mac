@@ -418,12 +418,14 @@ class StreamControlTests(unittest.TestCase):
         stream.replace_movies = Mock()
         stream.stop, stream.save_watch_later = Mock(), Mock()
         stream.server.playlist_status.return_value = (1.0, False)
-        stream.refresh_playback(force=True)
+        self.assertFalse(stream.refresh_playback(force=True))
+        stream.handle_missing_viewer()
         stream.replace_movies.assert_not_called()
         stream.stop.set.assert_not_called()
         stream.save_watch_later.assert_not_called()
         stream.server.playlist_status.return_value = (1.0, True)
-        stream.refresh_playback(force=True)
+        self.assertFalse(stream.refresh_playback(force=True))
+        stream.handle_missing_viewer()
         stream.replace_movies.assert_called_once_with(["/movies/next.mkv"])
 
     def test_startup_still_times_out_when_kodi_fetches_media_but_never_plays(self):

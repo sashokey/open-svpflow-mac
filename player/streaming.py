@@ -447,7 +447,8 @@ class StreamSession:
                 self.server.retain(self.viewer_generation)
             else:
                 self.server.retain(self.viewer_generation, self.candidate.generation)
-        self.refresh_playback()
+        if self.refresh_playback() is False:
+            self.handle_missing_viewer()
         if not self.viewer_seen and time.monotonic() > self.deadline:
             raise RuntimeError(KODI_START_ERROR)
 
@@ -464,8 +465,12 @@ class StreamSession:
         self.kodi_error_since = None
         if offset is not None:
             self.record_playback(offset)
-        elif self.viewer_seen and self.candidate is None:
-            self.handle_missing_viewer()
+            return True
+        if self.viewer_seen and self.candidate is None:
+            if self.missing_since is None:
+                self.missing_since = time.monotonic()
+            return False
+        return None
 
     def record_playback(self, offset):
         self.viewer_seen = True
@@ -477,11 +482,7 @@ class StreamSession:
         self.server.update_position(self.current.generation, offset)
 
     def handle_missing_viewer(self):
-        now = time.monotonic()
-        if self.missing_since is None:
-            self.missing_since = now
-            return
-        if now - self.missing_since < 1.5:
+        if time.monotonic() - self.missing_since < 1.5:
             return
         finished = self.current.pipeline.finished
         if finished and not self.server.playlist_status(self.current.generation)[1]:

@@ -184,6 +184,31 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.assertEqual(self.stream.snapshot()["playback"]["position"], 20)
 
+    def reach_queue_boundary(self):
+        self.pipeline.finished = self.pipeline.exited = True
+        self.server.playlist_status.return_value = (120, True)
+        self.kodi.playback.return_value = 119
+        self.stream.refresh_playback(force=True)
+        self.kodi.player_for.return_value = None
+        self.stream.refresh_playback(force=True)
+        self.clock.return_value += 1.4
+        self.stream.poll()
+        self.clock.return_value += 0.11
+
+    def test_pause_cannot_trigger_advance_at_the_queue_boundary(self):
+        self.reach_queue_boundary()
+        self.stream.request_control({"action": "pause", "value": True})
+        self.stream.poll()
+        self.assertTrue(self.stream.paused)
+        self.assertEqual(self.spawn.call_count, 1)
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
+
+    def test_stop_does_not_start_a_disposable_encoder_at_the_queue_boundary(self):
+        self.reach_queue_boundary()
+        self.stream.request_control({"action": "stop"})
+        self.assertTrue(self.stream.stop.is_set())
+        self.assertEqual(self.spawn.call_count, 1)
+
     def finish_current_movie(self):
         self.pipeline.finished = self.pipeline.exited = True
         self.server.playlist_status.return_value = (120, True)
