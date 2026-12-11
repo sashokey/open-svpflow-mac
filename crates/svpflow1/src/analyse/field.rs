@@ -848,6 +848,44 @@ impl Field {
         );
     }
 
+    fn block_search<'a>(
+        &self,
+        src: &LevelFrame<'a>,
+        reference: &LevelFrame<'a>,
+        settings: &SearchSettings,
+        global: Mv,
+    ) -> BlockSearch<'a> {
+        BlockSearch {
+            src: *src,
+            reference: *reference,
+            pel: self.pel,
+            level: self.level,
+            chroma_shift: self.chroma_shift,
+            settings: *settings,
+            adaptive_radius: settings.search_param < 0 || (settings.search_param == 0 && self.level != 0),
+            global,
+            kernels: self.full,
+            half: false,
+            shape: Shape::new(self.layout.width as usize, self.layout.height as usize),
+            state: BlockState::default(),
+            buffers: Default::default(),
+            planes_fit: planes_fit(reference, self.pel),
+            active: 0,
+            block_luma: 0,
+            scratch: [0; MAX_BLOCK_AREA],
+            wide_src: Default::default(),
+            wide_ready: [false; 2],
+            #[cfg(target_arch = "x86_64")]
+            stacked_src: [None; 2],
+            flat: [0; MAX_BLOCK_AREA],
+            blurred: [0; MAX_BLOCK_AREA],
+            many: [(Mv::UNSET, 0); MAX_CANDIDATES],
+            known: [(0, 0, 0, None); MAX_CANDIDATES],
+            known_count: 0,
+            cached: None,
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     fn run(
         &mut self,
@@ -880,35 +918,7 @@ impl Field {
         let border_negative = self.smallest && self.layout.width > 4;
         let (w, h) = (src.y.width, src.y.height);
         let diagonal = self.pel * f64::from(w * w + h * h).sqrt() as i32;
-        let mut ctx = BlockSearch {
-            src: *src,
-            reference: *reference,
-            pel: self.pel,
-            level: self.level,
-            chroma_shift: self.chroma_shift,
-            settings: *settings,
-            adaptive_radius: search_param > 0 && stp <= 0,
-            global,
-            kernels: self.full,
-            half: false,
-            shape: Shape::new(self.layout.width as usize, self.layout.height as usize),
-            state: BlockState::default(),
-            buffers: Default::default(),
-            planes_fit: planes_fit(reference, self.pel),
-            active: 0,
-            block_luma: 0,
-            scratch: [0; MAX_BLOCK_AREA],
-            wide_src: Default::default(),
-            wide_ready: [false; 2],
-            #[cfg(target_arch = "x86_64")]
-            stacked_src: [None; 2],
-            flat: [0; MAX_BLOCK_AREA],
-            blurred: [0; MAX_BLOCK_AREA],
-            many: [(Mv::UNSET, 0); MAX_CANDIDATES],
-            known: [(0, 0, 0, None); MAX_CANDIDATES],
-            known_count: 0,
-            cached: None,
-        };
+        let mut ctx = self.block_search(src, reference, settings, global);
         let mut processed = vec![false; ((self.blk_x + 1) * (self.blk_y + 1)) as usize];
         let mut neighbours = [Mv::default(); 9];
         let l = self.layout;
@@ -1109,46 +1119,14 @@ impl Field {
                 let mut results = vec![(Mv::default(), 0i32); tasks.len()];
                 let chunk = (tasks.len() / (workers * 4)).clamp(32, 256);
                 let pel = self.pel;
-                let level = self.level;
                 let chroma_shift = self.chroma_shift;
-                let full_kernels = self.full;
-                let fit = planes_fit(reference, pel);
-                let adaptive_radius = search_param > 0 && stp <= 0;
                 svpflow_core::threads::run(|| {
                     results
                         .par_chunks_mut(chunk)
                         .enumerate()
                         .for_each(|(ci, slice)| {
                             let base = ci * chunk;
-                            let mut local = BlockSearch {
-                                src: *src,
-                                reference: *reference,
-                                pel,
-                                level,
-                                chroma_shift,
-                                settings: *settings,
-                                adaptive_radius,
-                                global,
-                                kernels: full_kernels,
-                                half: false,
-                                shape: Shape::new(l.width as usize, l.height as usize),
-                                state: BlockState::default(),
-                                buffers: Default::default(),
-                                planes_fit: fit,
-                                active: 0,
-                                block_luma: 0,
-                                scratch: [0; MAX_BLOCK_AREA],
-                                wide_src: Default::default(),
-                                wide_ready: [false; 2],
-                                #[cfg(target_arch = "x86_64")]
-                                stacked_src: [None; 2],
-                                flat: [0; MAX_BLOCK_AREA],
-                                blurred: [0; MAX_BLOCK_AREA],
-                                many: [(Mv::UNSET, 0); MAX_CANDIDATES],
-                                known: [(0, 0, 0, None); MAX_CANDIDATES],
-                                known_count: 0,
-                                cached: None,
-                            };
+                            let mut local = self.block_search(src, reference, settings, global);
                             for (off, out_slot) in slice.iter_mut().enumerate() {
                                 let t = tasks[base + off];
                                 let x0 = if t.bx < self.blk_x {
@@ -1919,17 +1897,13 @@ impl BlockSearch<'_> {
     }
 
     fn try_candidate(&mut self, vx: i32, vy: i32) -> bool {
-        self.try_candidate_at(vx, vy, vx)
-    }
-
-    fn try_candidate_at(&mut self, vx: i32, vy: i32, luma_x: i32) -> bool {
         let mut cost = self.motion_cost(vx, vy);
         if cost >= self.state.min_cost {
             return false;
         }
         let gated = self.kernels.satd && self.settings.fast.sad_gated_satd();
         let cand_raw = if gated && self.state.best_raw_sad >= 0 {
-            let raw = self.luma_raw_sad(luma_x, vy);
+            let raw = self.luma_raw_sad(vx, vy);
             if raw * 4 > self.state.best_raw_sad * 5 {
                 return false;
             }
@@ -1937,7 +1911,7 @@ impl BlockSearch<'_> {
         } else {
             -1
         };
-        let sad = self.luma_sad(luma_x, vy);
+        let sad = self.luma_sad(vx, vy);
         cost = cost.wrapping_add(self.new_penalty(sad));
         if cost >= self.state.min_cost {
             return false;
@@ -1968,17 +1942,9 @@ impl BlockSearch<'_> {
         {
             return;
         }
-        for vy in (my - radius).max(b.min_y)..=(my + radius).min(b.max_y - 1) {
-            let mut luma_x = min_x;
+        for vy in min_y..=max_y {
             for vx in min_x..=max_x {
-                if self.pel == 1 {
-                    if self.motion_cost(vx, vy) < self.state.min_cost {
-                        self.try_candidate_at(vx, vy, luma_x);
-                        luma_x += 1;
-                    }
-                } else {
-                    self.try_candidate(vx, vy);
-                }
+                self.try_candidate(vx, vy);
             }
         }
     }
@@ -2162,18 +2128,13 @@ impl BlockSearch<'_> {
             let dy2 = dy.wrapping_mul(dy);
             let luma_row = y.row_offset::<BITS>(ly + vy);
             let chroma_row = u.row_offset::<BITS>(cy + (vy >> sy));
-            let mut luma_x = min_x;
             for vx in min_x..=max_x {
                 let dx = px - vx;
                 let mut cost = lambda.wrapping_mul(dx.wrapping_mul(dx).wrapping_add(dy2)) >> 8;
                 if cost >= min_cost {
                     continue;
                 }
-                let at = if BITS == 0 { luma_x } else { vx };
-                if BITS == 0 {
-                    luma_x += 1;
-                }
-                let offset = (luma_row + y.column_offset::<BITS>(lx + at)) as usize;
+                let offset = (luma_row + y.column_offset::<BITS>(lx + vx)) as usize;
                 let block = unsafe { std::slice::from_raw_parts(yd.add(offset), luma_span) };
                 let cand_raw = if gated {
                     let raw = sad_kernel(src_y, block, luma_pitch) as i32;
@@ -2944,5 +2905,45 @@ impl Field {
                 out[2 * i + 1] = w1;
             }
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod search_tests {
+    use super::*;
+    use crate::analyse::{AnalyseParams, SuperParams};
+    use crate::super_opts::SuperOpts;
+
+    fn pruned_row(len: usize) -> Mv {
+        let options = crate::params::parse(b"{block:{w:8,h:8}}").unwrap();
+        let data = SuperOpts::from_opt(None, 64, 64).unwrap().pack_data();
+        let params = AnalyseParams::new(Some(&options), SuperParams::unpack(data).unwrap(), (1, 1)).unwrap();
+        let stage = &params.stages[0];
+        let field = stage.field(0, 1, (1, 1), false, FastOpts::default());
+        let settings = stage.settings(&params, 0, false);
+        let mut pixels = [16; 128];
+        for row in pixels.chunks_exact_mut(16) {
+            row[3..11].fill(0);
+        }
+        let y = PlaneView::new(&pixels[..len], 0, 16, 16, 8, 1);
+        let uv = PlaneView::new(&[0; 32], 0, 8, 8, 4, 1);
+        let reference = LevelFrame { y, u: uv, v: uv };
+        let mut ctx = field.block_search(&reference, &reference, &settings, Mv::default());
+        ctx.state.pos = [4, 2, 2];
+        ctx.state.bounds = Bounds { min_x: -3, max_x: 4, min_y: 0, max_y: 1 };
+        ctx.state.min_cost = 2;
+        ctx.state.lambda = 256;
+        ctx.exhaustive(3);
+        ctx.state.best
+    }
+
+    #[test]
+    fn fast_full_pixel_search_preserves_coordinates_after_pruning() {
+        assert_eq!(pruned_row(128), Mv::new(-1, 0, 0));
+    }
+
+    #[test]
+    fn scalar_full_pixel_search_preserves_coordinates_after_pruning() {
+        assert_eq!(pruned_row(123), Mv::new(-1, 0, 0));
     }
 }

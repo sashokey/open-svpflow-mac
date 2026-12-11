@@ -84,12 +84,12 @@ def main():
             check_intermediate(source_luma[index // 2], source_luma[index // 2 + 1], bytes(frame[0]))
             hashes.append(sha256(b"".join(bytes(plane) for plane in frame)).hexdigest())
     expected = [
-        "139b2ef8db601be7e9de32185ef7a8de148a9b6c5aaf805fe4867f7a1777d8be",
-        "e1f889662405e328a289906d4e7c44919633b78ad7c676c8dde383cad6530dbb",
+        "4a1cd779fe0bb77443da30b6e9592a45418e7c0a8e3beb30a83487a81764d5e6",
+        "c0dc617e59e02ffce802737e053366271a219def7359a9dc2f3e014e80fe052c",
         "d01b77c4f2a72f00a00c8150b0f6d4f21d886f8b771d131994254bfad1a87d2d",
     ]
-    assert hashes == expected, "Quarter-pixel intermediate frames differ from v0.1.5: " + str(hashes)
-    print("PASS: all Quarter-pixel intermediate planes match v0.1.5")
+    assert hashes == expected, "Quarter-pixel intermediate frames differ from the unpruned scalar search: " + str(hashes)
+    print("PASS: all Quarter-pixel intermediate planes match the unpruned scalar search")
     for format in (vs.YUV422P8, vs.YUV420P10, vs.YUV420P12, vs.YUV444P16, vs.RGB24, vs.RGB48, vs.GRAY16):
         resize = {"format": format}
         if vs.core.get_video_format(format).color_family == vs.RGB:
