@@ -5,7 +5,6 @@
 "1.5m — Less artifacts" = "1.5m — Lebih sedikit artefak";
 "10 — Blocks (CPU)" = "10 — Blok (CPU)";
 "10-bit" = "10 bit";
-"100 — Extended native algorithm" = "100 — Algoritme bawaan yang diperluas";
 "11 — Simple Lite" = "11 — Sederhana Ringan";
 "12 pixel step" = "Langkah 12 piksel";
 "13 — Standard" = "13 — Standar";
@@ -25,16 +24,6 @@
 "7 pixel step" = "Langkah 7 piksel";
 "8 pixel step" = "Langkah 8 piksel";
 "8-bit" = "8 bit";
-"90 — Extended native algorithm" = "90 — Algoritme bawaan yang diperluas";
-"91 — Extended native algorithm" = "91 — Algoritme bawaan yang diperluas";
-"92 — Extended native algorithm" = "92 — Algoritme bawaan yang diperluas";
-"93 — Extended native algorithm" = "93 — Algoritme bawaan yang diperluas";
-"94 — Extended native algorithm" = "94 — Algoritme bawaan yang diperluas";
-"95 — Extended native algorithm" = "95 — Algoritme bawaan yang diperluas";
-"96 — Extended native algorithm" = "96 — Algoritme bawaan yang diperluas";
-"97 — Extended native algorithm" = "97 — Algoritme bawaan yang diperluas";
-"98 — Extended native algorithm" = "98 — Algoritme bawaan yang diperluas";
-"99 — Extended native algorithm" = "99 — Algoritme bawaan yang diperluas";
 "A Movie Is Already Playing" = "Film Sedang Diputar";
 "A list of media files is required" = "Daftar file media diperlukan";
 "A playback component check timed out. Close any installation in progress and choose Retry." = "Waktu pemeriksaan komponen pemutaran habis. Tutup penginstalan yang sedang berlangsung, lalu pilih Coba Lagi.";

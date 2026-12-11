@@ -59,7 +59,7 @@ def validate_interpolation(value):
     policy.need("schema" not in value or type(value["schema"]) is int and value["schema"] == 2, "Unsupported interpolation schema")
     policy.need(set(value) <= set(INTERPOLATION_DEFAULTS) | {"schema", "legacy"}, "Unknown interpolation settings")
     result = policy.merged(INTERPOLATION_DEFAULTS, {key: item for key, item in value.items() if key not in ("schema", "legacy")})
-    for key, choices in (("fi_mode", (1, 2, 3, 4, 5)), ("fi_shader", (1, 2, 10, 11, 13, 21, 22, 23, *range(90, 101))), ("fi_precision", (0, 1, 2, 4)), ("mv_grid", GRID), ("mv_radius", (0, 1, 2, 3, "legacy")), ("mv_wide", (0, 1, 2, 3)), ("fi_scene_changes", (0, 1)), ("fi_duplicates", (0,)), ("output_bits", ("auto", "source", 8, 10, 16)), ("dither", policy.DITHER_TYPES), ("backend", ("gpu", "cpu"))):
+    for key, choices in (("fi_mode", (1, 2, 3, 4, 5)), ("fi_shader", (*policy.NATIVE_ALGORITHMS, 10)), ("fi_precision", (0, 1, 2, 4)), ("mv_grid", GRID), ("mv_radius", (0, 1, 2, 3, "legacy")), ("mv_wide", (0, 1, 2, 3)), ("fi_scene_changes", (0, 1)), ("fi_duplicates", (0,)), ("output_bits", ("auto", "source", 8, 10, 16)), ("dither", policy.DITHER_TYPES), ("backend", ("gpu", "cpu"))):
         _one_of(result[key], choices, key)
     if type(result["mv_refine"]) is str and result["mv_refine"].isascii() and result["mv_refine"].isdigit():
         result["mv_refine"] = int(result["mv_refine"])
@@ -206,7 +206,28 @@ def decode_document(raw):
             policy.need(key not in result, "Duplicate settings key")
             result[key] = item
         return result
-    return normalize_document(json.loads(raw.decode("utf-8"), object_pairs_hook=pairs))
+    document = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
+    _upgrade_retired_shaders(document)
+    return normalize_document(document)
+
+
+def _upgrade_retired_shaders(document):
+    def upgrade(section, key):
+        if type(section) is dict and type(section.get(key)) is int and 90 <= section[key] <= 100:
+            section[key] = INTERPOLATION_DEFAULTS["fi_shader"]
+
+    if type(document) is not dict:
+        return
+    legacy = document.get("legacy")
+    profiles = [(document.get("interpolation"), "fi_shader")] if document.get("schema") == 2 else [(document, "shader")]
+    if type(legacy) is dict:
+        profiles.extend([(legacy.get("controls"), "fi_shader"), (legacy.get("settings"), "shader")])
+    for profile, key in profiles:
+        if type(profile) is dict:
+            upgrade(profile, key)
+            native = profile.get("native")
+            if type(native) is dict:
+                upgrade(native.get("smooth"), "algo")
 
 
 def save_document(path, document):
@@ -350,7 +371,7 @@ def describe_settings():
         fields.append(item)
     choices = {
         "fi_mode": ("Frames interpolation mode", [(1, "2m — Minimum artifacts"), (2, "1.5m — Less artifacts"), (3, "1m — Average"), (4, "Adaptive"), (5, "Uniform — Maximum fluidity")]),
-        "fi_shader": ("SVP shader", [(1, "1 — Fastest"), (2, "2 — Sharp"), (10, "10 — Blocks (CPU)"), (11, "11 — Simple Lite"), (13, "13 — Standard"), (21, "21 — Simple"), (22, "22 — Native 22"), (23, "23 — Complicated"), *[(value, str(value) + " — Extended native algorithm") for value in range(90, 101)]]),
+        "fi_shader": ("SVP shader", [(1, "1 — Fastest"), (2, "2 — Sharp"), (10, "10 — Blocks (CPU)"), (11, "11 — Simple Lite"), (13, "13 — Standard"), (21, "21 — Simple"), (22, "22 — Native 22"), (23, "23 — Complicated")]),
         "fi_precision": ("Motion vectors precision", [(0, "Fast pixel — Reduced super"), (1, "Pixel"), (2, "Half pixel"), (4, "Quarter pixel")]),
         "mv_grid": ("Motion vectors grid", [(value, str(value) + " pixel step") for value in GRID]),
         "mv_radius": ("Search radius", [*enumerate(("Small and fast", "Small", "Average", "Large")), ("legacy", "Legacy/custom — Preserve imported search")]),

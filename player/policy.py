@@ -37,7 +37,7 @@ DEFAULT_SETTINGS = {
 PLUGIN_NAMES = ("libsvpflow1_vs.dylib", "libsvpflow2_vs.dylib")
 DITHER_TYPES = ("none", "ordered", "random", "error_diffusion")
 NATIVE_INT_MAX = 2147483647
-NATIVE_ALGORITHMS = (1, 2, 11, 13, 21, 22, 23, *range(90, 101))
+NATIVE_ALGORITHMS = (1, 2, 11, 13, 21, 22, 23)
 NATIVE_BLOCKS = ((4, 4), (8, 4), (8, 8), (16, 8), (16, 16), (32, 16), (32, 32))
 NATIVE_RESERVED = {"super": ("gpu",), "analyse": ("gpu",), "smooth": ("rate", "api", "gpuid", "render")}
 

@@ -5,7 +5,6 @@
 "1.5m — Less artifacts" = "1.5m — کم نقائص";
 "10 — Blocks (CPU)" = "10 — بلاکس (CPU)";
 "10-bit" = "10 بِٹ";
-"100 — Extended native algorithm" = "100 — توسیعی نیٹو الگورتھم";
 "11 — Simple Lite" = "11 — سادہ لائٹ";
 "12 pixel step" = "12 پکسل کا وقفہ";
 "13 — Standard" = "13 — معیاری";
@@ -25,16 +24,6 @@
 "7 pixel step" = "7 پکسل کا وقفہ";
 "8 pixel step" = "8 پکسل کا وقفہ";
 "8-bit" = "8 بِٹ";
-"90 — Extended native algorithm" = "90 — توسیعی نیٹو الگورتھم";
-"91 — Extended native algorithm" = "91 — توسیعی نیٹو الگورتھم";
-"92 — Extended native algorithm" = "92 — توسیعی نیٹو الگورتھم";
-"93 — Extended native algorithm" = "93 — توسیعی نیٹو الگورتھم";
-"94 — Extended native algorithm" = "94 — توسیعی نیٹو الگورتھم";
-"95 — Extended native algorithm" = "95 — توسیعی نیٹو الگورتھم";
-"96 — Extended native algorithm" = "96 — توسیعی نیٹو الگورتھم";
-"97 — Extended native algorithm" = "97 — توسیعی نیٹو الگورتھم";
-"98 — Extended native algorithm" = "98 — توسیعی نیٹو الگورتھم";
-"99 — Extended native algorithm" = "99 — توسیعی نیٹو الگورتھم";
 "A Movie Is Already Playing" = "پہلے ہی فلم چل رہی ہے";
 "A list of media files is required" = "میڈیا فائلوں کی فہرست درکار ہے";
 "A playback component check timed out. Close any installation in progress and choose Retry." = "پلے بیک کے اجزا کی جانچ کا وقت ختم ہو گیا۔ کوئی انسٹالیشن جاری ہو تو اسے بند کریں اور دوبارہ کوشش کریں۔";

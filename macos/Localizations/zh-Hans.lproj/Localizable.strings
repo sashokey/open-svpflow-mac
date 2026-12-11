@@ -5,7 +5,6 @@
 "1.5m — Less artifacts" = "1.5m — 较少伪影";
 "10 — Blocks (CPU)" = "10 — 分块（CPU）";
 "10-bit" = "10 位";
-"100 — Extended native algorithm" = "100 — 扩展原生算法";
 "11 — Simple Lite" = "11 — 简易精简版";
 "12 pixel step" = "12 像素步长";
 "13 — Standard" = "13 — 标准";
@@ -25,16 +24,6 @@
 "7 pixel step" = "7 像素步长";
 "8 pixel step" = "8 像素步长";
 "8-bit" = "8 位";
-"90 — Extended native algorithm" = "90 — 扩展原生算法";
-"91 — Extended native algorithm" = "91 — 扩展原生算法";
-"92 — Extended native algorithm" = "92 — 扩展原生算法";
-"93 — Extended native algorithm" = "93 — 扩展原生算法";
-"94 — Extended native algorithm" = "94 — 扩展原生算法";
-"95 — Extended native algorithm" = "95 — 扩展原生算法";
-"96 — Extended native algorithm" = "96 — 扩展原生算法";
-"97 — Extended native algorithm" = "97 — 扩展原生算法";
-"98 — Extended native algorithm" = "98 — 扩展原生算法";
-"99 — Extended native algorithm" = "99 — 扩展原生算法";
 "A Movie Is Already Playing" = "已有影片正在播放";
 "A list of media files is required" = "需要提供媒体文件列表";
 "A playback component check timed out. Close any installation in progress and choose Retry." = "检查播放组件超时。请关闭正在进行的安装，然后选取“重试”。";

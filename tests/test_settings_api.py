@@ -234,6 +234,24 @@ class SettingsApiTests(unittest.TestCase):
         self.assertEqual(self.options(mv_coarsewidth=0)["analyse"]["main"]["search"]["coarse"]["width"], 1050)
         self.assertEqual(self.options(mv_coarsewidth=530)["analyse"]["main"]["search"]["coarse"]["width"], 530)
 
+    def test_no_advertised_shader_falls_through_to_frame_copy(self):
+        module = api()
+        field = next(field for field in module.describe_settings()["fields"] if field["path"] == "interpolation.fi_shader")
+        self.assertEqual([o["value"] for o in field["options"]], [1, 2, 10, 11, 13, 21, 22, 23])
+        for shader in range(90, 101):
+            with self.subTest(shader=shader), self.assertRaises(ValueError):
+                self.options(fi_shader=shader)
+
+    def test_retired_shaders_in_saved_profiles_recover_to_supported_default(self):
+        module = api()
+        for profile in ({"shader": 90}, {"schema": 2, "interpolation": {"fi_shader": 98}},
+                        {"schema": 2, "interpolation": {"native": {"smooth": {"algo": 100}}}}):
+            raw = json.dumps(profile).encode()
+            with self.subTest(profile=profile):
+                document = module.decode_document(raw)
+                options = module.policy.engine_options(module.playback_settings(document), 24, 60, 8)
+                self.assertEqual(json.loads(options["smooth"])["algo"], 23)
+
     def test_shader_adjusts_vector_direction_and_cpu_block_mode(self):
         self.assertEqual(self.options(fi_shader=1)["analyse"]["vectors"], 2)
         options = self.options(fi_shader=10, backend="cpu")

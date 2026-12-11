@@ -333,9 +333,16 @@ class SettingsTests(unittest.TestCase):
         forced = p.engine_options({"backend": "cpu"}, Fraction(24), Fraction(120), 8, gpu=True)
         self.assertEqual(json.loads(forced["super"])["gpu"], 1)
 
+    def test_unimplemented_shaders_are_rejected_even_in_native_overrides(self):
+        p = policy()
+        for shader in range(90, 101):
+            for settings in ({"shader": shader}, {"native": {"smooth": {"algo": shader}}}):
+                with self.subTest(settings=settings), self.assertRaises(ValueError):
+                    p.engine_options(settings, Fraction(24), Fraction(48), 8)
+
     def test_all_native_algorithms_and_quarter_pixel_precision_are_available(self):
         p = policy()
-        for shader in (1, 2, 11, 13, 21, 22, 23, 90, 100):
+        for shader in (1, 2, 11, 13, 21, 22, 23):
             with self.subTest(shader=shader):
                 options = p.engine_options({"shader": shader, "motion_precision": 4}, Fraction(24), Fraction(120), 8)
                 self.assertEqual(json.loads(options["smooth"])["algo"], shader)

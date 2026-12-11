@@ -418,9 +418,7 @@ impl Options {
     }
 
     pub fn reference_supported(&self) -> bool {
-        let debug = self.debug;
-        debug.flags.trailing_zeros() >= 3
-            && matches!(self.algo_for_mode(0), 1 | 2 | 11 | 13 | 21 | 22 | 23)
+        self.debug.flags.trailing_zeros() >= 3 && valid_algo(self.algo_for_mode(0))
     }
 
     pub fn light_params(&self) -> LightParams {
@@ -455,8 +453,7 @@ impl Options {
     }
 
     pub fn request_source_plus_two(&self, mode: i32) -> bool {
-        let algo = self.algo_for_mode(mode);
-        ((self.debug.flags >> 3) & 3) != 0 || algo == 23 || algo >= 90
+        ((self.debug.flags >> 3) & 3) != 0 || self.algo_for_mode(mode) == 23
     }
 
     pub fn vector_neighbor_level(&self, mode: i32, source_frame: i32) -> i32 {
@@ -465,8 +462,7 @@ impl Options {
         if level != 0 {
             return level.min(level_limit);
         }
-        let algo = self.algo_for_mode(mode);
-        if self.scene.blend || algo == 23 || algo >= 90 {
+        if self.scene.blend || self.algo_for_mode(mode) == 23 {
             level_limit
         } else {
             0
@@ -917,7 +913,7 @@ pub enum ValidateError {
 }
 
 fn valid_algo(value: i64) -> bool {
-    matches!(value, 1 | 2 | 11 | 13 | 21 | 22 | 23 | 90..=100)
+    matches!(value, 1 | 2 | 11 | 13 | 21 | 22 | 23)
 }
 
 fn non_zero(value: i64) -> i64 {
@@ -998,4 +994,39 @@ fn pad_x(extra: i32) -> i32 {
 fn pad_y(extra: i32) -> i32 {
     let half = extra / 2;
     (half + i32::from(half + 1 < 0) + 1) & !1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Options, ValidateError};
+    use crate::params;
+
+    fn options(algo: i64, mode: i32) -> Options {
+        let value = params::parse(format!("{{algo:{algo}}}").as_bytes()).unwrap();
+        Options::from_value(&value, mode)
+    }
+
+    #[test]
+    fn smooth_fps_rejects_unimplemented_algorithms() {
+        for mode in [0, 1] {
+            for algo in 90..=100 {
+                assert!(matches!(
+                    options(algo, mode).validate(mode),
+                    Err(ValidateError::Algo)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn smooth_fps_accepts_all_renderable_algorithms() {
+        for mode in [0, 1] {
+            for algo in [1, 2, 11, 13, 21, 22, 23] {
+                let options = options(algo, mode);
+                assert!(options.validate(mode).is_ok());
+                assert!(options.reference_supported());
+                assert_eq!(options.algorithm(mode), algo);
+            }
+        }
+    }
 }

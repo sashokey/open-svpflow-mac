@@ -5,7 +5,6 @@
 "1.5m — Less artifacts" = "1.5m — Menos artefactos";
 "10 — Blocks (CPU)" = "10 — Bloques (CPU)";
 "10-bit" = "10 bits";
-"100 — Extended native algorithm" = "100 — Algoritmo nativo ampliado";
 "11 — Simple Lite" = "11 — Simple ligero";
 "12 pixel step" = "Paso de 12 píxeles";
 "13 — Standard" = "13 — Estándar";
@@ -25,16 +24,6 @@
 "7 pixel step" = "Paso de 7 píxeles";
 "8 pixel step" = "Paso de 8 píxeles";
 "8-bit" = "8 bits";
-"90 — Extended native algorithm" = "90 — Algoritmo nativo ampliado";
-"91 — Extended native algorithm" = "91 — Algoritmo nativo ampliado";
-"92 — Extended native algorithm" = "92 — Algoritmo nativo ampliado";
-"93 — Extended native algorithm" = "93 — Algoritmo nativo ampliado";
-"94 — Extended native algorithm" = "94 — Algoritmo nativo ampliado";
-"95 — Extended native algorithm" = "95 — Algoritmo nativo ampliado";
-"96 — Extended native algorithm" = "96 — Algoritmo nativo ampliado";
-"97 — Extended native algorithm" = "97 — Algoritmo nativo ampliado";
-"98 — Extended native algorithm" = "98 — Algoritmo nativo ampliado";
-"99 — Extended native algorithm" = "99 — Algoritmo nativo ampliado";
 "A Movie Is Already Playing" = "Ya se está reproduciendo una película";
 "A list of media files is required" = "Se necesita una lista de archivos multimedia";
 "A playback component check timed out. Close any installation in progress and choose Retry." = "Se ha agotado el tiempo de espera al comprobar un componente de reproducción. Cierra cualquier instalación en curso y selecciona Reintentar.";
