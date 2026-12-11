@@ -103,6 +103,22 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.assertEqual(self.stream.current.movie.queue, ["/next.mkv", "/last.mkv"])
 
+    def test_previous_viewer_keeps_receiving_media_until_handoff(self):
+        self.stream.replace_movies(["/other.mkv"])
+        self.kodi.player_for.side_effect = lambda urls, **_: 1 if "/g1/" in urls[0] else None
+        self.stream.poll()
+        self.clock.return_value += 9
+        self.kodi.playback.return_value = 51.5
+        self.stream.poll()
+        self.assertEqual(self.stream.position, 51.5)
+        self.server.update_position.assert_called_with("g1", 51.5)
+        self.kodi.player_for.side_effect = None
+        self.clock.return_value += 1
+        self.kodi.playback.return_value = 0
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/other.mkv")
+        self.assertIn("start=51.500000\n", self.saved.read_text())
+
     def test_ack_without_playback_preserves_question_and_previous_queue(self):
         pending = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,
                                             "files": ["/other.mkv"]})

@@ -166,6 +166,7 @@ class StreamOutput:
     urls: tuple[str, ...] = ()
     viewer_deadline: float | None = None
     next_probe: float = 0
+    saved_position: float | None = None
 
     def playable(self, server):
         exited = self.pipeline.exited
@@ -287,6 +288,7 @@ class StreamSession:
         output.confirm()
         if output is self.candidate and output.start is None:
             self.save_watch_later(self.completed_movie())
+            output.saved_position = self.current.movie.viewer_position
         urls = self.server.publish(output.generation)
         self.kodi.open(urls[0])
         output.urls = urls
@@ -354,7 +356,11 @@ class StreamSession:
                 output.next_probe = 0
             offset = self.probe_candidate(output)
             if offset is None:
+                if not stopping and not self.current.completed:
+                    self.refresh_playback()
                 return True
+            if output.start is None and output.saved_position != self.current.movie.viewer_position:
+                self.save_watch_later(self.completed_movie())
             self.activate(output, stopping=stopping)
         except (OSError, RuntimeError, ValueError) as error:
             self.candidate = None
@@ -411,7 +417,7 @@ class StreamSession:
         try:
             offset = self.playback_offset(self.urls, self.next_refresh)
         except RuntimeError as error:
-            if self.phase is PlaybackPhase.PLAYING:
+            if self.phase is PlaybackPhase.PLAYING and not (self.candidate and self.candidate.urls):
                 self.handle_kodi_error(error)
             return
         self.kodi_error_since = None
