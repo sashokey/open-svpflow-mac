@@ -46,9 +46,10 @@ final class AppModel {
     var limitations: [String] = []
     var settingsGroup = "Interpolation"
     var revealTargetRate = false
-    private(set) var playbackStatus: PlaybackStatus?
-    private(set) var streamPlayback: StreamPlayback?
-    private(set) var controllingStream = false
+    private let playback = PlaybackCoordinator()
+    var playbackStatus: PlaybackStatus? { playback.status }
+    var streamPlayback: StreamPlayback? { playback.stream }
+    var controllingStream: Bool { playback.controlling }
     var presentation = PlaybackPresentation()
     var performEffect: ((PresentationEffect) -> Void)?
     var showMainWindow: (() -> Void)?
@@ -56,13 +57,10 @@ final class AppModel {
     private var pendingAsk: (id: String?, files: [String])?
     private var openTask: Task<Void, Never>?
     private var closeTask: Task<Bool, Never>?
-    private var statusTask: Task<Void, Never>?
-    private var streamControlTask: Task<Void, Never>?
     private var settings = SettingsStore()
     private var lastSessionError: String?
     private var seenInterpolationFailures: Set<String> = []
     private var queuedInterpolationFailures: [PlaybackFailure] = []
-    private var statusGeneration = 0
     let resources: URL
     let stateDirectory: URL
 
@@ -116,47 +114,34 @@ final class AppModel {
         checking = true
         defer { checking = false }
         presentation.setReady(false)
-        needsHomebrew = RuntimeDiscovery.brew() == nil
-        guard !needsHomebrew else {
-            phase = .setup
-            needsDependencies = true
-            setupMessage = AppText("Install Homebrew to prepare the external playback components.")
-            return
-        }
-        guard let python = RuntimeDiscovery.python() else {
-            phase = .setup
-            needsDependencies = true
-            setupMessage = AppText("Install the external playback components before opening a movie.")
-            return
-        }
-        let backend = BackendClient(python: python, resources: resources, stateDirectory: stateDirectory)
-        client = backend
         do {
-            let check = try await backend.call("check", timeout: 90)
-            guard check["ready"]?.boolean == true else {
+            switch try await PlaybackSetup.discover(resources: resources, stateDirectory: stateDirectory) {
+            case .unavailable(let issue):
                 phase = .setup
-                needsHomebrew = check["needs_homebrew"]?.boolean ?? false
-                needsDependencies = check["needs_dependencies"]?.boolean ?? true
-                setupMessage = AppDiagnostic(check["message"]?.string ?? "Some playback components need attention.")
+                needsHomebrew = issue.needsHomebrew
+                needsDependencies = issue.needsDependencies
+                setupMessage = AppDiagnostic(issue.message)
                 return
+            case .ready(let loaded):
+                needsHomebrew = false
+                needsDependencies = false
+                client = loaded.client
+                settingsDefaults = loaded.defaults
+                descriptors = loaded.descriptors
+                limitations = loaded.limitations
+                document = loaded.document
             }
-            let description = try await backend.call("describe")
-            guard let schema = description["description"], let defaults = schema["defaults"] else {
-                throw ProcessFailure.backend("The settings description is missing.")
-            }
-            settingsDefaults = defaults
-            descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
-            limitations = schema["limitations"]?.array.compactMap(\.string) ?? []
-            let settings = try await backend.call("settings-get")
-            guard let loaded = settings["document"] else { throw ProcessFailure.backend("The settings document is missing.") }
-            document = loaded
             phase = .ready
             presentation.setReady(true)
             await refreshStatus()
-            startStatusUpdates()
+            playback.startPolling { [weak self] in
+                guard let self, !self.showAsk else { return }
+                await self.refreshStatus()
+            }
             openQueuedFiles()
         } catch {
             phase = .setup
+            needsHomebrew = false
             needsDependencies = false
             setupMessage = AppDiagnostic(error.localizedDescription)
         }
@@ -164,11 +149,8 @@ final class AppModel {
 
     func install(_ kind: String) {
         do {
-            let script = try InstallerTemplate.prepare(kind: kind, resources: resources, stateDirectory: stateDirectory)
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            NSWorkspace.shared.open([script], withApplicationAt: URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app"), configuration: configuration) { _, error in
-                if let error { Task { @MainActor in self.present(error.localizedDescription) } }
+            try PlaybackSetup.install(kind, resources: resources, stateDirectory: stateDirectory) { [weak self] in
+                self?.present($0)
             }
             setupMessage = AppText("Complete the installation in Terminal, then return here to check again. Homebrew may update required related packages.")
         } catch { present(error.localizedDescription) }
@@ -212,18 +194,12 @@ final class AppModel {
     }
 
     func sendStreamControl(_ action: String, value: JSONValue = .null) {
-        guard let client, streamPlayback != nil, !controllingStream, !busy, closeTask == nil else { return }
-        controllingStream = true
-        statusGeneration &+= 1
-        streamControlTask = Task {
-            defer {
-                controllingStream = false
-                streamControlTask = nil
+        guard let client, !busy, closeTask == nil else { return }
+        playback.control(action, value: value, using: client) { [weak self] result in
+            switch result {
+            case .success(let response): self?.handle(response, userInitiated: false)
+            case .failure(let error): self?.present(error.localizedDescription)
             }
-            do {
-                let result = try await client.call("stream-control", request: .object(["action": .string(action), "value": value]))
-                handle(result, userInitiated: false)
-            } catch { present(error.localizedDescription) }
         }
     }
 
@@ -281,7 +257,7 @@ final class AppModel {
 
     func prepareToClose() async -> Bool {
         if let closeTask { return await closeTask.value }
-        statusGeneration &+= 1
+        playback.invalidateStatus()
         presentation.discardPendingFiles()
         let task = Task {
             defer { closeTask = nil }
@@ -293,7 +269,7 @@ final class AppModel {
 
     private func finishClosing() async -> Bool {
         await openTask?.value
-        await streamControlTask?.value
+        await playback.waitForControl()
         while let pendingAsk {
             self.pendingAsk = nil
             showAsk = false
@@ -331,7 +307,7 @@ final class AppModel {
     }
 
     private func open(_ files: [String], action: String = "auto", askID: String? = nil) {
-        statusGeneration &+= 1
+        playback.invalidateStatus()
         openTask = Task {
             let result = await requestOpen(files, action: action, askID: askID)
             openTask = nil
@@ -365,31 +341,21 @@ final class AppModel {
 
     func refreshStatus() async {
         guard let client, !busy, closeTask == nil, pendingAsk == nil, !controllingStream else { return }
-        statusGeneration &+= 1
-        let generation = statusGeneration
+        let generation = playback.invalidateStatus()
         do {
             let result = try await client.call("status", timeout: 5)
-            guard generation == statusGeneration else { return }
+            guard generation == playback.generation else { return }
             handle(result, userInitiated: false)
         } catch let failure as PlaybackFailure {
-            presentInterpolationFailure(failure, updatePlayback: generation == statusGeneration && !busy)
+            presentInterpolationFailure(failure, updatePlayback: generation == playback.generation && !busy)
         } catch {
-            if generation == statusGeneration, !busy, phase == .ready { present(error.localizedDescription) }
+            if generation == playback.generation, !busy, phase == .ready { present(error.localizedDescription) }
         }
     }
 
     private func handle(_ result: JSONValue, userInitiated: Bool, fallbackFiles: [String] = []) {
         let status = result["status"]?.string ?? "idle"
-        if result["output"]?.string == "hls", let playback = result["playback"] {
-            streamPlayback = StreamPlayback(playback)
-        } else if status != "ask" && status != "queued" {
-            streamPlayback = nil
-        }
-        if let reported = result["playback"].flatMap(PlaybackStatus.init) {
-            playbackStatus = reported
-        } else if status != "ask" && status != "queued" {
-            playbackStatus = nil
-        }
+        playback.receive(result)
         if status == "ask" {
             if playbackStatus != nil {
                 _ = presentation.handle(status: "started", afterStart: "keep_open", userInitiated: false)
@@ -422,19 +388,6 @@ final class AppModel {
         if effect != .none { performEffect?(effect) }
     }
 
-    private func startStatusUpdates() {
-        statusTask?.cancel()
-        statusTask = Task { [weak self] in
-            while !Task.isCancelled {
-                let delay = self?.streamPlayback == nil ? Duration.seconds(2) : .milliseconds(500)
-                do { try await Task.sleep(for: delay) }
-                catch { break }
-                guard let self else { break }
-                if !self.showAsk { await self.refreshStatus() }
-            }
-        }
-    }
-
     func present(_ message: String) {
         errorMessage = AppDiagnostic(message)
         showError = true
@@ -444,7 +397,7 @@ final class AppModel {
     private func presentInterpolationFailure(_ failure: PlaybackFailure, updatePlayback: Bool = true) {
         guard seenInterpolationFailures.insert(failure.id).inserted else { return }
         if updatePlayback {
-            playbackStatus = nil
+            playback.clearStatus()
             _ = presentation.handle(status: "error", afterStart: "keep_open", userInitiated: false)
         }
         if showInterpolationFailure {

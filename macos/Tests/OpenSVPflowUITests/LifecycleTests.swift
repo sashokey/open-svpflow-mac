@@ -782,3 +782,37 @@ import Testing
         try? FileManager.default.removeItem(at: state)
     }
 }
+
+@Test @MainActor func playbackCoordinatorKeepsQueuedMetadataAndClearsItOnIdle() {
+    let playback = PlaybackCoordinator()
+    playback.receive(.object(["status": .string("started"), "output": .string("hls"),
+                              "playback": .object(["title": .string("A film")])]))
+    playback.receive(.object(["status": .string("queued")]))
+    #expect(playback.stream?.title == "A film")
+    #expect(playback.status?.title == "A film")
+    playback.receive(.object(["status": .string("idle")]))
+    #expect(playback.stream == nil)
+    #expect(playback.status == nil)
+}
+
+@Test @MainActor func preparationStopsBeforeSettingsWhenTheRuntimeIsUnavailable() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let player = root.appendingPathComponent("player")
+    try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let script = """
+    import json, sys
+    assert sys.argv[1] == "check"
+    print(json.dumps({"ok": True, "ready": False, "needs_dependencies": True, "message": "Offline"}))
+    """
+    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    let client = BackendClient(python: URL(fileURLWithPath: "/usr/bin/python3"), resources: root, stateDirectory: root)
+    let setup = try await PlaybackSetup.load(using: client)
+    guard case .unavailable(let issue) = setup else {
+        Issue.record("An unavailable runtime cannot start playback")
+        return
+    }
+    #expect(issue.message == "Offline")
+    #expect(issue.needsDependencies)
+    #expect(!issue.needsHomebrew)
+}
