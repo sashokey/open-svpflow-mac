@@ -55,6 +55,10 @@ class GraphTests(unittest.TestCase):
             with output.get_frame(0):
                 self.assertEqual(json.loads(report.read_text()), {"target_fps": 48.0})
 
+    def test_reload_shares_the_policy_for_one_bundled_player(self):
+        loaded = runpy.run_path(str(ROOT / "player/graph.vpy"))
+        self.assertIs(loaded["policy"], self.graph["policy"])
+
     def test_high_rate_stream_confirms_first_frame_before_capping_the_rate(self):
         policy = self.graph["policy"]
         payload = policy.encode_payload({"schema": 1, "plugins": "/unused", "settings": {"backend": "cpu"},

@@ -14,6 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATH = ROOT / "player" / "policy.py"
+sys.path.insert(0, str(ROOT / "player"))
 
 
 def policy():

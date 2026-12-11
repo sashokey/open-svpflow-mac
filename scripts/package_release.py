@@ -13,6 +13,7 @@ PAYLOAD = (
     "player/graph.vpy",
     "player/settings.json",
     "player/policy.py",
+    "player/svp_engine.py",
     "player/compat.lua",
     "player/settings_api.py",
     "player/application.py",

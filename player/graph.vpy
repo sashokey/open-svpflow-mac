@@ -1,16 +1,23 @@
-from fractions import Fraction
 from functools import lru_cache
-import importlib.util
+from importlib import import_module
+import sys
+from types import ModuleType
 import os
 from pathlib import Path
 
 import vapoursynth as vs
 
 
-location = Path(__file__).resolve()
-spec = importlib.util.spec_from_file_location("open_svpflow_policy", location.with_name("policy.py"))
-policy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(policy)
+def load_policy():
+    directory = Path(__file__).resolve().parent
+    name = f"_open_svpflow_{hash(directory):x}"
+    package = ModuleType(name)
+    package.__path__ = [str(directory)]
+    sys.modules.setdefault(name, package)
+    return import_module(".policy", name)
+
+
+policy = load_policy()
 
 
 def load_plugins(core, directory):
@@ -114,7 +121,7 @@ def interpolate(clip, settings, source, target, directory, gpu=None):
     bits, compatibility = settings["output_bits"], "legacy"
     if settings["schema"] == 2:
         source_bits = clip.format.bits_per_sample if clip.format is not None and clip.format.sample_type == vs.INTEGER else 16
-        bits = policy.settings_api().synthesis_bits(settings, clip.width, clip.height, source_bits, target)
+        bits = policy.settings_api.synthesis_bits(settings, clip.width, clip.height, source_bits, target)
         compatibility = "legacy" if "legacy" in settings else "svp"
         core.num_threads = settings["processing_threads"] or os.cpu_count() or 1
     synthesis, analysis = prepare_clip(normalized, bits, settings["dither"], compatibility=compatibility)

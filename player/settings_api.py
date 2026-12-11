@@ -1,6 +1,5 @@
 import copy
 from fractions import Fraction
-import importlib.util
 import json
 import math
 import os
@@ -9,9 +8,11 @@ import stat
 import tempfile
 
 
-_spec = importlib.util.spec_from_file_location("open_svpflow_legacy_policy", Path(__file__).with_name("policy.py"))
-policy = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(policy)
+if __package__:
+    from . import svp_engine as engine
+else:
+    import svp_engine as engine
+
 
 MAX_DOCUMENT_SIZE = 131072
 MAX_STREAM_FPS = 60
@@ -51,45 +52,45 @@ def default_document():
 
 
 def _one_of(value, choices, label):
-    policy.need(any(type(value) is type(item) and value == item for item in choices), "Unsupported " + label)
+    engine.need(any(type(value) is type(item) and value == item for item in choices), "Unsupported " + label)
 
 
 def validate_interpolation(value):
-    policy.need(type(value) is dict, "Interpolation settings must be an object")
-    policy.need("schema" not in value or type(value["schema"]) is int and value["schema"] == 2, "Unsupported interpolation schema")
-    policy.need(set(value) <= set(INTERPOLATION_DEFAULTS) | {"schema", "legacy"}, "Unknown interpolation settings")
-    result = policy.merged(INTERPOLATION_DEFAULTS, {key: item for key, item in value.items() if key not in ("schema", "legacy")})
-    for key, choices in (("fi_mode", (1, 2, 3, 4, 5)), ("fi_shader", (*policy.NATIVE_ALGORITHMS, 10)), ("fi_precision", (0, 1, 2, 4)), ("mv_grid", GRID), ("mv_radius", (0, 1, 2, 3, "legacy")), ("mv_wide", (0, 1, 2, 3)), ("fi_scene_changes", (0, 1)), ("fi_duplicates", (0,)), ("output_bits", ("auto", "source", 8, 10, 16)), ("dither", policy.DITHER_TYPES), ("backend", ("gpu", "cpu"))):
+    engine.need(type(value) is dict, "Interpolation settings must be an object")
+    engine.need("schema" not in value or type(value["schema"]) is int and value["schema"] == 2, "Unsupported interpolation schema")
+    engine.need(set(value) <= set(INTERPOLATION_DEFAULTS) | {"schema", "legacy"}, "Unknown interpolation settings")
+    result = engine.merged(INTERPOLATION_DEFAULTS, {key: item for key, item in value.items() if key not in ("schema", "legacy")})
+    for key, choices in (("fi_mode", (1, 2, 3, 4, 5)), ("fi_shader", (*engine.NATIVE_ALGORITHMS, 10)), ("fi_precision", (0, 1, 2, 4)), ("mv_grid", GRID), ("mv_radius", (0, 1, 2, 3, "legacy")), ("mv_wide", (0, 1, 2, 3)), ("fi_scene_changes", (0, 1)), ("fi_duplicates", (0,)), ("output_bits", ("auto", "source", 8, 10, 16)), ("dither", engine.DITHER_TYPES), ("backend", ("gpu", "cpu"))):
         _one_of(result[key], choices, key)
     if type(result["mv_refine"]) is str and result["mv_refine"].isascii() and result["mv_refine"].isdigit():
         result["mv_refine"] = int(result["mv_refine"])
     if result["mv_refine"] != "legacy":
-        policy.bounded_int(result["mv_refine"], 0, policy.NATIVE_INT_MAX, "mv_refine")
+        engine.bounded_int(result["mv_refine"], 0, engine.NATIVE_INT_MAX, "mv_refine")
     for key in ("fi_masking", "mv_coarsewidth", "limit_10bit", "gpu_device", "scene_adaptive", "scene_blocks", "scene_blocks13", "scene_ignore", "scene_zero", "scene_m1", "scene_m2", "scene_threshold"):
-        policy.bounded_int(result[key], 0, policy.NATIVE_INT_MAX, key)
-    policy.bounded_int(result["gpu_queues"], 1, 8, "GPU queues")
-    policy.bounded_int(result["processing_threads"], 0, 99, "processing threads")
+        engine.bounded_int(result[key], 0, engine.NATIVE_INT_MAX, key)
+    engine.bounded_int(result["gpu_queues"], 1, 8, "GPU queues")
+    engine.bounded_int(result["processing_threads"], 0, 99, "processing threads")
     for key, maximum in (("buffered_frames", 9999), ("concurrent_frames", 99)):
         if type(result[key]) is str and result[key].isascii() and result[key].isdigit():
             result[key] = int(result[key])
         if result[key] != "auto":
-            policy.bounded_int(result[key], 1, maximum, key)
+            engine.bounded_int(result[key], 1, maximum, key)
     for key, maximum in (("scene_luma", 5), ("mask_area_sharp", 100), ("mask_area_blend", 1), ("search_lambda", 1000), ("search_plevel", 100)):
         item = result[key]
-        policy.need(type(item) in (int, float) and math.isfinite(item) and 0 <= item <= maximum, "Invalid " + key)
-    legacy_probe = dict(policy.DEFAULT_SETTINGS)
+        engine.need(type(item) in (int, float) and math.isfinite(item) and 0 <= item <= maximum, "Invalid " + key)
+    legacy_probe = dict(engine.DEFAULT_SETTINGS)
     legacy_probe["native"] = result["native"]
-    policy.validate_settings(legacy_probe)
+    engine.legacy_settings(legacy_probe)
     if "legacy" in value:
         legacy = value["legacy"]
-        policy.closed(legacy, ("settings", "controls"), "legacy settings")
-        result["legacy"] = {"settings": policy.validate_settings(legacy["settings"]), "controls": validate_interpolation(legacy["controls"])}
+        engine.closed(legacy, ("settings", "controls"), "legacy settings")
+        result["legacy"] = {"settings": engine.legacy_settings(legacy["settings"]), "controls": validate_interpolation(legacy["controls"])}
     result["schema"] = 2
     return result
 
 
 def _migrate(value):
-    legacy = policy.validate_settings(value)
+    legacy = engine.legacy_settings(value)
     document = default_document()
     controls = document["interpolation"]
     controls.update(fi_mode={0: 5, 1: 3, 2: 1, 3: 4}[legacy["interpolation_mode"]], fi_shader=legacy["shader"], fi_masking=legacy["artifacts_masking"]["area"], fi_precision=legacy["motion_precision"], mv_wide=1 if legacy["wide_search"] else 0, mv_coarsewidth=legacy["coarse_width"], fi_scene_changes=0 if legacy["scene_changes"] == "blend" else 1, output_bits=legacy["output_bits"], dither=legacy["dither"], backend=legacy["backend"], gpu_device=legacy["gpu_device"], buffered_frames=legacy["buffered_frames"], concurrent_frames=legacy["concurrent_frames"])
@@ -97,7 +98,7 @@ def _migrate(value):
         if (legacy["motion_grid"]["block"], legacy["motion_grid"]["overlap"]) == (block, overlap):
             controls["mv_grid"] = step
             break
-    options = {key: json.loads(item) for key, item in policy.engine_options(legacy, Fraction(24), Fraction(120), 8).items()}
+    options = engine.legacy_options(legacy, Fraction(24), Fraction(120), 8)
     stages = options["analyse"]["refine"]
     controls["mv_refine"] = 0 if not stages else "legacy"
     if len(stages) == 1 and set(stages[0]) <= {"thsad"} and stages[0].get("thsad", 200) > 0:
@@ -121,56 +122,56 @@ class InvalidSetting(ValueError):
 def checked_fps(value, field):
     try:
         if field == "playback.fps":
-            policy.need(type(value) is str, "Fixed FPS must be a rational string")
-            return policy.target_rate(value)
-        policy.need(type(value) is str, "Stream frame rate must be a rational string")
-        fps = policy.target_rate(value)
+            engine.need(type(value) is str, "Fixed FPS must be a rational string")
+            return engine.target_rate(value)
+        engine.need(type(value) is str, "Stream frame rate must be a rational string")
+        fps = engine.target_rate(value)
         fps = {Fraction("23.976"): Fraction(24000, 1001), Fraction("29.97"): Fraction(30000, 1001),
                Fraction("59.94"): Fraction(60000, 1001)}.get(fps, fps)
-        policy.need(10 <= fps <= MAX_STREAM_FPS and fps.denominator <= 1001000, "Stream frame rate must be between 10 and 60 FPS")
+        engine.need(10 <= fps <= MAX_STREAM_FPS and fps.denominator <= 1001000, "Stream frame rate must be between 10 and 60 FPS")
         return fps
     except ValueError as error:
         raise InvalidSetting(field, error) from error
 
 
 def stream_profile(value):
-    policy.need(type(value) is dict and set(value) <= set(STREAM_DEFAULTS) | {"url"}, "Unknown stream settings")
+    engine.need(type(value) is dict and set(value) <= set(STREAM_DEFAULTS) | {"url"}, "Unknown stream settings")
     result = dict(STREAM_DEFAULTS, **value)
     result.pop("url", None)
     if result["output"] == "mediamtx":
         result["output"] = "hls"
     _one_of(result["output"], ("mpv", "hls"), "playback output")
-    policy.need(type(result["match_kodi_display"]) is bool, "Invalid Kodi display matching setting")
+    engine.need(type(result["match_kodi_display"]) is bool, "Invalid Kodi display matching setting")
     for key, maximum in (("width", 3840), ("height", 2160)):
-        policy.bounded_int(result[key], 64, maximum, "stream " + key)
-        policy.need(result[key] % 2 == 0, "Stream dimensions must be even")
-    policy.bounded_int(result["video_mbps"], 1, 50, "video bitrate")
+        engine.bounded_int(result[key], 64, maximum, "stream " + key)
+        engine.need(result[key] % 2 == 0, "Stream dimensions must be even")
+    engine.bounded_int(result["video_mbps"], 1, 50, "video bitrate")
     result["fps"] = str(checked_fps(result["fps"], "stream.fps"))
     host = result["kodi_host"]
-    policy.need(type(host) is str, "Invalid Kodi address")
+    engine.need(type(host) is str, "Invalid Kodi address")
     host = host.strip()
-    policy.need(len(host) <= 253 and all(char.isascii() and (char.isalnum() or char in ".-") for char in host)
+    engine.need(len(host) <= 253 and all(char.isascii() and (char.isalnum() or char in ".-") for char in host)
                 and (not host or host[0].isalnum()), "Invalid Kodi address")
     result["kodi_host"] = host
     return result
 
 
 def normalize_document(value):
-    policy.need(type(value) is dict, "Settings document must be an object")
+    engine.need(type(value) is dict, "Settings document must be an object")
     if value.get("schema", 1) == 1:
         return _migrate(value)
-    policy.need(value.get("schema") == 2 and type(value.get("schema")) is int, "Unsupported settings schema")
-    policy.need(set(value) <= {"schema", "interpolation", "playback", "preferences", "legacy", "stream"}, "Unknown settings document fields")
+    engine.need(value.get("schema") == 2 and type(value.get("schema")) is int, "Unsupported settings schema")
+    engine.need(set(value) <= {"schema", "interpolation", "playback", "preferences", "legacy", "stream"}, "Unknown settings document fields")
     result = default_document()
     result["stream"] = stream_profile(value.get("stream", {}))
     for section, defaults in (("playback", PLAYBACK_DEFAULTS), ("preferences", PREFERENCE_DEFAULTS)):
         supplied = value.get(section, {})
         legacy_keys = {"profile"} if section == "playback" else set()
-        policy.need(type(supplied) is dict and set(supplied) <= set(defaults) | legacy_keys, "Unknown " + section + " settings")
+        engine.need(type(supplied) is dict and set(supplied) <= set(defaults) | legacy_keys, "Unknown " + section + " settings")
         result[section].update({key: value for key, value in supplied.items() if key in defaults})
     interpolation = validate_interpolation(value.get("interpolation", {}))
     interpolation.pop("schema")
-    policy.need("legacy" not in interpolation, "Legacy preservation belongs to the document")
+    engine.need("legacy" not in interpolation, "Legacy preservation belongs to the document")
     result["interpolation"] = interpolation
     _one_of(result["playback"]["rate"], (*RATES, "fixed"), "frame rate mode")
     checked_fps(result["playback"]["fps"], "playback.fps")
@@ -178,13 +179,13 @@ def normalize_document(value):
     _one_of(result["preferences"]["after_start"], ("quit_app", "menu_bar", "keep_open"), "after-start behavior")
     if "legacy" in value:
         legacy = value["legacy"]
-        policy.closed(legacy, ("settings", "controls"), "legacy preservation")
+        engine.closed(legacy, ("settings", "controls"), "legacy preservation")
         baseline = validate_interpolation(legacy["controls"])
         baseline.pop("schema")
-        policy.need("legacy" not in baseline, "Nested legacy settings are unavailable")
-        result["legacy"] = {"settings": policy.validate_settings(legacy["settings"]), "controls": baseline}
-    policy.need("legacy" in result or all(result["interpolation"][key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
-    policy.need(len(json.dumps(result, allow_nan=False).encode("utf-8")) <= MAX_DOCUMENT_SIZE, "Settings document is too large")
+        engine.need("legacy" not in baseline, "Nested legacy settings are unavailable")
+        result["legacy"] = {"settings": engine.legacy_settings(legacy["settings"]), "controls": baseline}
+    engine.need("legacy" in result or all(result["interpolation"][key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
+    engine.need(len(json.dumps(result, allow_nan=False).encode("utf-8")) <= MAX_DOCUMENT_SIZE, "Settings document is too large")
     return result
 
 
@@ -193,17 +194,17 @@ def load_document(path=None):
         return default_document()
     descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(descriptor, "rb") as stream:
-        policy.need(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Settings must be a regular file")
+        engine.need(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Settings must be a regular file")
         raw = stream.read(MAX_DOCUMENT_SIZE + 1)
     return decode_document(raw)
 
 
 def decode_document(raw):
-    policy.need(0 < len(raw) <= MAX_DOCUMENT_SIZE, "Settings document is too large or empty")
+    engine.need(0 < len(raw) <= MAX_DOCUMENT_SIZE, "Settings document is too large or empty")
     def pairs(items):
         result = {}
         for key, item in items:
-            policy.need(key not in result, "Duplicate settings key")
+            engine.need(key not in result, "Duplicate settings key")
             result[key] = item
         return result
     document = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
@@ -234,9 +235,9 @@ def save_document(path, document):
     result = normalize_document(document)
     settings = playback_settings(result)
     depth = settings["output_bits"] if type(settings["output_bits"]) is int else 8
-    policy.engine_options(settings, Fraction(24), Fraction(120), depth)
+    native_options(settings, Fraction(24), Fraction(120), depth)
     encoded = (json.dumps(result, indent=2, allow_nan=False) + "\n").encode("utf-8")
-    policy.need(len(encoded) <= MAX_DOCUMENT_SIZE, "Settings document is too large")
+    engine.need(len(encoded) <= MAX_DOCUMENT_SIZE, "Settings document is too large")
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     filename = None
@@ -291,9 +292,9 @@ def _raw_options(value, source, target, bits, gpu):
     scene_mode = {1: 2, 2: 3, 3: 1, 4: 3, 5: 0}[value["fi_mode"]]
     if scene_mode == 2 and target / source < 2:
         scene_mode = 1
-    legacy = dict(policy.DEFAULT_SETTINGS)
+    legacy = dict(engine.DEFAULT_SETTINGS)
     legacy.update(interpolation_mode=scene_mode, shader=11 if value["fi_shader"] == 10 else value["fi_shader"], artifacts_masking={"cover": 80 if value["fi_shader"] >= 21 else 100, "area": value["fi_masking"]}, motion_precision=pel, motion_grid={"block": block, "overlap": overlap}, decrease_grid_step=1 if value["mv_refine"] else 0, coarse_width=value["mv_coarsewidth"] if value["mv_coarsewidth"] > 100 else 1050, scene_changes="blend" if value["fi_scene_changes"] == 0 else "nearest", backend="gpu" if gpu else "cpu", gpu_device=value["gpu_device"], native={"super": {}, "analyse": {}, "smooth": {}})
-    options = {key: json.loads(item) for key, item in policy.engine_options(legacy, source, target, bits, gpu=gpu).items()}
+    options = engine.legacy_options(legacy, source, target, bits, gpu=gpu)
     options["super"]["full"] = value["fi_precision"] >= 2
     analyse, smooth = options["analyse"], options["smooth"]
     analyse["exact"] = True
@@ -316,7 +317,7 @@ def _raw_options(value, source, target, bits, gpu):
     if value["fi_mode"] == 2:
         smooth["scene"]["limits"].update(m1=0, m2=0)
     smooth["mask"].update(area_sharp=value["mask_area_sharp"], area_blend=value["mask_area_blend"])
-    return policy.merged(options, value["native"])
+    return engine.merged(options, value["native"])
 
 
 def _radius_fields(search):
@@ -335,17 +336,19 @@ def _changed_options(before, after, base):
 
 
 def native_options(settings, source, target, bits, gpu=None):
+    if not isinstance(settings, dict) or settings.get("schema") != 2:
+        return engine.legacy_options(settings, source, target, bits, gpu)
     value = validate_interpolation(settings)
-    source, target = policy.source_rate(source), policy.target_rate(target)
-    policy.need(policy.native_timing(source, target), "Interpolation rates exceed native phase timing")
-    policy.need(bits in (8, 10, 16), "Unsupported synthesis depth")
-    policy.need(gpu is None or type(gpu) is bool, "GPU override must be boolean")
+    source, target = engine.source_rate(source), engine.target_rate(target)
+    engine.need(engine.native_timing(source, target), "Interpolation rates exceed native phase timing")
+    engine.need(bits in (8, 10, 16), "Unsupported synthesis depth")
+    engine.need(gpu is None or type(gpu) is bool, "GPU override must be boolean")
     gpu = value["backend"] == "gpu" if gpu is None else gpu
-    policy.need("legacy" in value or all(value[key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
+    engine.need("legacy" in value or all(value[key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
     options = _raw_options(value, source, target, bits, gpu)
     if "legacy" in value:
         legacy = value["legacy"]
-        original = {key: json.loads(item) for key, item in policy.engine_options(legacy["settings"], source, target, bits, gpu=gpu).items()}
+        original = engine.legacy_options(legacy["settings"], source, target, bits, gpu=gpu)
         baseline = _raw_options(validate_interpolation(legacy["controls"]), source, target, bits, gpu)
         current = options
         options = _changed_options(baseline, current, original)
@@ -355,10 +358,10 @@ def native_options(settings, source, target, bits, gpu=None):
         if value["mv_radius"] == "legacy" or legacy["controls"]["mv_radius"] == "legacy":
             selected = original if value["mv_radius"] == "legacy" else current
             search = options["analyse"]["main"]["search"]
-            options["analyse"]["main"]["search"] = policy.merged(search, _radius_fields(selected["analyse"]["main"]["search"]))
-        options = policy.merged(options, value["native"])
-    policy.validate_engine_options(options, bits, gpu, target / source)
-    return {key: json.dumps(item, separators=(",", ":"), allow_nan=False) for key, item in options.items()}
+            options["analyse"]["main"]["search"] = engine.merged(search, _radius_fields(selected["analyse"]["main"]["search"]))
+        options = engine.merged(options, value["native"])
+    engine.validate_engine_options(options, bits, gpu, target / source)
+    return options
 
 
 def describe_settings():
@@ -378,7 +381,7 @@ def describe_settings():
         "mv_wide": ("Wide search", list(enumerate(("Disabled", "Standard", "Wide UMH", "Wide exhaustive")))),
         "fi_scene_changes": ("Processing of scene changes", [(0, "Blend adjacent frames"), (1, "Repeat frame")]),
         "output_bits": ("Synthesis depth", [("auto", "Automatic 10-bit policy"), (8, "8-bit"), (10, "10-bit"), (16, "16-bit"), ("source", "Preserve source depth")]),
-        "dither": ("Conversion dithering", [(item, item.replace("_", " ").title()) for item in policy.DITHER_TYPES]),
+        "dither": ("Conversion dithering", [(item, item.replace("_", " ").title()) for item in engine.DITHER_TYPES]),
         "backend": ("Rendering device", [("gpu", "GPU — OpenCL"), ("cpu", "CPU")]),
     }
     for key, (label, options) in choices.items():
