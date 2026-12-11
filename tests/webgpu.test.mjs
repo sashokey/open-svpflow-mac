@@ -126,3 +126,22 @@ test("all mask-dependent modes check missing and empty uploads before dispatch",
   const {renderer} = rendererFixture();
   await renderer.render(11, true, false);
 });
+
+test("the blend uniform contains only frame geometry and lookup switches", async () => {
+  const {renderer, device} = rendererFixture();
+  assert.equal(renderer.blendUniform.byteLength, 32);
+  assert.doesNotMatch(renderer.blendPipeline.module.code, /chroma_cos|chroma_sin|brightness|contrast|coring/);
+  const encoder = device.createCommandEncoder();
+  encoder.copyBufferToBuffer = () => {};
+  device.createCommandEncoder = () => encoder;
+  globalThis.GPUMapMode = {READ: 1};
+  renderer.readback.mapAsync = async () => {};
+  renderer.readback.getMappedRange = () => renderer.readback.buffer;
+  renderer.readback.unmap = () => {};
+  renderer.beginBatch(1);
+  await renderer.finishBatch(new Float32Array([1]), true, {
+    hue: 0, contrast: 1, brightness: 1, saturation: 1, enabled: true, coring: true,
+  });
+  assert.deepEqual([...new Uint32Array(renderer.blendUniform.buffer)], [12, 8, 2, 3, 1, 1, 1, 0]);
+  assert.equal(new Uint32Array(renderer.lumaLut.buffer)[0], 16);
+});

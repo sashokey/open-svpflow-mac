@@ -204,8 +204,7 @@ fn render(@builtin(global_invocation_id) id: vec3<u32>) {
 const blendShader = `
 struct Params {
   output_len: u32, y_len: u32, chroma_len: u32, frame_words: u32,
-  frame_count: u32, bright: u32, grading: u32, coring: u32,
-  brightness: f32, contrast: f32, chroma_cos: f32, chroma_sin: f32,
+  frame_count: u32, bright: u32, grading: u32,
 };
 @group(0) @binding(0) var<uniform> p: Params;
 @group(0) @binding(1) var<storage, read> frames: array<u32>;
@@ -329,7 +328,7 @@ export class WebGpuRenderer {
     }
     const blendModule = device.createShaderModule({code: blendShader});
     this.blendPipeline = device.createComputePipeline({layout: "auto", compute: {module: blendModule, entryPoint: "blend"}});
-    this.blendUniform = device.createBuffer({size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+    this.blendUniform = device.createBuffer({size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
     this.lumaLut = device.createBuffer({size: 256 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
     this.chromaLut = device.createBuffer({size: 65536 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
     this.batchCapacity = 0;
@@ -403,13 +402,13 @@ export class WebGpuRenderer {
 
   async finishBatch(weights, bright, grading) {
     if (!(weights instanceof Float32Array) || weights.length !== this.batchCount) throw new Error("invalid blend weights");
-    const hue = (grading.hue * Math.PI) / 180;
-    const gradingKey = JSON.stringify(grading);
+    const gradingKey = grading.enabled ? JSON.stringify(grading) : null;
     if (grading.enabled && gradingKey !== this.gradingKey) {
       const luma = new Uint32Array(256), chroma = new Uint32Array(65536);
       const yLo = grading.coring ? 16 : 0, yHi = grading.coring ? 235 : 255;
       const cLo = grading.coring ? 16 : 0, cHi = grading.coring ? 240 : 255;
       for (let i = 0; i < 256; i++) luma[i] = Math.max(yLo, Math.min(yHi, Math.round(((i - 126) * grading.contrast + 126) * grading.brightness)));
+      const hue = (grading.hue * Math.PI) / 180;
       const cos = Math.cos(hue) * grading.saturation, sin = Math.sin(hue) * grading.saturation;
       for (let u = 0; u < 256; u++) for (let v = 0; v < 256; v++) {
         const cu = u - 128, cv = v - 128;
@@ -421,9 +420,10 @@ export class WebGpuRenderer {
       this.device.queue.writeBuffer(this.chromaLut, 0, chroma);
       this.gradingKey = gradingKey;
     }
-    const params = new ArrayBuffer(48), u32 = new Uint32Array(params), f32 = new Float32Array(params);
-    u32.set([this.outputLength,this.outputYLength,this.outputChromaLength,this.outputBytes/4,this.batchCount,bright?1:0,grading.enabled?1:0,grading.coring?1:0]);
-    f32.set([grading.brightness,grading.contrast,Math.cos(hue)*grading.saturation,Math.sin(hue)*grading.saturation], 8);
+    const params = new Uint32Array([
+      this.outputLength, this.outputYLength, this.outputChromaLength, this.outputBytes / 4,
+      this.batchCount, Number(!!bright), Number(!!grading.enabled), 0,
+    ]);
     this.device.queue.writeBuffer(this.blendUniform, 0, params);
     this.device.queue.writeBuffer(this.batchWeights, 0, weights);
     const encoder = this.device.createCommandEncoder();
