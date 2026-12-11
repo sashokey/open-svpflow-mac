@@ -256,12 +256,6 @@ impl Frame {
     }
 }
 
-#[derive(Default)]
-struct Reader {
-    next: i32,
-    ahead: Vec<(i32, Arc<Frame>)>,
-}
-
 struct SourceJob {
     order: Reverse<(i32, i32, u64)>,
     task: Arc<Task>,
@@ -299,7 +293,6 @@ struct Source {
     read: Read,
     release: Option<Release>,
     user: *mut c_void,
-    state: Mutex<Reader>,
     pending: Mutex<SourceQueue>,
 }
 
@@ -710,7 +703,7 @@ impl Node {
                     .unwrap_or_else(PoisonError::into_inner);
                 continue;
             }
-            let produced = self.read(source, task.n);
+            let produced = self.fill(source, task.n);
             task.complete(produced);
             let mut pending = source
                 .pending
@@ -824,31 +817,6 @@ impl Node {
         }
         Ok(Arc::new(frame))
     }
-
-    fn read(&self, source: &Source, n: i32) -> Produced {
-        let mut state = source.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(index) = state.ahead.iter().position(|(frame, _)| *frame == n) {
-            return Ok(state.ahead.swap_remove(index).1);
-        }
-        let reach = (self.window() * 5).clamp(128, 256);
-        let first = if n < state.next || n - state.next > reach {
-            n
-        } else {
-            state.next
-        };
-        let mut wanted = None;
-        for index in first..=n {
-            let frame = self.fill(source, index)?;
-            if index == n {
-                wanted = Some(frame);
-            } else {
-                state.ahead.retain(|(frame, _)| *frame > index - reach);
-                state.ahead.push((index, frame));
-            }
-        }
-        state.next = state.next.max(n + 1);
-        wanted.ok_or_else(|| Arc::from(SOURCE_FAILED))
-    }
 }
 
 impl Task {
@@ -896,7 +864,7 @@ impl Task {
                 if self.dropped() {
                     return;
                 }
-                let produced = self.node.read(source, self.n);
+                let produced = self.node.fill(source, self.n);
                 return self.complete(produced);
             }
             Kind::Mapped(mapped) => {
@@ -1182,7 +1150,6 @@ impl Host {
                 read,
                 release,
                 user,
-                state: Mutex::default(),
                 pending: Mutex::default(),
             }),
         })
