@@ -367,6 +367,42 @@ import Testing
     #expect(!model.showError)
 }
 
+@Test(arguments: [("host:9090", "kodi.local"), ("other.local", "other.local")])
+@MainActor func localPlaybackRestoresOnlyARejectedHiddenKodiAddress(draft: String, expected: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = try makeOpeningModel(fixture)
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.kodi_host", value: .string("kodi.local"))
+    try #require(await model.flushSettings())
+
+    model.edit("stream.kodi_host", value: .string(draft))
+    model.edit("stream.fps", value: .string("30"))
+    model.edit("stream.output", value: .string("mpv"))
+    model.enqueue([fixture.state.appendingPathComponent("clip.mkv")])
+    try await waitForOpenToFinish(model)
+    #expect(!model.showError)
+    let record = fixture.state.appendingPathComponent("opened-with.json")
+    let data = try #require(try? Data(contentsOf: record))
+    let saved = try JSONValue.parse(data)
+    #expect(saved.value(at: "stream.output") == .string("mpv"))
+    #expect(saved.value(at: "stream.kodi_host") == .string(expected))
+    #expect(saved.value(at: "stream.fps") == .string("30"))
+}
+
+@Test @MainActor func aVisibleInvalidKodiAddressRemainsEditableAndBlocksSaving() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.kodi_host", value: .string("host:9090"))
+    model.edit("stream.fps", value: .string("30"))
+    #expect(await model.flushSettings() == false)
+    #expect(model.document.value(at: "stream.kodi_host") == .string("host:9090"))
+    #expect(model.hasUnsavedChanges)
+    #expect(model.showError)
+}
+
 @Test @MainActor func switchingToMonitorCanRecoverBothHiddenDraftsInOneSave() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
@@ -579,9 +615,7 @@ import Testing
     #expect(fixture.model.settingValue("playback.exact") == .bool(true))
 }
 
-@Test @MainActor func openingAFileWaitsForPendingPlaybackModeEdits() async throws {
-    let fixture = try await SettingsFixture()
-    defer { fixture.remove() }
+@MainActor private func makeOpeningModel(_ fixture: SettingsFixture) throws -> AppModel {
     try FileManager.default.createDirectory(at: fixture.state, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let resources = fixture.state.appendingPathComponent("prototype")
     let player = resources.appendingPathComponent("player")
@@ -611,6 +645,13 @@ import Testing
     model.document = fixture.model.document
     model.phase = .ready
     model.presentation.setReady(true)
+    return model
+}
+
+@Test @MainActor func openingAFileWaitsForPendingPlaybackModeEdits() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = try makeOpeningModel(fixture)
     model.edit("playback.exact", value: .bool(false))
     model.edit("playback.fast_level", value: .number(2))
     model.enqueue([fixture.state.appendingPathComponent("clip.mkv")])

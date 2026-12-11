@@ -148,10 +148,12 @@ def stream_profile(value):
     engine.bounded_int(result["video_mbps"], 1, 50, "video bitrate")
     result["fps"] = str(checked_fps(result["fps"], "stream.fps"))
     host = result["kodi_host"]
-    engine.need(type(host) is str, "Invalid Kodi address")
+    if type(host) is not str:
+        raise InvalidSetting("stream.kodi_host", "Invalid Kodi address")
     host = host.strip()
-    engine.need(len(host) <= 253 and all(char.isascii() and (char.isalnum() or char in ".-") for char in host)
-                and (not host or host[0].isalnum()), "Invalid Kodi address")
+    if (len(host) > 253 or (host and not host[0].isalnum()) or
+            any(not char.isascii() or not (char.isalnum() or char in ".-") for char in host)):
+        raise InvalidSetting("stream.kodi_host", "Invalid Kodi address")
     result["kodi_host"] = host
     return result
 

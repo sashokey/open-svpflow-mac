@@ -90,6 +90,16 @@ class ApplicationTests(unittest.TestCase):
                     self.assertEqual(response.get("field"), section + ".fps")
                     self.assertFalse((self.root / "state/settings.json").exists())
 
+    def test_invalid_kodi_address_reports_its_field_and_never_resolves_it(self):
+        for host in ("host:9090", "local server", ".invalid", 42):
+            with self.subTest(host=host), patch("kodi.socket.gethostbyname") as resolve:
+                document = {"schema": 2, "stream": {"output": "mpv", "kodi_host": host}}
+                code, response = self.call("settings-save", {"document": document})
+                self.assertEqual(code, 1)
+                self.assertEqual(response.get("field"), "stream.kodi_host")
+                self.assertFalse((self.root / "state/settings.json").exists())
+                resolve.assert_not_called()
+
     def test_idle_status_does_not_start_a_session(self):
         code, result = self.call("status", {})
         self.assertEqual(code, 0)

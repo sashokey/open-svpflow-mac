@@ -64,13 +64,18 @@ final class SettingsStore {
                 return saved
             } catch {
                 guard case ProcessFailure.invalidSetting(let path, _) = error,
-                      path != edit.path,
-                      let rate = FrameRateSetting(rawValue: path), !rate.isVisible(in: candidate),
+                      path != edit.path, isHiddenDraft(path, in: candidate),
                       let previous = accepted.value(at: path), previous != candidate.value(at: path) else {
                     throw error
                 }
                 try candidate.set(previous, at: path)
             }
         }
+    }
+
+    private func isHiddenDraft(_ path: String, in candidate: JSONValue) -> Bool {
+        if path == "stream.kodi_host" { return candidate.value(at: "stream.output") == .string("mpv") }
+        guard let rate = FrameRateSetting(rawValue: path) else { return false }
+        return !rate.isVisible(in: candidate)
     }
 }
