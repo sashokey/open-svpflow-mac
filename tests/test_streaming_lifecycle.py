@@ -285,6 +285,27 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.clock.return_value += 0.11
 
+    def test_pause_does_not_query_a_missing_viewer_twice(self):
+        self.reach_queue_boundary()
+        self.kodi.player_for.side_effect = [None, RuntimeError("gone")]
+        self.stream.request_control({"action": "pause", "value": True})
+        self.stream.poll()
+        self.assertTrue(self.stream.paused)
+        self.assertEqual(self.spawn.call_count, 1)
+        self.kodi.stop.assert_not_called()
+
+    def test_remote_stop_error_does_not_undo_pause_or_start_another_movie(self):
+        self.reach_queue_boundary()
+        self.kodi.player_for.return_value = 1
+        self.kodi.stop.side_effect = RuntimeError("gone")
+        with self.assertRaisesRegex(RuntimeError, "gone"):
+            self.stream.request_control({"action": "pause", "value": True})
+        self.stream.poll()
+        self.assertTrue(self.stream.paused)
+        self.pipeline.close.assert_called_once()
+        self.assertTrue(self.saved.exists())
+        self.assertEqual(self.spawn.call_count, 1)
+
     def test_pause_cannot_trigger_advance_at_the_queue_boundary(self):
         self.reach_queue_boundary()
         self.stream.request_control({"action": "pause", "value": True})

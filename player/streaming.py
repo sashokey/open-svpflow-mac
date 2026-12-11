@@ -537,10 +537,12 @@ class StreamSession:
         self.require_available()
         if action == "pause":
             if parameter and not self.paused:
-                self.refresh_playback(force=True)
-                self.stop_viewer()
-                self.suspend()
-                self.save_watch_later()
+                try:
+                    if self.refresh_playback(force=True) is not False:
+                        self.stop_viewer()
+                finally:
+                    self.suspend()
+                    self.save_watch_later()
             elif not parameter and self.paused:
                 if self.current.completed and self.current.movie.queue:
                     self.replace_movies(self.current.movie.queue)
