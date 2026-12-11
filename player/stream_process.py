@@ -109,7 +109,7 @@ def producer_command(mpv, bundle_root, plugins, document, profile, socket_path, 
     fps = Fraction(rate)
     bitrate = profile["video_mbps"] * 1000000
     video_options = (f"b={bitrate},realtime=1,constant_bit_rate=1,profile=high,bf=0,g={round(fps)},"
-                     f"time_base={1 / fps}")
+                     f"time_base={1 / fps},colorspace=bt709,color_primaries=bt709,color_trc=bt709")
     return [
         str(mpv), "--no-config", "--no-media-controls", "--no-input-terminal", "--no-audio-display",
         "--hwdec=videotoolbox-copy", "--no-keep-open", "--no-ocopy-metadata",

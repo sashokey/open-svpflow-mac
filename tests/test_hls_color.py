@@ -13,13 +13,22 @@ from stream_process import producer_command
 
 
 class HLSColorTests(unittest.TestCase):
-    def stream_filters(self):
+    def stream_command(self):
         document = settings_api.default_document()
         profile = dict(document["stream"], width=64, height=64, fps="60")
         with patch.object(policy, "plugin_paths", return_value=(ROOT / "lib/plugin",)):
             command = producer_command("mpv", ROOT, ROOT / "lib", document, profile, "socket",
                                        "movie.mkv", None, "auto", "auto", [], attempt=1, upload_url="local")
-        filters = next(arg for arg in command if arg.startswith("--vf="))
+        return command
+
+    def test_encoder_keeps_the_tonemapped_transfer_and_primaries(self):
+        encoder = next(arg for arg in self.stream_command() if arg.startswith("--ovcopts="))
+        fields = dict(pair.split("=", 1) for pair in encoder.removeprefix("--ovcopts=").split(","))
+        for key in ("colorspace", "color_primaries", "color_trc"):
+            self.assertEqual(fields.get(key), "bt709", key)
+
+    def stream_filters(self):
+        filters = next(arg for arg in self.stream_command() if arg.startswith("--vf="))
         before, after = re.findall(r"lavfi=\[([^\]]+)\]", filters)
         return before + "," + after
 
