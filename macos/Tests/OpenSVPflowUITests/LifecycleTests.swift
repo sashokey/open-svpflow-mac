@@ -29,7 +29,10 @@ import Testing
     model.phase = .ready
     model.presentation.setReady(true)
     var effects = [PresentationEffect]()
-    model.performEffect = { effects.append($0) }
+    model.performEffect = { [unowned model] effect in
+        if effect == .terminateGUI { #expect(!model.needsClosePreparation) }
+        effects.append(effect)
+    }
     let modes: [(String, PresentationEffect)] = [
         ("keep_open", .keepWindow), ("menu_bar", .showMenuBar), ("quit_app", .terminateGUI)
     ]
@@ -51,6 +54,124 @@ import Testing
     #expect(reopened.playbackActive)
     #expect(reopened.playbackStatus?.title == "quit_app.mkv")
     #expect(effects == [.keepWindow, .showMenuBar, .terminateGUI])
+}
+
+@Test(arguments: ["hls", "mpv", "ask"])
+@MainActor func closingWaitsForOpenAndStopsOnlyALateStream(response: String) async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let player = root.appendingPathComponent("player")
+    try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let script = """
+    import json
+    from pathlib import Path
+    import sys
+    import time
+
+    state = Path(sys.argv[3])
+    request = json.load(sys.stdin)
+    with (state / "actions").open("a") as log:
+        log.write(request["action"] + "\\n")
+    if request["action"] == "auto":
+        deadline = time.monotonic() + 5
+        while not (state / "release").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if "\(response)" == "ask":
+            print(json.dumps({"ok": True, "status": "ask", "ask_id": "pending", "files": request["files"]}))
+        else:
+            print(json.dumps({"ok": True, "status": "started", "output": "\(response)",
+                              "after_start": "quit_app", "playback": {"title": "Movie"}}))
+    else:
+        print(json.dumps({"ok": True, "status": "idle"}))
+    """
+    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    let backend = BackendClient(python: RuntimeDiscovery.python() ?? URL(fileURLWithPath: "/usr/bin/python3"),
+                                resources: root, stateDirectory: root)
+    let model = AppModel(backend: backend)
+    model.phase = .ready
+    model.presentation.setReady(true)
+    var effects = [PresentationEffect]()
+    model.performEffect = { effects.append($0) }
+    let actions = root.appendingPathComponent("actions")
+    model.enqueue([root.appendingPathComponent("movie.mkv")])
+    #expect(model.needsClosePreparation)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while !FileManager.default.fileExists(atPath: actions.path) && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(FileManager.default.fileExists(atPath: actions.path))
+    model.enqueue([root.appendingPathComponent("another.mkv")])
+    let concurrentClose = Task { await model.prepareToClose() }
+    let release = Task { try Data().write(to: root.appendingPathComponent("release")) }
+    #expect(await model.prepareToClose())
+    #expect(await concurrentClose.value)
+    try await release.value
+    #expect(!model.busy)
+    #expect(!model.needsClosePreparation)
+    #expect(model.streamPlayback == nil)
+    #expect(effects.isEmpty)
+    let expected = ["hls": "auto\nstop\n", "mpv": "auto\n", "ask": "auto\ncancel\n"]
+    #expect(try String(contentsOf: actions, encoding: .utf8) == expected[response])
+    #expect(!model.presentation.hasPendingFiles)
+}
+
+@Test @MainActor func closingBeforeOpenIsDispatchedSkipsPlayback() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["new"])
+    model.presentation.setReady(true)
+    model.enqueue([fixture.state.appendingPathComponent("movie.mkv")])
+    #expect(model.needsClosePreparation)
+    #expect(await model.prepareToClose())
+    #expect(!model.needsClosePreparation)
+    #expect(try String(contentsOf: answers, encoding: .utf8).isEmpty)
+}
+
+@Test @MainActor func closingWhileAQueueAnswerWaitsForSettingsCancelsTheQuestion() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first"])
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.edit("playback.fps", value: .string(""))
+    model.resolveAsk("append")
+    #expect(await model.prepareToClose())
+    #expect(try String(contentsOf: answers, encoding: .utf8) == "cancel:first\n")
+}
+
+@Test(arguments: ["close", "retry"])
+@MainActor func rejectedSaveKeepsTheUnansweredQuestionForCloseOrRetry(next: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first"])
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.edit("playback.fps", value: .string(""))
+    model.resolveAsk("append")
+    try await waitForOpenToFinish(model)
+    try #require(model.showError)
+    #expect(try String(contentsOf: answers, encoding: .utf8).isEmpty)
+
+    if next == "retry" {
+        model.showError = false
+        try #require(model.showAsk)
+        model.edit("playback.fps", value: .string("120"))
+        model.resolveAsk("append")
+        try await waitForOpenToFinish(model)
+        #expect(!model.showAsk)
+    }
+
+    #expect(await model.prepareToClose())
+    let expected = next == "close" ? "cancel:first\n" : "append:first\n"
+    #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
+}
+
+@MainActor private func waitForOpenToFinish(_ model: AppModel) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    while model.busy && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(!model.busy)
 }
 
 @Test @MainActor func rejectedAutosaveDoesNotVetoQuitAndPreservesAcceptedSettings() async throws {
@@ -171,7 +292,11 @@ import Testing
     pending = questions[len(answers.read_text().splitlines()):]
     request = json.load(sys.stdin)
     if command == "settings-save":
-        response = {"ok": False, "message": "Invalid target frame rate"}
+        document = request["document"]
+        if document["playback"]["fps"]:
+            response = {"ok": True, "document": document}
+        else:
+            response = {"ok": False, "message": "Invalid target frame rate"}
     else:
         if command == "open" and pending and request.get("ask_id") == pending[0]:
             with answers.open("a") as stream:

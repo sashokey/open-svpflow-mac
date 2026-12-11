@@ -25,13 +25,15 @@ final class AppModel {
     enum Phase { case checking, setup, ready }
     var phase: Phase = .checking
     var checking = false
-    var busy = false
+    var busy: Bool { openTask != nil }
     var saving = false
     var needsHomebrew = false
     var needsDependencies = false
     var setupMessage = AppText("Checking playback components…")
     var errorMessage: String?
-    var showError = false
+    var showError = false {
+        didSet { if oldValue && !showError { restoreUnansweredQuestion() } }
+    }
     var showInterpolationFailure = false
     private(set) var interpolationFailure: PlaybackFailure?
     var showAsk = false
@@ -49,7 +51,8 @@ final class AppModel {
     var showMainWindow: (() -> Void)?
     private var client: BackendClient?
     private var pendingAsk: (id: String?, files: [String])?
-    private var resolvingAsk = false
+    private var openTask: Task<Void, Never>?
+    private var closeTask: Task<Bool, Never>?
     private var statusTask: Task<Void, Never>?
     private var streamControlTask: Task<Void, Never>?
     private var saveTask: Task<Bool, Never>?
@@ -71,6 +74,9 @@ final class AppModel {
 
     var playbackActive: Bool { presentation.playbackActive }
     var hasUnsavedChanges: Bool { savedRevision != revision }
+    var needsClosePreparation: Bool {
+        busy || closeTask != nil || hasUnsavedChanges || pendingAsk != nil || streamPlayback != nil || controllingStream
+    }
     var openMovieTitle: String { AppText(addsMoviesToKodiQueue ? "Add to Queue…" : "Open File…") }
     var openMoviePrompt: String { AppText(addsMoviesToKodiQueue ? "Add to Queue" : "Open") }
 
@@ -152,10 +158,7 @@ final class AppModel {
             presentation.setReady(true)
             await refreshStatus()
             startStatusUpdates()
-            if !showAsk {
-                let files = presentation.takeReadyFiles()
-                if !files.isEmpty { await open(files) }
-            }
+            openQueuedFiles()
         } catch {
             phase = .setup
             needsDependencies = false
@@ -177,12 +180,15 @@ final class AppModel {
 
     func enqueue(_ urls: [URL]) {
         let files = urls.filter(\.isFileURL).map(\.path)
-        guard !files.isEmpty else { return }
+        guard !files.isEmpty, closeTask == nil else { return }
         presentation.enqueue(files)
-        if phase == .ready && !busy && !showAsk && !resolvingAsk {
-            let pending = presentation.takeReadyFiles()
-            Task { await open(pending) }
-        }
+        openQueuedFiles()
+    }
+
+    private func openQueuedFiles() {
+        guard phase == .ready, client != nil, !busy, pendingAsk == nil, closeTask == nil else { return }
+        let files = presentation.takeReadyFiles()
+        if !files.isEmpty { open(files) }
     }
 
     func openPanel() {
@@ -210,7 +216,7 @@ final class AppModel {
     }
 
     func sendStreamControl(_ action: String, value: JSONValue = .null) {
-        guard let client, streamPlayback != nil, !controllingStream, !busy else { return }
+        guard let client, streamPlayback != nil, !controllingStream, !busy, closeTask == nil else { return }
         controllingStream = true
         statusGeneration &+= 1
         streamControlTask = Task {
@@ -291,13 +297,28 @@ final class AppModel {
     }
 
     func prepareToClose() async -> Bool {
+        if let closeTask { return await closeTask.value }
+        statusGeneration &+= 1
+        presentation.discardPendingFiles()
+        let task = Task {
+            defer { closeTask = nil }
+            return await finishClosing()
+        }
+        closeTask = task
+        return await task.value
+    }
+
+    private func finishClosing() async -> Bool {
+        await openTask?.value
+        await streamControlTask?.value
         while let pendingAsk {
             self.pendingAsk = nil
             showAsk = false
-            await open(pendingAsk.files, action: "cancel", askID: pendingAsk.id)
+            if let result = await requestOpen(pendingAsk.files, action: "cancel", askID: pendingAsk.id) {
+                handle(result, userInitiated: false)
+            }
         }
         _ = await flushSettings()
-        await streamControlTask?.value
         if streamPlayback != nil, let client {
             do {
                 let request = JSONValue.object(["action": .string("stop")])
@@ -344,57 +365,60 @@ final class AppModel {
     }
 
     func resolveAsk(_ action: String) {
-        guard let pendingAsk else { return }
-        self.pendingAsk = nil
-        resolvingAsk = true
+        guard let pendingAsk, !busy, closeTask == nil else { return }
         showAsk = false
-        Task {
-            defer { resolvingAsk = false }
-            await open(pendingAsk.files, action: action, askID: pendingAsk.id)
-        }
+        open(pendingAsk.files, action: action, askID: pendingAsk.id)
     }
 
     func cancelDismissedAsk() {
-        if !showAsk && !resolvingAsk { resolveAsk("cancel") }
+        if !showAsk && !showError { resolveAsk("cancel") }
     }
 
-    private func open(_ files: [String], action: String = "auto", askID: String? = nil) async {
-        guard let client, !busy else {
-            if action == "auto" { presentation.enqueue(files) }
-            return
-        }
-        guard !files.isEmpty || action == "cancel" || askID != nil else { return }
+    private func restoreUnansweredQuestion() {
+        guard pendingAsk != nil, !showError, !busy, closeTask == nil else { return }
+        showAsk = true
+    }
+
+    private func open(_ files: [String], action: String = "auto", askID: String? = nil) {
         statusGeneration &+= 1
-        busy = true
-        defer {
-            busy = false
-            if !showAsk {
-                let pending = presentation.takeReadyFiles()
-                if !pending.isEmpty { Task { await self.open(pending) } }
+        openTask = Task {
+            let result = await requestOpen(files, action: action, askID: askID)
+            openTask = nil
+            if let result {
+                let userInitiated = closeTask == nil && action != "cancel" &&
+                    !presentation.hasPendingFiles && result["stale_ask"]?.boolean != true
+                handle(result, userInitiated: userInitiated, fallbackFiles: files)
+            } else {
+                restoreUnansweredQuestion()
             }
+            openQueuedFiles()
         }
-        if action != "cancel", !(await flushSettings()) { return }
+    }
+
+    private func requestOpen(_ files: [String], action: String, askID: String?) async -> JSONValue? {
+        guard let client else { return nil }
+        if action != "cancel" {
+            guard await flushSettings(), closeTask == nil else { return nil }
+        }
+        if action != "auto" { pendingAsk = nil }
         do {
             var request: [String: JSONValue] = ["action": .string(action)]
             if let askID { request["ask_id"] = .string(askID) }
             else if action != "cancel" { request["files"] = .array(files.map(JSONValue.string)) }
-            let result = try await client.call("open", request: .object(request), timeout: 60)
-            let pending = presentation.takeReadyFiles()
-            presentation.enqueue(pending)
-            let userInitiated = action != "cancel" && pending.isEmpty && result["stale_ask"]?.boolean != true
-            handle(result, userInitiated: userInitiated, fallbackFiles: files)
+            return try await client.call("open", request: .object(request), timeout: 60)
         } catch let failure as PlaybackFailure {
             presentInterpolationFailure(failure)
         } catch { present(error.localizedDescription) }
+        return nil
     }
 
     func refreshStatus() async {
-        guard let client, !busy, !resolvingAsk, !controllingStream else { return }
+        guard let client, !busy, closeTask == nil, pendingAsk == nil, !controllingStream else { return }
         statusGeneration &+= 1
         let generation = statusGeneration
         do {
             let result = try await client.call("status", timeout: 5)
-            guard generation == statusGeneration, !busy, !resolvingAsk else { return }
+            guard generation == statusGeneration else { return }
             handle(result, userInitiated: false)
         } catch let failure as PlaybackFailure {
             presentInterpolationFailure(failure, updatePlayback: generation == statusGeneration && !busy)
@@ -423,8 +447,10 @@ final class AppModel {
                 let files = result["files"]?.array.compactMap(\.string) ?? fallbackFiles
                 if !files.isEmpty {
                     pendingAsk = (id: result["ask_id"]?.string, files: files)
-                    showMainWindow?()
-                    showAsk = true
+                    if closeTask == nil {
+                        showMainWindow?()
+                        showAsk = true
+                    }
                 }
             }
             return

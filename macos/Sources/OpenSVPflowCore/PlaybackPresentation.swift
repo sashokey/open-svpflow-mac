@@ -14,6 +14,7 @@ public struct PlaybackPresentation: Sendable {
     public private(set) var playbackActive = false
     public private(set) var menuBarActive = false
     private var pendingFiles: [String] = []
+    public var hasPendingFiles: Bool { !pendingFiles.isEmpty }
 
     public init() {}
 
@@ -28,8 +29,12 @@ public struct PlaybackPresentation: Sendable {
     public mutating func takeReadyFiles() -> [String] {
         guard ready else { return [] }
         let files = pendingFiles
-        pendingFiles.removeAll()
+        discardPendingFiles()
         return files
+    }
+
+    public mutating func discardPendingFiles() {
+        pendingFiles.removeAll()
     }
 
     public mutating func handle(status: String, afterStart: String, userInitiated: Bool) -> PresentationEffect {

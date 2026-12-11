@@ -45,6 +45,7 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private weak var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var settingsAction: OpenSettingsAction?
+    private var terminating = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.performEffect = { [weak self] effect in self?.apply(effect) }
@@ -89,22 +90,24 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        Task {
-            guard await model.prepareToClose() else { return }
-            if model.presentation.closeWindow() == .hideWindow {
-                sender.orderOut(nil)
-            } else {
-                NSApplication.shared.terminate(nil)
+        if model.presentation.closeWindow() == .hideWindow {
+            Task {
+                if await model.prepareToClose() { sender.orderOut(nil) }
             }
+        } else {
+            NSApplication.shared.terminate(nil)
         }
         return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard model.hasUnsavedChanges || model.showAsk || model.streamPlayback != nil else { return .terminateNow }
+        guard !terminating else { return .terminateLater }
+        guard model.needsClosePreparation else { return .terminateNow }
+        terminating = true
         Task {
-            let saved = await model.prepareToClose()
-            sender.reply(toApplicationShouldTerminate: saved)
+            let canTerminate = await model.prepareToClose()
+            terminating = false
+            sender.reply(toApplicationShouldTerminate: canTerminate)
         }
         return .terminateLater
     }
