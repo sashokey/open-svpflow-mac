@@ -47,7 +47,7 @@
 "Automatic 10-bit limit" = "الحد التلقائي لعمق 10 بت";
 "Automatic 10-bit policy" = "السياسة التلقائية لعمق 10 بت";
 "Automatic duplicate-cadence removal from SVP Manager is not reproduced. It is unavailable in the new preset; legacy native dedup settings remain preserved and are not represented as equivalent." = "لا تتوفر في الإعداد المسبق الجديد ميزة SVP Manager لإزالة أنماط التكرار تلقائيًا. تُحفظ إعدادات الإزالة الأصلية القديمة، لكنها ليست مكافئة لهذه الميزة.";
-"Automatic thread selection and GPU queue defaults use the installed components' behavior, not SVP Manager's hardware performance assessment. Existing HDR metadata is preserved without adding HDR tone mapping or claiming identical HDR rendering." = "يعتمد الاختيار التلقائي لمسارات التنفيذ والقيم الافتراضية لقوائم انتظار GPU على سلوك المكوّنات المثبّتة. ويستخدم SVP Manager تقييم أداء الجهاز. تُحفظ بيانات HDR الوصفية الموجودة من دون إضافة تعيين درجات سطوع HDR أو ضمان عرض مطابق.";
+"The installed components choose the thread count and default GPU queues automatically. Local playback preserves HDR metadata. Kodi (HLS) converts HDR to SDR (BT.709)." = "تختار المكوّنات المثبّتة عدد مسارات التنفيذ وقوائم انتظار GPU الافتراضية تلقائيًا. يحتفظ التشغيل المحلي ببيانات HDR الوصفية. عند البث إلى Kodi (HLS)، يُحوَّل فيديو HDR إلى SDR (BT.709).";
 "Average" = "متوسط";
 "Behavior" = "السلوك";
 "Blend adjacent frames" = "مزج الإطارات المتجاورة";

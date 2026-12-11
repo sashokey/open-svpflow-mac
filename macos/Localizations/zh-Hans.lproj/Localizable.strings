@@ -47,7 +47,7 @@
 "Automatic 10-bit limit" = "自动使用 10 位的上限";
 "Automatic 10-bit policy" = "自动选择 10 位";
 "Automatic duplicate-cadence removal from SVP Manager is not reproduced. It is unavailable in the new preset; legacy native dedup settings remain preserved and are not represented as equivalent." = "本 App 未复现 SVP Manager 的自动周期性去重机制，因此新预设不支持此功能。旧版原生去重设置会保留，但不等同于该机制。";
-"Automatic thread selection and GPU queue defaults use the installed components' behavior, not SVP Manager's hardware performance assessment. Existing HDR metadata is preserved without adding HDR tone mapping or claiming identical HDR rendering." = "自动线程选择和默认 GPU 队列数取决于已安装的组件，无需 SVP Manager 评估硬件性能。本 App 会保留原有 HDR 元数据，不添加 HDR 色调映射，也不保证呈现相同的 HDR 效果。";
+"The installed components choose the thread count and default GPU queues automatically. Local playback preserves HDR metadata. Kodi (HLS) converts HDR to SDR (BT.709)." = "已安装的组件会自动选择线程数和默认 GPU 队列。本地播放时会保留 HDR 元数据。串流到 Kodi (HLS) 时，HDR 视频会转换为 SDR (BT.709)。";
 "Average" = "中等";
 "Behavior" = "行为";
 "Blend adjacent frames" = "混合相邻帧";

@@ -43,7 +43,7 @@ LIMITATIONS = [
     "Automatic duplicate-cadence removal from SVP Manager is not reproduced. It is unavailable in the new preset; legacy native dedup settings remain preserved and are not represented as equivalent.",
     "The automatic 10-bit limit uses a 4K-equivalent pixel-rate budget. This is an explicit compatibility policy; the closed manager's exact selection formula has not been verified.",
     "Analysis remains 8-bit. New presets prepare YUV 4:2:0; odd dimensions use edge padding which is cropped after synthesis. Legacy presets retain their conversion behavior.",
-    "Automatic thread selection and GPU queue defaults use the installed components' behavior, not SVP Manager's hardware performance assessment. Existing HDR metadata is preserved without adding HDR tone mapping or claiming identical HDR rendering.",
+    "The installed components choose the thread count and default GPU queues automatically. Local playback preserves HDR metadata. Kodi (HLS) converts HDR to SDR (BT.709).",
 ]
 
 

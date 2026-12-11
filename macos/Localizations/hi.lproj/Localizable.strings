@@ -47,7 +47,7 @@
 "Automatic 10-bit limit" = "अपने आप 10-बिट चुनने की सीमा";
 "Automatic 10-bit policy" = "अपने आप 10-बिट चुनना";
 "Automatic duplicate-cadence removal from SVP Manager is not reproduced. It is unavailable in the new preset; legacy native dedup settings remain preserved and are not represented as equivalent." = "SVP Manager की दोहराए गए फ़्रेमों के क्रम को पहचानकर उन्हें अपने आप हटाने वाली सुविधा नए प्रीसेट में उपलब्ध नहीं है। पुराने इंजन की डुप्लिकेट हटाने की सेटिंग सुरक्षित रहती हैं, लेकिन दोनों सुविधाएँ एक जैसी नहीं हैं।";
-"Automatic thread selection and GPU queue defaults use the installed components' behavior, not SVP Manager's hardware performance assessment. Existing HDR metadata is preserved without adding HDR tone mapping or claiming identical HDR rendering." = "थ्रेड अपने आप चुनने और GPU कतार के डिफ़ॉल्ट के लिए इंस्टॉल किए गए घटकों का व्यवहार इस्तेमाल होता है। SVP Manager की हार्डवेयर प्रदर्शन जाँच का इस्तेमाल नहीं होता। मौजूदा HDR मेटाडेटा सुरक्षित रहता है। HDR टोन मैपिंग नहीं जोड़ी जाती और HDR रेंडरिंग के समान होने की गारंटी नहीं है।";
+"The installed components choose the thread count and default GPU queues automatically. Local playback preserves HDR metadata. Kodi (HLS) converts HDR to SDR (BT.709)." = "इंस्टॉल किए गए घटक थ्रेड की संख्या और डिफ़ॉल्ट GPU कतारें अपने आप चुनते हैं। लोकल प्लेबैक में HDR मेटाडेटा सुरक्षित रहता है। Kodi (HLS) पर स्ट्रीम करते समय HDR वीडियो को SDR (BT.709) में बदला जाता है।";
 "Average" = "औसत";
 "Behavior" = "व्यवहार";
 "Blend adjacent frames" = "आस-पास के फ़्रेम मिलाएँ";

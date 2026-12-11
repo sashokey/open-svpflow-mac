@@ -154,7 +154,8 @@ def interpolation_filters(graph, plugins, settings, fps="auto", *, attempt=None,
     else:
         width, height = stream_size
         scale = (f"scale=w='min(iw,{width})':h='min(ih,{height})':force_original_aspect_ratio=decrease:"
-                 "force_divisible_by=2:reset_sar=1")
+                 "force_divisible_by=2:reset_sar=1:out_color_matrix=bt709:out_range=tv:"
+                 "out_primaries=bt709:out_transfer=bt709:intent=perceptual")
         input_graph = input_video_graph(scale)
     normalizer = "@svp-input:lavfi=[" + input_graph + "]"
     buffer_options = "".join(":" + option.replace("_", "-") + "=" + str(settings[option]) for option in ("buffered_frames", "concurrent_frames") if settings[option] != "auto")

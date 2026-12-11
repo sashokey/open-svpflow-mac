@@ -47,7 +47,7 @@
 "Automatic 10-bit limit" = "Batas otomatis 10 bit";
 "Automatic 10-bit policy" = "Kebijakan otomatis 10 bit";
 "Automatic duplicate-cadence removal from SVP Manager is not reproduced. It is unavailable in the new preset; legacy native dedup settings remain preserved and are not represented as equivalent." = "Penghapusan otomatis pola pengulangan bingkai dari SVP Manager tidak tersedia di prasetel baru. Pengaturan lama untuk penghapusan bingkai duplikat oleh mesin bawaan tetap berlaku. Pengaturan ini tidak dianggap setara dengan fitur SVP Manager.";
-"Automatic thread selection and GPU queue defaults use the installed components' behavior, not SVP Manager's hardware performance assessment. Existing HDR metadata is preserved without adding HDR tone mapping or claiming identical HDR rendering." = "Pemilihan utas otomatis dan nilai default antrean GPU mengikuti perilaku komponen yang terpasang, bukan penilaian kinerja perangkat keras dari SVP Manager. Metadata HDR dipertahankan. App tidak menambahkan pemetaan nada HDR atau menjamin hasil perenderan HDR yang sama.";
+"The installed components choose the thread count and default GPU queues automatically. Local playback preserves HDR metadata. Kodi (HLS) converts HDR to SDR (BT.709)." = "Komponen yang terpasang memilih jumlah utas dan antrean GPU default secara otomatis. Pemutaran lokal mempertahankan metadata HDR. Saat streaming ke Kodi (HLS), video HDR dikonversi ke SDR (BT.709).";
 "Average" = "Rata-rata";
 "Behavior" = "Perilaku";
 "Blend adjacent frames" = "Campur bingkai yang berdekatan";
