@@ -198,6 +198,21 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.request_control({"action": "stop"})
         self.assertIn("start=42.500000\n", self.saved.read_text())
 
+    def test_new_movie_uses_saved_profile_but_failed_change_does_not_affect_seek(self):
+        document = settings_api.default_document()
+        document["stream"].update(output="hls", width=1280, height=720, fps="48", video_mbps=17)
+        settings_api.save_document(self.root / "settings.json", document)
+        self.stream.replace_movies(["/other.mkv"])
+        argv = self.spawn.call_args.args[0]
+        self.assertTrue(any("pad=1280:720" in arg and "fps=48" in arg for arg in argv))
+        self.assertTrue(any(arg.startswith("--ovcopts=b=17000000,") for arg in argv))
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        self.stream.request_control({"action": "seek", "value": 20})
+        argv = self.spawn.call_args.args[0]
+        self.assertTrue(any("pad=1920:1080" in arg and "fps=60000/1001" in arg for arg in argv))
+        self.assertTrue(any(arg.startswith("--ovcopts=b=10000000,") for arg in argv))
+
     def test_seek_without_new_metadata_uses_the_requested_position(self):
         self.stream.current.movie.metadata["start"] = 12
         self.kodi.playback.return_value = 0

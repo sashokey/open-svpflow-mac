@@ -161,6 +161,8 @@ class StreamMovie:
     external_subtitles: tuple[str, ...] = ()
     viewer_position: float | None = None
     metadata: dict = field(default_factory=dict)
+    profile: dict = field(default_factory=dict)
+    display_match: dict | None = None
 
     @classmethod
     def from_files(cls, files):
@@ -272,10 +274,11 @@ class StreamSession:
         self.paused = False
         profile = startup["profile"]
         self.kodi = KodiClient(profile["kodi_host"])
-        self.profile, self.display_match = resolve_stream_display(self.kodi, profile)
+        movie = StreamMovie.from_files(startup["files"])
+        movie.profile, movie.display_match = resolve_stream_display(self.kodi, profile)
         self.server = MediaServer(self.kodi.local_address, self.kodi.host)
         try:
-            self.open_pipeline(None, StreamMovie.from_files(startup["files"]))
+            self.open_pipeline(None, movie)
         except (OSError, ValueError, RuntimeError):
             self.close()
             raise
@@ -304,12 +307,14 @@ class StreamSession:
         address = self.directory / f"p{self.sequence}.sock"
         report = self.directory / f"graph-{self.sequence}.json"
         settings = load_document(self.state / "settings.json")
+        if self.current is not None and start is None:
+            movie.profile, movie.display_match = resolve_stream_display(self.kodi, settings["stream"])
         upload_url = self.server.start(generation)
         argv = producer_command(self.runtime["mpv"], self.resources, plugin_directory(self.resources), settings,
-                                self.profile, address, movie.path, start, movie.audio, movie.subtitle,
+                                movie.profile, address, movie.path, start, movie.audio, movie.subtitle,
                                 movie.external_subtitles, attempt=self.sequence, watch_later=preferences,
                                 upload_url=upload_url)
-        return StreamPipeline(argv, address, self.environment, self.profile, report)
+        return StreamPipeline(argv, address, self.environment, movie.profile, report)
 
     def require_available(self):
         if self.candidate is not None:
@@ -535,8 +540,8 @@ class StreamSession:
                     "target_fps": float(self.current.pipeline.rate),
                     "connection": {"reachable": response is not None, "response_ms": response,
                                    "sent_mbps": self.server.delivery_mbps(self.current.generation)}}
-        if self.display_match is not None:
-            playback["display_match"] = self.display_match
+        if movie.display_match is not None:
+            playback["display_match"] = movie.display_match
         status = "started" if self.viewer_seen and self.candidate is None else "starting"
         result = {"ok": True, "status": status, "after_start": "keep_open", "output": "hls", "playback": playback}
         if self.pending and self.candidate is None:
