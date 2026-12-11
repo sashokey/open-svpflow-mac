@@ -427,6 +427,51 @@ import Testing
     #expect(model.showError)
 }
 
+@Test @MainActor func numericSettingsAcceptOnlyInRangeValuesOnTheDeclaredStep() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    try await fixture.loadSchema()
+    for width: Double in [1, 19, 63, 65, 1920.5, 3842] {
+        model.edit("stream.width", value: .number(width))
+        #expect(model.settingValue("stream.width") == .number(1920))
+    }
+    model.edit("interpolation.mask_area_blend", value: .number(0.35))
+    #expect(model.settingValue("interpolation.mask_area_blend") == .number(0.4))
+    #expect(!model.hasUnsavedChanges)
+    for width: Double in [64, 3840, 1922] {
+        model.edit("stream.width", value: .number(width))
+        #expect(model.settingValue("stream.width") == .number(width))
+    }
+    model.edit("interpolation.mask_area_blend", value: .number(0.3))
+    try #require(await model.flushSettings())
+    #expect(model.settingValue("interpolation.mask_area_blend") == .number(0.3))
+    #expect(!model.showError)
+}
+
+@Test @MainActor func legacySearchRadiusIsOnlySelectableWithPreservedSettings() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    try await fixture.loadSchema()
+    let path = "interpolation.mv_radius"
+    let radius = try #require(model.descriptors.first { $0.path == path })
+    #expect(radius.options(in: model.document).map(\.value) == [.number(0), .number(1), .number(2), .number(3)])
+    model.edit(path, value: .string("legacy"))
+    #expect(model.settingValue(path) == .number(2))
+    #expect(!model.hasUnsavedChanges)
+
+    let legacy: JSONValue = .object(["backend": .string("cpu")])
+    model.document = try #require(try await fixture.client.call("settings-save", request: .object(["document": legacy]))["document"])
+    #expect(radius.options(in: model.document).contains { $0.value == .string("legacy") })
+    model.edit(path, value: .number(1))
+    try #require(await model.flushSettings())
+    model.edit(path, value: .string("legacy"))
+    try #require(await model.flushSettings())
+    #expect(model.settingValue(path) == .string("legacy"))
+    #expect(model.document.value(at: "legacy.settings.backend") == .string("cpu"))
+}
+
 @Test @MainActor func interpolationPresetsPersistOnlyTheirTabValues() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }

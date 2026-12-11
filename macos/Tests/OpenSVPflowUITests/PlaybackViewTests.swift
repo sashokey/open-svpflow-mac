@@ -4,6 +4,73 @@ import OpenSVPflowCore
 import Testing
 @testable import OpenSVPflow
 
+@Test(arguments: [(0.35, 0.4), (0.35, 0.3), (0.95, 1.0), (0.05, 0.0), (0.3, 0.4), (0.3, 0.2)])
+@MainActor func stepperMovesAnImportedValueToTheAdjacentValidPoint(initial: Double, expected: Double) async throws {
+    _ = NSApplication.shared
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    try await fixture.loadSchema()
+    let path = "interpolation.mask_area_blend"
+    let field = try #require(model.descriptors.first { $0.path == path })
+    var imported = model.document
+    try imported.set(.number(initial), at: path)
+    let result = try await fixture.client.call("settings-save", request: .object(["document": imported]))
+    model.document = try #require(result["document"])
+    let host = NSHostingView(rootView: SettingRow(field: field, model: model))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 100),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    #expect(!window.isVisible)
+    #expect(model.settingValue(path) == .number(initial))
+    #expect(!model.hasUnsavedChanges)
+
+    let control = try #require(stepper(in: host))
+    control.doubleValue += expected > initial ? control.increment : -control.increment
+    try #require(control.sendAction(control.action, to: control.target))
+    #expect(model.settingValue(path)?.number == expected)
+    try #require(await model.flushSettings())
+    let saved = try await fixture.client.call("settings-get")
+    #expect(saved["document"]?.value(at: path) == .number(expected))
+}
+
+@MainActor private func stepper(in view: NSView) -> NSStepper? {
+    if let control = view as? NSStepper { return control }
+    for subview in view.subviews {
+        if let control = stepper(in: subview) { return control }
+    }
+    return nil
+}
+
+@Test func numericInputKeepsIntermediateTextOutOfSettingsAndUsesLocalDecimals() throws {
+    let width = try SettingDescriptor(.object([
+        "path": .string("stream.width"), "label": .string("Width"), "kind": .string("integer"),
+        "min": .number(64), "max": .number(3840), "step": .number(2)
+    ]))
+    let input = SettingNumberFormat(width).locale(Locale(identifier: "en_US"))
+    for draft in ["", "1", "19", "1919", "3842", "64.5"] {
+        #expect(throws: (any Error).self) { try input.parseStrategy.parse(draft) }
+    }
+    #expect(try input.parseStrategy.parse("1920") == 1920)
+
+    let blend = try SettingDescriptor(.object([
+        "path": .string("interpolation.mask_area_blend"), "label": .string("Blend"), "kind": .string("number"),
+        "min": .number(0), "max": .number(1), "step": .number(0.1)
+    ]))
+    let format = SettingNumberFormat(blend).locale(Locale(identifier: "ru_RU"))
+    #expect(throws: (any Error).self) { try format.parseStrategy.parse("0,35") }
+    #expect(try format.parseStrategy.parse("0,3") == 0.3)
+    #expect(format.format(0.3) == "0,3")
+    for text in ["0,1", "0,3", "0,7", "0,9"] {
+        let value = try format.parseStrategy.parse(text)
+        let json = JSONValue.number(NSDecimalNumber(decimal: value).doubleValue)
+        #expect(blend.accepts(json, in: .object([:])))
+    }
+}
+
 @Test @MainActor func fixedFrameRateIsEditableOnlyWhenFixedIsSelected() throws {
     let model = AppModel()
     model.descriptors = try ["playback.rate", "playback.fps"].map { path in

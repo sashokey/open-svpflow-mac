@@ -360,7 +360,7 @@ struct SettingRow: View {
         switch field.kind {
         case "choice":
             Picker(label, selection: binding) {
-                ForEach(field.options) { option in Text(AppText(option.label)).tag(option.value) }
+                ForEach(field.options(in: model.document)) { option in Text(AppText(option.label)).tag(option.value) }
                 if field.path == PlaybackModeSetting.fastLevel.rawValue && value == PlaybackModeSetting.custom {
                     Text(AppText("Custom")).tag(value).disabled(true)
                 } else if !field.options.contains(where: { $0.value == value }) {
@@ -376,15 +376,31 @@ struct SettingRow: View {
             .buttonSizing(.flexible)
         case "boolean":
             Toggle(label, isOn: Binding(get: { value.boolean ?? false }, set: { model.edit(field.path, value: .bool($0)) }))
-        case "integer":
-            TextField(label, value: Binding(get: { Int(value.number ?? 0) }, set: { model.edit(field.path, value: .number(Double($0))) }), format: .number)
-                .textFieldStyle(.roundedBorder)
-        case "number":
-            TextField(label, value: Binding(get: { value.number ?? 0 }, set: { model.edit(field.path, value: .number($0)) }), format: .number)
-                .textFieldStyle(.roundedBorder)
+        case "integer", "number":
+            numericControl
         default:
             TextField(label, text: Binding(get: { value.text }, set: { model.edit(field.path, value: .string($0)) }))
                 .textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private var numericControl: some View {
+        let format = SettingNumberFormat(field)
+        let number = Binding<Decimal>(
+            get: { value.decimal ?? 0 },
+            set: { model.edit(field.path, value: .number(NSDecimalNumber(decimal: $0).doubleValue)) }
+        )
+        return HStack {
+            TextField(label, value: number, format: format)
+                .textFieldStyle(.roundedBorder)
+            if let minimum = format.minimum, let maximum = format.maximum, minimum <= maximum,
+               let step = format.step, step > 0 {
+                let stepped = Binding(
+                    get: { number.wrappedValue },
+                    set: { number.wrappedValue = format.alignedStep(from: number.wrappedValue, to: $0) }
+                )
+                Stepper(label, value: stepped, in: minimum...maximum, step: step)
+            }
         }
     }
 }

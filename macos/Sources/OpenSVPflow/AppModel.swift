@@ -238,6 +238,7 @@ final class AppModel {
     }
 
     func edit(_ path: String, value: JSONValue) {
+        if let field = descriptors.first(where: { $0.path == path }), !field.accepts(value, in: document) { return }
         do {
             var snapshot = document
             if let mode = PlaybackModeSetting(rawValue: path) {
