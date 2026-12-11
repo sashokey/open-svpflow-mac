@@ -283,7 +283,7 @@ class StreamSession:
     def save_watch_later(self, complete=False, *, preferences=None):
         movie = self.current.movie
         complete = complete or self.current.completed
-        if complete or movie.viewer_position:
+        if complete or movie.viewer_position is not None:
             write_watch_later(self.watch_later if preferences is None else preferences,
                               movie.path, movie.viewer_position, movie.audio, movie.subtitle, complete=complete)
 
@@ -612,9 +612,8 @@ class StreamSession:
             position = min(parameter, max(0, duration - 1 / float(self.current.pipeline.rate))) if duration else parameter
             if self.paused:
                 self.position = position
-                if self.current.completed:
-                    self.current.completed = False
-                    self.current.movie.viewer_position = None
+                self.current.completed = False
+                self.current.movie.viewer_position = position
             else:
                 self.open_pipeline(position)
         elif action in ("audio", "subtitle", "add-subtitle"):

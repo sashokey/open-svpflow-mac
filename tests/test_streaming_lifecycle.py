@@ -177,6 +177,27 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
         self.assertEqual(self.kodi.open.call_count, 1)
 
+    def test_paused_seek_is_persisted_on_stop(self):
+        self.stream.request_control({"action": "pause", "value": True})
+        self.stream.request_control({"action": "seek", "value": 75})
+        self.stream.request_control({"action": "stop"})
+        self.assertIn("start=75.000000\n", self.saved.read_text())
+
+    def test_return_to_zero_replaces_the_old_resume_position(self):
+        self.stream.save_watch_later()
+        self.stream.request_control({"action": "seek", "value": 0})
+        self.kodi.playback.return_value = 0
+        self.stream.poll()
+        self.stream.request_control({"action": "stop"})
+        self.assertIn("start=0.000000\n", self.saved.read_text())
+
+    def test_failed_seek_saves_only_the_confirmed_position(self):
+        self.stream.request_control({"action": "seek", "value": 75})
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        self.stream.request_control({"action": "stop"})
+        self.assertIn("start=42.500000\n", self.saved.read_text())
+
     def test_seek_without_new_metadata_uses_the_requested_position(self):
         self.stream.current.movie.metadata["start"] = 12
         self.kodi.playback.return_value = 0
