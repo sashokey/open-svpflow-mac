@@ -26,6 +26,7 @@ from stream_process import (StreamPipeline, prepare_watch_later, producer_comman
 
 
 FINAL_PLAYLIST_TIMEOUT = 12
+KODI_PLAYBACK_TIMEOUT = 15
 DISPLAY_REFRESH_ROUNDING_TOLERANCE = Fraction(1, 10000)
 
 
@@ -199,7 +200,6 @@ class StreamSession:
         self.environment["OPEN_SVPFLOW_GRAPH_DIR"] = str(directory)
         self.stop = threading.Event()
         self.pending = []
-        self.failure = None
         self.sequence = 0
         self.pipeline = None
         self.viewer_generation = None
@@ -272,6 +272,7 @@ class StreamSession:
         self.ready = False
         self.viewer_seen = False
         self.missing_since = None
+        self.kodi_error_since = None
         self.next_refresh = 0
         self.deadline = time.monotonic() + 24
         self.final_playlist_deadline = None
@@ -331,20 +332,22 @@ class StreamSession:
         if not self.ready or not self.urls or not force and time.monotonic() < self.next_refresh:
             return
         self.next_refresh = time.monotonic() + 0.4
-        deadline = time.monotonic() + 0.4
         try:
-            player = self.kodi.player_for(self.urls, deadline=deadline)
-            if player is not None:
-                offset = self.kodi.playback(player, deadline=deadline)
-                self.viewer_seen = True
-                self.missing_since = None
-                duration = self.source_duration()
-                timestamp = self.offset + offset
-                self.position = min(duration, timestamp) if duration else timestamp
-                self.movie.viewer_position = self.position
-                self.server.update_position(self.generation, offset)
-                return
-        except RuntimeError:
+            player = self.kodi.player_for(self.urls, deadline=self.next_refresh)
+            offset = self.kodi.playback(player, deadline=self.next_refresh) if player is not None else None
+        except RuntimeError as error:
+            if self.viewer_seen:
+                self.handle_kodi_error(error)
+            return
+        self.kodi_error_since = None
+        if offset is not None:
+            self.viewer_seen = True
+            self.missing_since = None
+            duration = self.source_duration()
+            timestamp = self.offset + offset
+            self.position = min(duration, timestamp) if duration else timestamp
+            self.movie.viewer_position = self.position
+            self.server.update_position(self.generation, offset)
             return
         if self.viewer_seen:
             now = time.monotonic()
@@ -360,6 +363,16 @@ class StreamSession:
                 else:
                     self.save_watch_later(complete)
                     self.stop.set()
+
+    def handle_kodi_error(self, error):
+        now = time.monotonic()
+        if self.kodi_error_since is None:
+            self.kodi_error_since = now
+        elif now - self.kodi_error_since >= KODI_PLAYBACK_TIMEOUT:
+            self.stop.set()
+            self.save_watch_later()
+            raise RuntimeError(f"Kodi did not report playback for {KODI_PLAYBACK_TIMEOUT} seconds. "
+                               "Check its network connection and remote control settings.") from error
 
     def source_duration(self):
         duration = self.movie.metadata.get("duration") or 0
@@ -515,6 +528,8 @@ def serve(directory):
                             result = stream.snapshot()
                     except (OSError, ValueError, RuntimeError, TypeError, KeyError) as error:
                         result = {"ok": False, "status": "error", "message": str(error)}
+                        if stream.stop.is_set():
+                            failure = str(error)
                     with contextlib.suppress(OSError):
                         connection.sendall((json.dumps(result, allow_nan=False, ensure_ascii=False) + "\n").encode())
     except (OSError, RuntimeError, ValueError) as error:
@@ -522,7 +537,6 @@ def serve(directory):
     finally:
         if stream is not None:
             stream.close()
-            failure = stream.failure or failure
         if failure is not None:
             with contextlib.suppress(OSError):
                 session.atomic_json(state / "stream-error.json", {"ok": False, "status": "error", "message": failure})

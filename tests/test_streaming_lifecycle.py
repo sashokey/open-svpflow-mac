@@ -1,9 +1,10 @@
 from fractions import Fraction
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "player"))
@@ -47,6 +48,7 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.stream.poll()
         self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
+        self.spawn.return_value.connect_player.return_value = None
 
     def test_failed_movie_replacement_keeps_the_current_movie_and_watch_later_owner(self):
         before = self.stream.snapshot()
@@ -134,3 +136,59 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertIn("--aid=1", argv)
         self.assertIn("--sid=no", argv)
         self.assertEqual(argv.count("--sub-file=" + str(subtitle.resolve())), 1)
+
+    def test_only_continuous_loss_of_playback_for_fifteen_seconds_ends_the_stream(self):
+        self.kodi.player_for.side_effect = RuntimeError("offline")
+        self.clock.return_value = 101
+        self.stream.poll()
+        self.clock.return_value = 115
+        self.stream.poll()
+        self.assertFalse(self.stream.stop.is_set())
+        self.assertion.terminate.assert_not_called()
+        self.kodi.player_for.side_effect = None
+        self.kodi.playback.return_value = 58
+        self.clock.return_value = 116
+        self.stream.poll()
+        self.assertEqual(self.stream.snapshot()["playback"]["position"], 58)
+        self.kodi.playback.side_effect = RuntimeError("no response")
+        self.clock.return_value = 117
+        self.stream.poll()
+        self.clock.return_value = 131.5
+        self.stream.poll()
+        self.assertFalse(self.saved.exists())
+        self.clock.return_value = 132
+        with self.assertRaisesRegex(RuntimeError, "Kodi.*15 seconds"):
+            self.stream.poll()
+        self.assertTrue(self.stream.stop.is_set())
+        self.assertEqual(self.saved.read_text(), "start=58.000000\naid=2\nsid=3\n")
+
+    def test_disconnect_during_control_request_reports_failure_and_releases_resources(self):
+        self.kodi.player_for.side_effect = RuntimeError("offline")
+        self.clock.return_value = 101
+        self.stream.poll()
+        self.clock.return_value = 115.9
+        directory = self.root / "stream"
+        directory.mkdir()
+        (directory / "startup.json").write_text(json.dumps({"state": str(self.root), "token": "test"}))
+        with (patch("streaming.StreamSession", return_value=self.stream),
+              patch("streaming.signal.signal"), patch("streaming.socket.socket") as socket):
+            server = socket.return_value.__enter__.return_value
+            connection = MagicMock()
+            handle = connection.makefile.return_value.__enter__.return_value
+            handle.readline.return_value = b'{"token":"test","command":"control","payload":{"action":"audio","value":2}}'
+
+            def accept():
+                if self.clock.return_value >= 116:
+                    self.fail("Server kept accepting requests after Kodi timed out")
+                self.clock.return_value = 116
+                return connection, None
+
+            server.accept.side_effect = accept
+            streaming.serve(directory)
+        failure = streaming.stream_failure(self.root)
+        self.assertRegex(failure["message"], "Kodi.*15 seconds")
+        self.assertEqual(json.loads(connection.sendall.call_args.args[0]), failure)
+        self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
+        self.assertion.terminate.assert_called_once()
+        self.pipeline.close.assert_called_once()
+        self.server.close.assert_called_once()
