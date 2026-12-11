@@ -83,7 +83,6 @@ pub(crate) unsafe fn build_state(
     let mut options = unsafe { parse_params(mode, input, output, vsapi) }?;
     svpflow_core::threads::set_busy_probe(svpflow_host::context::cpu_busy);
     svpflow_core::threads::set_default(unsafe { vs::core_threads(core, vsapi) });
-    options.apply_core_threads(unsafe { core_threads(core, vsapi) });
     if let Some(sar) = unsafe { sar(input, vsapi) } {
         options.apply_sar(sar);
     }
@@ -256,20 +255,6 @@ unsafe fn later_requests(core: vs::Raw, vsapi: vs::ConstRaw) -> bool {
     !info.is_null()
         && !unsafe { (*info).version }.is_null()
         && unsafe { std::ffi::CStr::from_ptr((*info).version) } == vs::LATER_REQUESTS
-}
-
-unsafe fn core_threads(core: vs::Raw, vsapi: vs::ConstRaw) -> i32 {
-    let Some(get_core_info) =
-        (unsafe { vs::table_fn::<vs::GetCoreInfo>(vsapi, vs::GET_CORE_INFO) })
-    else {
-        return 0;
-    };
-    let info = unsafe { get_core_info(core) };
-    if info.is_null() {
-        0
-    } else {
-        unsafe { (*info).num_threads }
-    }
 }
 
 unsafe fn sar(input: vs::ConstRaw, vsapi: vs::ConstRaw) -> Option<f64> {

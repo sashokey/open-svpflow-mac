@@ -11,7 +11,6 @@ pub struct SourceInfo {
 pub use crate::frame_math::Timing;
 
 #[derive(Default)]
-#[allow(dead_code)]
 pub struct Options {
     rate: Rate,
     light: Light,
@@ -26,7 +25,6 @@ pub struct Options {
     block: bool,
     cubic: Option<i64>,
     fallback: bool,
-    mt: i64,
 }
 
 #[derive(Default)]
@@ -223,7 +221,6 @@ impl Options {
             block: value.bool_at(&["block"]).unwrap_or(false),
             cubic: value.int_at(&["cubic"]),
             fallback: value.bool_at(&["fallback"]).unwrap_or(false),
-            mt: value.int_at(&["mt"]).unwrap_or(0),
         }
     }
 
@@ -313,10 +310,6 @@ impl Options {
         if depth != 0 {
             self.render.dither = false;
         }
-    }
-
-    pub fn apply_core_threads(&mut self, threads: i32) {
-        self.mt = i64::from(threads);
     }
 
     pub fn apply_sar(&mut self, sar: f64) {
