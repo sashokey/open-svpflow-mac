@@ -292,6 +292,7 @@ export class WebGpuRenderer {
     this.device = device;
     this.config = {width, height, blockWidth, blockHeight, originX, originY, gridWidth, gridHeight, chromaYDivisor, sourceStep, scale};
     this.threshold = 0;
+    this.maskPlanes = 0;
     const chromaWidth = Math.floor(width / 2), chromaHeight = Math.floor(height / chromaYDivisor);
     this.sourceYLength = width * height * sourceStep * sourceStep;
     this.sourceChromaLength = chromaWidth * chromaHeight * sourceStep * sourceStep;

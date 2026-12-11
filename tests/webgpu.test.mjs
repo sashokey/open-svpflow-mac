@@ -102,3 +102,27 @@ test("both source types are checked before changing either GPU buffer", () => {
   assert.throws(() => renderer.uploadSources(new Uint8Array(12).fill(9), new Uint16Array(12)), /invalid source buffer/);
   assert.equal(renderer.source0[0], 0);
 });
+
+function rendererFixture() {
+  const device = recordingDevice();
+  device.queue.onSubmittedWorkDone = async () => {};
+  const renderer = new WebGpuRenderer(device, {...size, blockWidth: 2, blockHeight: 2, gridWidth: 2, gridHeight: 1});
+  renderer.uploadSources(new Uint8Array(12), new Uint8Array(12));
+  renderer.uploadMotion(new Uint16Array(16));
+  return {renderer, device};
+}
+
+test("all mask-dependent modes check missing and empty uploads before dispatch", async () => {
+  for (const mode of [21, 22, 23]) {
+    const {renderer, device} = rendererFixture();
+    await assert.rejects(renderer.render(mode, true, false), /requires masks/);
+    renderer.uploadMasks();
+    await assert.rejects(renderer.render(mode, true, false), /requires masks/);
+    assert.equal(device.commands.length, 0);
+    renderer.uploadMasks(new Uint8Array(4));
+    await renderer.render(mode, true, false);
+    assert.equal(device.commands.length, 1);
+  }
+  const {renderer} = rendererFixture();
+  await renderer.render(11, true, false);
+});
