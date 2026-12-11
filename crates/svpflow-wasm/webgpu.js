@@ -21,10 +21,6 @@ fn byte_at(data: ptr<storage, array<u32>, read>, index: u32) -> i32 {
 fn half_at(index: u32) -> i32 {
   return i32((motion[index >> 1u] >> ((index & 1u) * 16u)) & 65535u);
 }
-fn grid_index(x: i32, y: i32) -> u32 {
-  if (x < 0 || y < 0 || x >= i32(cfg.grid_w) || y >= i32(cfg.grid_h)) { return 0xffffffffu; }
-  return u32(y) * cfg.grid_w + u32(x);
-}
 fn mask_at(plane: u32, x: i32, y: i32) -> i32 {
   if (x < 0 || y < 0 || plane >= cfg.mask_planes) { return 0; }
   let index = u32(y) * cfg.grid_w + u32(x);
@@ -117,7 +113,6 @@ fn between(value: i32, a: i32, b: i32) -> i32 { return clamp(value, min(a,b), ma
 
 fn render_byte(out_index: u32) -> u32 {
   var chroma = false;
-  var plane_offset = 0u;
   var source_offset = 0u;
   var plane_index = out_index;
   var width = i32(cfg.width);
@@ -126,7 +121,7 @@ fn render_byte(out_index: u32) -> u32 {
     chroma = true; width = i32(cfg.width) / 2; height = i32(cfg.height) / cfg.chroma_y_div;
     plane_index = out_index - cfg.output_y_len;
     if (plane_index >= cfg.output_chroma_len) {
-      plane_index -= cfg.output_chroma_len; plane_offset = cfg.output_chroma_len;
+      plane_index -= cfg.output_chroma_len;
       source_offset = cfg.source_y_len + cfg.source_chroma_len;
     } else { source_offset = cfg.source_y_len; }
   }
@@ -527,25 +522,32 @@ export class SmoothGpu {
     queue.writeTexture({texture}, frame, {bytesPerRow: width}, [width, height]);
     queue.writeTexture({texture, origin: [0, height]}, frame.subarray(luma, luma + chroma), {bytesPerRow: width / 2}, [width / 2, height / 2]);
     queue.writeTexture({texture, origin: [width / 2, height]}, frame.subarray(luma + chroma), {bytesPerRow: width / 2}, [width / 2, height / 2]);
+    this.sources.set(k, {texture, frame, linear: null});
+  }
+
+  #linearLuma(source) {
+    if (source.linear) return source.linear;
+    const {width, height} = this;
     const linear = this.#texture(width, height, "r32float", GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING);
     const encoder = this.device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(this.prepass);
     pass.setBindGroup(1, this.device.createBindGroup({layout: this.prepassLayout, entries: [
-      {binding: 0, resource: texture.createView()},
+      {binding: 0, resource: source.texture.createView()},
       {binding: 1, resource: linear.createView()},
     ]}));
     pass.dispatchWorkgroups(Math.ceil(width / 16), Math.ceil(height / 16));
     pass.end();
-    queue.submit([encoder.finish()]);
-    this.sources.set(k, {texture, linear, frame});
+    this.device.queue.submit([encoder.finish()]);
+    source.linear = linear;
+    return linear;
   }
 
   forgetBefore(k) {
     for (const [key, source] of this.sources) {
       if (key >= k) continue;
       source.texture.destroy();
-      source.linear.destroy();
+      source.linear?.destroy();
       this.sources.delete(key);
     }
   }
@@ -593,6 +595,7 @@ export class SmoothGpu {
     this.device.queue.writeTexture({texture: mask}, maskData.length ? maskData : new Uint8Array(grid[0] * grid[1] * 4), {bytesPerRow: grid[0] * 4}, grid);
     const params = smoother.gpu_params();
     const linear = smoother.gpu_linear();
+    const lumaSources = linear ? [this.#linearLuma(current), this.#linearLuma(next)] : [current.texture, next.texture];
     const luma = this.width * this.height, chroma = luma / 4;
     const bases = [0, luma, luma + chroma];
     let pass = encoder.beginComputePass();
@@ -611,12 +614,12 @@ export class SmoothGpu {
       view.setUint32(76, planeBase, true);
       view.setUint32(80, rowWords, true);
       this.device.queue.writeBuffer(this.params[plane], 0, bytes);
-      const source = s => plane === 0 && linear ? s.linear : s.texture;
+      const [first, second] = plane === 0 ? lumaSources : [current.texture, next.texture];
       pass.setPipeline(this.#pipeline(ints));
       pass.setBindGroup(0, this.device.createBindGroup({layout: this.layout, entries: [
         {binding: 0, resource: {buffer: this.params[plane]}},
-        {binding: 1, resource: source(current).createView()},
-        {binding: 2, resource: source(next).createView()},
+        {binding: 1, resource: first.createView()},
+        {binding: 2, resource: second.createView()},
         {binding: 3, resource: base.createView()},
         {binding: 4, resource: ext.createView()},
         {binding: 5, resource: mask.createView()},

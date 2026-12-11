@@ -50,6 +50,20 @@ function recordingDevice() {
   };
 }
 
+function smoother(linear) {
+  const parameters = new Int32Array(66);
+  for (const plane of [0, 1, 2]) {
+    const start = plane * 22;
+    parameters.set([11, plane ? 2 : 4, plane ? 1 : 2], start);
+    parameters[start + 12] = Number(linear && plane === 0);
+  }
+  return {
+    prepare_gpu: () => -1, plan: () => [0, 1], gpu_grid: () => [1, 1],
+    gpu_base: () => new Uint16Array(4), gpu_ext: () => [], gpu_mask: () => [],
+    gpu_linear: () => linear, gpu_params: () => new Uint8Array(parameters.buffer),
+  };
+}
+
 test("copy and interpolation retain the same frame when a decoder reuses its array", () => {
   const device = recordingDevice();
   const gpu = new SmoothGpu(device, "", size);
@@ -59,6 +73,28 @@ test("copy and interpolation retain the same frame when a decoder reuses its arr
   gpu.encode({prepare_gpu: () => 0}, 0, device.createCommandEncoder());
   assert.deepEqual(gpu.output, new Uint8Array(12).fill(42));
   assert.equal(device.textures[0].luma[0], 42);
+});
+
+test("luma conversion is lazy, cached across renders and released with its source", () => {
+  const device = recordingDevice();
+  const gpu = new SmoothGpu(device, "", size);
+  for (const k of [0, 1]) gpu.uploadSource(k, new Uint8Array(12));
+  const luma = () => device.textures.filter(texture => texture.format === "r32float");
+  const conversions = () => device.commands.filter(command => command.name === "linear_luma");
+  gpu.encode(smoother(false), 1, device.createCommandEncoder());
+  assert.equal(conversions().length, 0);
+  assert.equal(luma().length, 0);
+  for (let i = 0; i < 2; i++) gpu.encode(smoother(true), 1, device.createCommandEncoder());
+  assert.equal(conversions().length, 2);
+  assert.equal(luma().length, 2);
+  assert.equal(device.commands.at(-3).bindings[1].resource.format, "r32float");
+  assert.equal(device.commands.at(-2).bindings[1].resource.format, "r8unorm");
+  gpu.forgetBefore(1);
+  assert.equal(luma()[0].destroyed, true);
+  assert.equal(luma()[1].destroyed, undefined);
+  gpu.uploadSource(2, new Uint8Array(12));
+  gpu.forgetBefore(3);
+  assert.ok(device.textures.filter(t => t.format === "r8unorm").every(t => t.destroyed));
 });
 
 test("both source types are checked before changing either GPU buffer", () => {
