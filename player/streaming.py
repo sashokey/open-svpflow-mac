@@ -203,6 +203,7 @@ class StreamOutput:
     ask_id: str | None = None
     deadline: float = field(default_factory=lambda: time.monotonic() + PLAYLIST_START_TIMEOUT)
     final_playlist_deadline: float | None = None
+    completed: bool = False
     closed: bool = False
 
     def playable(self, server):
@@ -276,6 +277,7 @@ class StreamSession:
 
     def save_watch_later(self, complete=False, *, preferences=None):
         movie = self.current.movie
+        complete = complete or self.current.completed
         if complete or movie.viewer_position:
             write_watch_later(self.watch_later if preferences is None else preferences,
                               movie.path, movie.viewer_position, movie.audio, movie.subtitle, complete=complete)
@@ -370,7 +372,7 @@ class StreamSession:
 
     def report_candidate_error(self, error):
         self.candidate_error = str(error)
-        if self.missing_since is not None and self.completed_movie():
+        if self.current.completed:
             self.ready = False
             self.paused = True
             self.release_sleep_assertion()
@@ -431,14 +433,15 @@ class StreamSession:
         finished = self.current.pipeline.finished
         if finished and not self.server.playlist_status(self.current.generation)[1]:
             return
-        complete = finished and self.reached_source_end()
-        if complete and self.current.movie.queue:
+        self.current.completed = finished and self.reached_source_end()
+        if self.current.completed and self.current.movie.queue:
             try:
+                self.save_watch_later()
                 self.replace_movies(self.current.movie.queue)
             except (OSError, ValueError, RuntimeError) as error:
                 self.report_candidate_error(error)
         else:
-            self.save_watch_later(complete)
+            self.save_watch_later()
             self.stop.set()
 
     def handle_kodi_error(self, error):
@@ -543,12 +546,18 @@ class StreamSession:
                     self.release_sleep_assertion()
                 self.save_watch_later()
             elif not parameter and self.paused:
-                self.open_pipeline(self.position)
+                if self.current.completed and self.current.movie.queue:
+                    self.replace_movies(self.current.movie.queue)
+                else:
+                    self.open_pipeline(self.position)
         elif action == "seek":
             duration = self.current.movie.metadata.get("duration")
             position = min(parameter, max(0, duration - 1 / float(self.current.pipeline.rate))) if duration else parameter
             if self.paused:
                 self.position = position
+                if self.current.completed:
+                    self.current.completed = False
+                    self.current.movie.viewer_position = None
             else:
                 self.open_pipeline(position)
         elif action in ("audio", "subtitle", "add-subtitle"):

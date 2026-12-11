@@ -154,11 +154,14 @@ class StreamLifecycleTests(unittest.TestCase):
         self.clock.return_value += 2
         self.stream.poll()
 
-    def test_failed_automatic_advance_keeps_the_queue_without_retrying_or_preventing_sleep(self):
+    def fail_automatic_advance(self):
         self.finish_current_movie()
         self.spawn.return_value.exited = True
         self.stream.poll()
         self.assertFalse(self.stream.status()["ok"])
+
+    def test_failed_automatic_advance_keeps_the_queue_without_retrying_or_preventing_sleep(self):
+        self.fail_automatic_advance()
         self.clock.return_value += 2
         self.stream.poll()
         self.assertEqual(self.spawn.call_count, 2)
@@ -175,6 +178,50 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertTrue(self.stream.status()["ok"])
         self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
         self.assertEqual(self.spawn.call_count, 2)
+
+    def test_stop_after_failed_advance_never_recreates_a_completed_resume_marker(self):
+        self.fail_automatic_advance()
+        self.stream.request_control({"action": "stop"})
+        self.assertFalse(self.saved.exists())
+
+    def test_retry_after_failed_advance_plays_the_queued_movie_and_keeps_completion(self):
+        self.stream.save_watch_later()
+        self.assertTrue(self.saved.exists())
+        self.fail_automatic_advance()
+        self.assertFalse(self.saved.exists())
+        self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
+        self.spawn.return_value.player_properties.return_value = None
+        self.stream.request_control({"action": "pause", "value": False})
+        argv = self.spawn.call_args.args[0]
+        self.assertEqual(argv[-1], "/next.mkv")
+        self.assertFalse(any(arg.startswith("--start=") for arg in argv))
+        self.stream.poll()
+        self.kodi.player_for.return_value = 1
+        self.kodi.playback.return_value = 5
+        self.stream.request_control({"action": "stop"})
+        self.assertFalse(self.saved.exists())
+        self.assertEqual(watch_later_file(self.watch_later, "/next.mkv").read_text(), "start=5.000000\n")
+
+    def test_stop_while_retry_is_pending_keeps_the_previous_movie_complete(self):
+        self.fail_automatic_advance()
+        self.stream.request_control({"action": "pause", "value": False})
+        self.stream.request_control({"action": "stop"})
+        self.assertFalse(self.saved.exists())
+
+    def test_explicit_seek_after_failed_advance_replays_the_current_movie(self):
+        self.fail_automatic_advance()
+        self.stream.request_control({"action": "seek", "value": 20})
+        self.stream.request_control({"action": "pause", "value": False})
+        argv = self.spawn.call_args.args[0]
+        self.assertEqual(argv[-1], "/film.mkv")
+        self.assertIn("--start=20", argv)
+
+    def test_manual_stop_near_the_end_preserves_the_last_watched_position(self):
+        self.pipeline.finished = self.pipeline.exited = True
+        self.server.playlist_status.return_value = (120, True)
+        self.kodi.playback.return_value = 119
+        self.stream.request_control({"action": "stop"})
+        self.assertEqual(self.saved.read_text(), "start=119.000000\naid=2\nsid=3\n")
 
     def test_unread_candidate_error_does_not_prevent_a_normal_viewer_stop(self):
         self.stream.replace_movies(["/other.mkv"])
