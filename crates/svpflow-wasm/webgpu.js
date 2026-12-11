@@ -348,7 +348,9 @@ export class WebGpuRenderer {
   }
 
   uploadSources(source0, source1) {
-    if (!(source0 instanceof Uint8Array) || source0.length !== this.sourceLength || source1.length !== this.sourceLength) throw new Error("invalid source buffer length");
+    if (![source0, source1].every(frame => frame instanceof Uint8Array && frame.length === this.sourceLength)) {
+      throw new Error("invalid source buffer length");
+    }
     this.device.queue.writeBuffer(this.source0, 0, packed(source0));
     this.device.queue.writeBuffer(this.source1, 0, packed(source1));
   }
@@ -518,6 +520,7 @@ export class SmoothGpu {
     if (!(frame instanceof Uint8Array) || frame.length !== this.frameLength) throw new Error("invalid source buffer length");
     if (this.sources.has(k)) return;
     const {width, height} = this;
+    frame = new Uint8Array(frame);
     const luma = width * height, chroma = luma / 4;
     const texture = this.#texture(width, height * 3 / 2, "r8unorm", GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
     const queue = this.device.queue;
