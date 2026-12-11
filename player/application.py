@@ -5,6 +5,7 @@ import sys
 
 import session
 import streaming
+from settings_api import InvalidSetting
 
 
 def request_input():
@@ -87,6 +88,8 @@ def main(arguments=None):
         result = dispatch(options.command, request_input(), state_dir, options.bundle_root.resolve())
     except (OSError, ValueError, RuntimeError, TimeoutError, ImportError) as error:
         result = {"ok": False, "status": "error", "message": str(error)[:4096]}
+        if isinstance(error, InvalidSetting):
+            result["field"] = error.field
     sys.stdout.write(json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n")
     return 0 if result.get("ok") else 1
 

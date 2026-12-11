@@ -112,6 +112,27 @@ def _migrate(value):
     return document
 
 
+class InvalidSetting(ValueError):
+    def __init__(self, field, reason):
+        super().__init__(str(reason))
+        self.field = field
+
+
+def checked_fps(value, field):
+    try:
+        if field == "playback.fps":
+            policy.need(type(value) is str, "Fixed FPS must be a rational string")
+            return policy.target_rate(value)
+        policy.need(type(value) is str, "Stream frame rate must be a rational string")
+        fps = policy.target_rate(value)
+        fps = {Fraction("23.976"): Fraction(24000, 1001), Fraction("29.97"): Fraction(30000, 1001),
+               Fraction("59.94"): Fraction(60000, 1001)}.get(fps, fps)
+        policy.need(10 <= fps <= MAX_STREAM_FPS and fps.denominator <= 1001000, "Stream frame rate must be between 10 and 60 FPS")
+        return fps
+    except ValueError as error:
+        raise InvalidSetting(field, error) from error
+
+
 def stream_profile(value):
     policy.need(type(value) is dict and set(value) <= set(STREAM_DEFAULTS) | {"url"}, "Unknown stream settings")
     result = dict(STREAM_DEFAULTS, **value)
@@ -124,12 +145,7 @@ def stream_profile(value):
         policy.bounded_int(result[key], 64, maximum, "stream " + key)
         policy.need(result[key] % 2 == 0, "Stream dimensions must be even")
     policy.bounded_int(result["video_mbps"], 1, 50, "video bitrate")
-    policy.need(type(result["fps"]) is str, "Stream frame rate must be a rational string")
-    fps = policy.target_rate(result["fps"])
-    fps = {Fraction("23.976"): Fraction(24000, 1001), Fraction("29.97"): Fraction(30000, 1001),
-           Fraction("59.94"): Fraction(60000, 1001)}.get(fps, fps)
-    policy.need(10 <= fps <= MAX_STREAM_FPS and fps.denominator <= 1001000, "Stream frame rate must be between 10 and 60 FPS")
-    result["fps"] = str(fps)
+    result["fps"] = str(checked_fps(result["fps"], "stream.fps"))
     host = result["kodi_host"]
     policy.need(type(host) is str, "Invalid Kodi address")
     host = host.strip()
@@ -157,8 +173,7 @@ def normalize_document(value):
     policy.need("legacy" not in interpolation, "Legacy preservation belongs to the document")
     result["interpolation"] = interpolation
     _one_of(result["playback"]["rate"], (*RATES, "fixed"), "frame rate mode")
-    policy.need(type(result["playback"]["fps"]) is str, "Fixed FPS must be a rational string")
-    policy.target_rate(result["playback"]["fps"])
+    checked_fps(result["playback"]["fps"], "playback.fps")
     _one_of(result["preferences"]["new_files"], ("append", "replace", "ask"), "new-file behavior")
     _one_of(result["preferences"]["after_start"], ("quit_app", "menu_bar", "keep_open"), "after-start behavior")
     if "legacy" in value:

@@ -80,6 +80,16 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(result["status"], "idle")
 
+    def test_save_identifies_invalid_rate_field_without_committing_it(self):
+        for section in ("stream", "playback"):
+            for fps in ("", "0", "bogus", 120):
+                with self.subTest(section=section, fps=fps):
+                    document = {"schema": 2, section: {"fps": fps}}
+                    code, response = self.call("settings-save", {"document": document})
+                    self.assertEqual(code, 1)
+                    self.assertEqual(response.get("field"), section + ".fps")
+                    self.assertFalse((self.root / "state/settings.json").exists())
+
     def test_idle_status_does_not_start_a_session(self):
         code, result = self.call("status", {})
         self.assertEqual(code, 0)
