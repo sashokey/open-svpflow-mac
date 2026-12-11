@@ -279,10 +279,15 @@ def rate_argument(document):
     return value["fps"] if value["rate"] == "fixed" else RATES[value["rate"]]
 
 
-def synthesis_bits(settings, width, height, source_bits, target):
+def synthesis_bits(settings, width, height, source_bits, target, *, gpu=None):
     value = validate_interpolation(settings)
     selected = value["output_bits"]
     if selected == "auto":
+        use_gpu = value["backend"] == "gpu" if gpu is None else gpu
+        if not use_gpu:
+            native = value["native"]
+            if value["fi_precision"] == 4 or native["super"].get("pel") == 4:
+                return 8
         limit = value["limit_10bit"]
         return 10 if source_bits >= 10 and (limit >= 1000 or limit > 0 and width * height * target <= 3840 * 2160 * limit) else 8
     if selected == "source":

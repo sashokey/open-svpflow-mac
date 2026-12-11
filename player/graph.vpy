@@ -121,7 +121,7 @@ def interpolate(clip, settings, source, target, directory, gpu=None):
     bits, compatibility = settings["output_bits"], "legacy"
     if settings["schema"] == 2:
         source_bits = clip.format.bits_per_sample if clip.format is not None and clip.format.sample_type == vs.INTEGER else 16
-        bits = policy.settings_api.synthesis_bits(settings, clip.width, clip.height, source_bits, target)
+        bits = policy.settings_api.synthesis_bits(settings, clip.width, clip.height, source_bits, target, gpu=gpu)
         compatibility = "legacy" if "legacy" in settings else "svp"
         core.num_threads = settings["processing_threads"] or os.cpu_count() or 1
     synthesis, analysis = prepare_clip(normalized, bits, settings["dither"], compatibility=compatibility)

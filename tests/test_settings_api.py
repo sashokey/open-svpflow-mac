@@ -304,6 +304,25 @@ class SettingsApiTests(unittest.TestCase):
         self.assertTrue(description["limitations"])
         self.assertIn("factory", " ".join(description["limitations"]).lower())
 
+    def test_automatic_depth_respects_cpu_precision_and_backend_override(self):
+        document = settings_api.default_document()
+        document["interpolation"].update(backend="cpu", fi_precision=4)
+        with tempfile.TemporaryDirectory() as folder:
+            saved = settings_api.save_document(Path(folder) / "settings.json", document)
+        settings = settings_api.playback_settings(saved)
+        size = (1920, 1080, 10, Fraction(60))
+        self.assertEqual(settings_api.synthesis_bits(settings, *size), 8)
+        self.assertEqual(settings_api.synthesis_bits(settings, *size, gpu=True), 10)
+        settings.update(backend="gpu")
+        self.assertEqual(settings_api.synthesis_bits(settings, *size, gpu=False), 8)
+        settings.update(backend="cpu", fi_precision=2)
+        self.assertEqual(settings_api.synthesis_bits(settings, *size), 10)
+        settings["native"]["super"]["pel"] = 4
+        self.assertEqual(settings_api.synthesis_bits(settings, *size), 8)
+        settings["output_bits"] = 10
+        with self.assertRaisesRegex(ValueError, "High-depth CPU"):
+            settings_api.native_options(settings, 24, 60, 10)
+
     def test_automatic_depth_uses_a_documented_pixel_budget_without_changing_analysis(self):
         settings = settings_api.playback_settings(settings_api.default_document())
         for width, height, rate, expected in ((3840, 2160, 60, 10), (3840, 2160, 120, 8), (1920, 1080, 240, 10)):

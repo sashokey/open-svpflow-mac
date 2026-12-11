@@ -40,12 +40,26 @@ class GraphTests(unittest.TestCase):
     def prepare(self, clip, **kwargs):
         return self.graph["prepare_clip"](clip, **kwargs)
 
-    def test_graph_confirms_target_only_after_producing_a_frame(self):
-        policy = self.graph["policy"]
-        plugins = next((folder for folder in (ROOT / "lib", ROOT / "target/release")
-                        if all((folder / name).is_file() for name in policy.PLUGIN_NAMES)), None)
+    def plugins(self):
+        names = self.graph["policy"].PLUGIN_NAMES
+        plugins = next((p for p in (ROOT / "lib", ROOT / "target/release")
+                        if all((p / name).is_file() for name in names)), None)
         if plugins is None:
             self.skipTest("Requires built interpolation plugins")
+        return plugins
+
+    def test_auto_quarter_pixel_cpu_processes_ten_bit_sources(self):
+        plugins = self.plugins()
+        source = self.source(vs.YUV420P10)
+        settings = {"schema": 2, "fi_precision": 4, "output_bits": "auto"}
+        clip = self.graph["interpolate"](source, settings, Fraction(24), Fraction(60), plugins, gpu=False)
+        with clip.get_frame(1) as frame:
+            self.assertEqual(frame.format.id, vs.YUV420P8)
+            self.assertEqual(clip.fps, 60)
+
+    def test_graph_confirms_target_only_after_producing_a_frame(self):
+        policy = self.graph["policy"]
+        plugins = self.plugins()
         payload = policy.encode_payload({"schema": 1, "plugins": str(plugins),
                                          "settings": {"backend": "cpu"}, "fps": "48", "attempt": 3})
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {"OPEN_SVPFLOW_GRAPH_DIR": directory}):
