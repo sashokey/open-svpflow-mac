@@ -751,6 +751,28 @@ class StreamResumeTests(unittest.TestCase):
                 movie.read_tracks(client)
                 self.assertEqual((movie.audio, movie.subtitle), (expected, expected))
 
+    def test_stream_save_keeps_other_watch_later_options_and_comments(self):
+        from tempfile import TemporaryDirectory
+        from stream_process import watch_later_file, write_watch_later
+
+        with TemporaryDirectory() as folder:
+            movie = str(Path(folder) / "film.mkv")
+            prefs = {"directory": folder, "save": True, "options": ["start", "sid", "volume", "speed"],
+                     "write_filename": True}
+            path = watch_later_file(prefs, movie)
+            header = ("# " + movie + "\n").encode()
+            other = b"# keep\r\nvolume=60\r\nspeed=1.5\nsub-font=%7%A=B C D\n"
+            path.write_bytes(header + b"start=4\nsid=2\n" + other)
+            write_watch_later(prefs, movie, 60, 2, "no")
+            write_watch_later(prefs, movie, 70, 2, "no")
+            content = path.read_bytes()
+            self.assertIn(other, content)
+            self.assertEqual(content.count(header), 1)
+            self.assertEqual(content.count(b"start="), 1)
+            self.assertIn(b"start=70.000000\nsid=no\n", content)
+            write_watch_later(prefs, movie, 70, 2, "no", complete=True)
+            self.assertFalse(path.exists())
+
     def test_streaming_resume_uses_a_private_copy_and_writes_the_kodi_position_in_mpv_format(self):
         import hashlib
         from tempfile import TemporaryDirectory

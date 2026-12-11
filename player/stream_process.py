@@ -67,6 +67,16 @@ def prepare_watch_later(preferences, movie, directory):
     return {**preferences, "directory": str(directory)}
 
 
+def other_watch_later_options(filename, movie):
+    if filename.is_symlink() or not filename.is_file():
+        return b""
+    headers = {os.fsencode("# " + name) for name in (movie, Path(movie).name)}
+    with filename.open("rb") as stream:
+        return b"".join(line for line in stream
+                        if line.partition(b"=")[0].strip() not in (b"start", b"aid", b"sid")
+                        and line.rstrip(b"\r\n") not in headers)
+
+
 def write_watch_later(preferences, movie, position, audio, subtitle, *, complete=False):
     filename = watch_later_file(preferences, movie)
     if filename is None or not preferences.get("save"):
@@ -82,12 +92,14 @@ def write_watch_later(preferences, movie, position, audio, subtitle, *, complete
     if preferences.get("write_filename") and Path(movie).is_absolute():
         name = Path(movie).name if preferences.get("ignore_path") else movie
         lines.insert(0, "# " + name)
+    preserved = other_watch_later_options(filename, movie)
     filename.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=filename.parent, delete=False) as handle:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=filename.parent, delete=False) as handle:
             temporary = Path(handle.name)
-            handle.write("\n".join(lines) + "\n")
+            handle.write("".join(line + "\n" for line in lines).encode("utf-8"))
+            handle.write(preserved)
         if preferences.get("check_mtime") and Path(movie).is_file():
             info = Path(movie).stat()
             os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
