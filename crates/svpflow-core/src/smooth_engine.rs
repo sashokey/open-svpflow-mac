@@ -180,7 +180,7 @@ pub fn classify(
     }
     let algo = params.algo;
     let level = params.level;
-    let (prev, next, prev2, next2) = if (level == 0 && algo != 23 && algo <= 89) || n <= 1 {
+    let (prev, next, prev2, next2) = if (level == 0 && algo != 23) || n <= 1 {
         (3, 3, -1, -1)
     } else {
         let prev = quality(n - 1);

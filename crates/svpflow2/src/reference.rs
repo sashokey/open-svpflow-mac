@@ -1620,7 +1620,7 @@ fn draw_vectors(
 }
 
 fn nvof_extra(params: &ReferenceParams) -> i32 {
-    i32::from(params.level != 0 || params.algo == 23 || params.algo > 89)
+    i32::from(params.level != 0 || params.algo == 23)
 }
 
 fn request_all(
