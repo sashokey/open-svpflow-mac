@@ -26,7 +26,7 @@ final class AppModel {
     var phase: Phase = .checking
     var checking = false
     var busy: Bool { openTask != nil }
-    var saving = false
+    var saving: Bool { settings.saving }
     var needsHomebrew = false
     var needsDependencies = false
     var setupMessage = AppText("Checking playback components…")
@@ -37,7 +37,10 @@ final class AppModel {
     var showInterpolationFailure = false
     private(set) var interpolationFailure: PlaybackFailure?
     var showAsk = false
-    var document: JSONValue = .object([:])
+    var document: JSONValue {
+        get { settings.document }
+        set { settings = SettingsStore(document: newValue) }
+    }
     var settingsDefaults: JSONValue = .object([:])
     var descriptors: [SettingDescriptor] = []
     var limitations: [String] = []
@@ -55,14 +58,11 @@ final class AppModel {
     private var closeTask: Task<Bool, Never>?
     private var statusTask: Task<Void, Never>?
     private var streamControlTask: Task<Void, Never>?
-    private var saveTask: Task<Bool, Never>?
-    private var revision = 0
-    private var savedRevision = 0
+    private var settings = SettingsStore()
     private var lastSessionError: String?
     private var seenInterpolationFailures: Set<String> = []
     private var queuedInterpolationFailures: [PlaybackFailure] = []
     private var statusGeneration = 0
-    private var acceptedFixedFPS: JSONValue?
     let resources: URL
     let stateDirectory: URL
 
@@ -73,7 +73,7 @@ final class AppModel {
     }
 
     var playbackActive: Bool { presentation.playbackActive }
-    var hasUnsavedChanges: Bool { savedRevision != revision }
+    var hasUnsavedChanges: Bool { settings.hasUnsavedChanges }
     var needsClosePreparation: Bool {
         busy || closeTask != nil || hasUnsavedChanges || pendingAsk != nil || streamPlayback != nil || controllingStream
     }
@@ -101,13 +101,12 @@ final class AppModel {
     }
 
     var playbackFields: [SettingDescriptor] {
-        let rate = document.value(at: "playback.rate")?.string
-        let streams = document.value(at: "stream.output")?.string == "hls"
+        let streams = FrameRateSetting.stream.isVisible(in: document)
         return descriptors.filter { field in
             if field.group == "Stream" { return streams || field.path == "stream.output" }
             guard field.group == "Playback" else { return false }
             if field.path == "playback.rate" { return !streams }
-            if field.path == "playback.fps" { return !streams && rate == "fixed" }
+            if field.path == FrameRateSetting.playback.rawValue { return FrameRateSetting.playback.isVisible(in: document) }
             return true
         }
     }
@@ -151,9 +150,6 @@ final class AppModel {
             let settings = try await backend.call("settings-get")
             guard let loaded = settings["document"] else { throw ProcessFailure.backend("The settings document is missing.") }
             document = loaded
-            acceptedFixedFPS = loaded.value(at: "playback.fps")
-            revision = 0
-            savedRevision = 0
             phase = .ready
             presentation.setReady(true)
             await refreshStatus()
@@ -249,7 +245,7 @@ final class AppModel {
             } else {
                 try snapshot.set(value, at: path)
             }
-            saveEdit(snapshot, editingFixedFPS: path == "playback.fps")
+            saveEdit(snapshot, path: path)
         } catch { present("This setting could not be changed.") }
     }
 
@@ -267,33 +263,19 @@ final class AppModel {
             if PlaybackModeSetting.exact.value(in: snapshot) != exact {
                 try PlaybackModeSetting.exact.set(exact, in: &snapshot)
             }
-            saveEdit(snapshot, editingFixedFPS: false)
+            saveEdit(snapshot)
         } catch { present("This setting could not be changed.") }
     }
 
-    private func saveEdit(_ snapshot: JSONValue, editingFixedFPS: Bool) {
-        if acceptedFixedFPS == nil { acceptedFixedFPS = document.value(at: "playback.fps") }
-        document = snapshot
-        revision += 1
-        let previous = saveTask
-        let currentRevision = revision
-        let fixedFPSIsHidden = !editingFixedFPS && snapshot.value(at: "playback.rate") != .string("fixed")
-        saving = true
-        saveTask = Task {
-            try? await Task.sleep(for: .milliseconds(250))
-            _ = await previous?.value
-            guard currentRevision == self.revision else { return true }
-            return await self.persist(snapshot, revision: currentRevision, fixedFPSIsHidden: fixedFPSIsHidden)
+    private func saveEdit(_ snapshot: JSONValue, path: String? = nil) {
+        guard let client else { present("Playback Is Not Ready"); return }
+        settings.edit(snapshot, path: path, using: client) { [weak self] message in
+            self?.present(message)
         }
     }
 
     func flushSettings() async -> Bool {
-        while let saveTask {
-            let currentRevision = revision
-            let saved = await saveTask.value
-            if currentRevision == revision { return saved }
-        }
-        return true
+        await settings.flush()
     }
 
     func prepareToClose() async -> Bool {
@@ -330,38 +312,6 @@ final class AppModel {
             }
         }
         return true
-    }
-
-    private func persist(_ snapshot: JSONValue, revision currentRevision: Int, fixedFPSIsHidden: Bool) async -> Bool {
-        guard let client else { return false }
-        do {
-            let result: JSONValue
-            do {
-                result = try await client.call("settings-save", request: .object(["document": snapshot]))
-            } catch ProcessFailure.backend(let message) {
-                guard fixedFPSIsHidden,
-                      ["Invalid target frame rate", "Target frame rate exceeds native timing fields", "Fixed FPS must be a rational string"].contains(message),
-                      let acceptedFixedFPS,
-                      acceptedFixedFPS != snapshot.value(at: "playback.fps") else { throw ProcessFailure.backend(message) }
-                var repaired = snapshot
-                try repaired.set(acceptedFixedFPS, at: "playback.fps")
-                result = try await client.call("settings-save", request: .object(["document": repaired]))
-            }
-            let saved = result["document"]
-            if let fps = saved?.value(at: "playback.fps") { acceptedFixedFPS = fps }
-            if currentRevision == revision {
-                if let saved { document = saved }
-                savedRevision = currentRevision
-                saving = false
-            }
-            return true
-        } catch {
-            if currentRevision == revision {
-                saving = false
-                present(error.localizedDescription)
-            }
-            return false
-        }
     }
 
     func resolveAsk(_ action: String) {

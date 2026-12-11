@@ -201,15 +201,15 @@ import Testing
 @Test @MainActor func rapidEditsOnlyDelayOneAutosave() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
-    let clock = ContinuousClock()
-    let started = clock.now
+    let model = try fixture.recordingSaves()
     for fps in 61...68 {
-        fixture.model.edit("playback.fps", value: .string(String(fps)))
+        model.edit("playback.fps", value: .string(String(fps)))
     }
-    #expect(await fixture.model.flushSettings())
-    #expect(started.duration(to: clock.now) < .milliseconds(1500))
-    let saved = try await fixture.client.call("settings-get")
-    #expect(saved["document"]?.value(at: "playback.fps") == .string("68"))
+    #expect(await model.flushSettings())
+    #expect(try fixture.savedPlaybackRates() == ["68"])
+    #expect(model.document.value(at: "playback.fps") == .string("68"))
+    #expect(!model.saving)
+    #expect(!model.hasUnsavedChanges)
 }
 
 @Test @MainActor func unrelatedEditPreservesNativeIntegerFlags() async throws {
@@ -340,13 +340,97 @@ import Testing
     #expect(saved["document"]?.value(at: "playback.fps") == .string("144"))
 }
 
+@Test @MainActor func changingOutputsRestoresOnlyRejectedHiddenRates() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    model.edit("playback.rate", value: .string("fixed"))
+    model.edit("playback.fps", value: .string("144"))
+    try #require(await model.flushSettings())
+
+    model.edit("playback.fps", value: .string(""))
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.fps", value: .string("29.97"))
+    try #require(await model.flushSettings())
+    #expect(model.document.value(at: "playback.rate") == .string("fixed"))
+    #expect(model.document.value(at: "playback.fps") == .string("144"))
+    #expect(model.document.value(at: "stream.fps") == .string("30000/1001"))
+
+    model.edit("stream.fps", value: .string("61"))
+    model.edit("stream.output", value: .string("mpv"))
+    model.edit("playback.fps", value: .string("120"))
+    try #require(await model.flushSettings())
+    let saved = try #require(try await fixture.client.call("settings-get")["document"])
+    #expect(saved.value(at: "stream.output") == .string("mpv"))
+    #expect(saved.value(at: "stream.fps") == .string("30000/1001"))
+    #expect(saved.value(at: "playback.fps") == .string("120"))
+    #expect(!model.showError)
+}
+
+@Test @MainActor func switchingToMonitorCanRecoverBothHiddenDraftsInOneSave() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    model.edit("playback.rate", value: .string("fixed"))
+    model.edit("playback.fps", value: .string("-1"))
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.fps", value: .string("9"))
+    model.edit("stream.output", value: .string("mpv"))
+    model.edit("playback.rate", value: .string("monitor_half"))
+    try #require(await model.flushSettings())
+    #expect(model.document.value(at: "playback.rate") == .string("monitor_half"))
+    #expect(model.document.value(at: "playback.fps") == .string("120"))
+    #expect(model.document.value(at: "stream.fps") == .string("60000/1001"))
+}
+
+@Test @MainActor func hiddenValidRateIsSavedAndVisibleInvalidRateStillBlocksOpening() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = fixture.model
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.fps", value: .string("30"))
+    model.edit("stream.output", value: .string("mpv"))
+    try #require(await model.flushSettings())
+    #expect(model.document.value(at: "stream.fps") == .string("30"))
+    model.edit("stream.output", value: .string("hls"))
+    model.edit("stream.fps", value: .string(""))
+    model.edit("preferences.after_start", value: .string("menu_bar"))
+    #expect(await model.flushSettings() == false)
+    #expect(model.document.value(at: "stream.fps") == .string(""))
+    #expect(model.hasUnsavedChanges)
+    #expect(model.showError)
+}
+
+@Test @MainActor func messageAloneDoesNotIdentifyAnInvalidSetting() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = try fixture.recordingSaves(failure: .object([
+        "ok": .bool(false), "message": .string("Invalid target frame rate")
+    ]))
+    model.edit("playback.fps", value: .string("150"))
+    model.edit("playback.rate", value: .string("monitor_half"))
+    #expect(await model.flushSettings() == false)
+    #expect(try fixture.savedPlaybackRates() == ["150"])
+    #expect(model.showError)
+}
+
+@Test @MainActor func rejectedFallbackRateIsRetriedOnlyOnceRegardlessOfMessage() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let model = try fixture.recordingSaves(failure: .object([
+        "ok": .bool(false), "field": .string("playback.fps"), "message": .string("Rejected by backend")
+    ]))
+    model.edit("playback.fps", value: .string("0"))
+    model.edit("stream.output", value: .string("hls"))
+    #expect(await model.flushSettings() == false)
+    #expect(try fixture.savedPlaybackRates() == ["0", "120"])
+    #expect(model.showError)
+}
+
 @Test @MainActor func interpolationPresetsPersistOnlyTheirTabValues() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
-    let description = try await fixture.client.call("describe")
-    let schema = try #require(description["description"])
-    fixture.model.settingsDefaults = try #require(schema["defaults"])
-    fixture.model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+    try await fixture.loadSchema()
     #expect(fixture.model.interpolationPreset == .factory)
     fixture.model.edit("interpolation.gpu_queues", value: .number(3))
     fixture.model.edit("preferences.after_start", value: .string("keep_open"))
@@ -384,10 +468,7 @@ import Testing
 @Test @MainActor func exactAndFastLevelPersistIndependentlyOfPresets() async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
-    let metadata = try await fixture.client.call("describe")
-    let schema = try #require(metadata["description"])
-    fixture.model.settingsDefaults = try #require(schema["defaults"])
-    fixture.model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+    try await fixture.loadSchema()
 
     #expect(fixture.model.playbackFields.map(\.path) == ["stream.output", "playback.rate", "playback.exact", "playback.fast_level"])
     #expect(fixture.model.settingValue("playback.exact") == .bool(true))
@@ -444,9 +525,7 @@ import Testing
     defer { fixture.remove() }
     let legacy: JSONValue = .object(["backend": .string("cpu")])
     fixture.model.document = try #require(try await fixture.client.call("settings-save", request: .object(["document": legacy]))["document"])
-    let schema = try #require(try await fixture.client.call("describe")["description"])
-    fixture.model.settingsDefaults = try #require(schema["defaults"])
-    fixture.model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+    try await fixture.loadSchema()
     #expect(fixture.model.settingValue("playback.exact") == .bool(true))
 
     fixture.model.applyInterpolationPreset(.smooth)
@@ -564,7 +643,7 @@ import Testing
     #expect(model.showInterpolationFailure)
 }
 
-@MainActor private struct SettingsFixture {
+@MainActor struct SettingsFixture {
     let client: BackendClient
     let model: AppModel
     let state: URL
@@ -576,6 +655,41 @@ import Testing
         let loaded = try await client.call("settings-get")
         model = AppModel(resources: root, stateDirectory: state, backend: client)
         model.document = try #require(loaded["document"])
+    }
+
+    func loadSchema() async throws {
+        let schema = try #require(try await client.call("describe")["description"])
+        model.settingsDefaults = try #require(schema["defaults"])
+        model.descriptors = try schema["fields"]?.array.map(SettingDescriptor.init) ?? []
+    }
+
+    func recordingSaves(failure: JSONValue? = nil) throws -> AppModel {
+        let player = state.appendingPathComponent("recording/player")
+        try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+        try failure?.encoded().write(to: state.appendingPathComponent("failure.json"))
+        let script = """
+        import json
+        from pathlib import Path
+        import sys
+
+        assert sys.argv[1] == "settings-save"
+        document = json.load(sys.stdin)["document"]
+        state = Path(sys.argv[3])
+        with (state / "saves").open("a") as log:
+            log.write(document["playback"]["fps"] + "\\n")
+        failure = state / "failure.json"
+        print(failure.read_text() if failure.exists() else json.dumps({"ok": True, "document": document}))
+        """
+        try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+        let backend = BackendClient(python: client.python, resources: player.deletingLastPathComponent(), stateDirectory: state)
+        let recording = AppModel(backend: backend)
+        recording.document = model.document
+        return recording
+    }
+
+    func savedPlaybackRates() throws -> [String] {
+        let log = try String(contentsOf: state.appendingPathComponent("saves"), encoding: .utf8)
+        return log.components(separatedBy: .newlines).filter { !$0.isEmpty }
     }
 
     func remove() {

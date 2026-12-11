@@ -15,6 +15,7 @@ public enum ProcessFailure: LocalizedError, Sendable {
     case invalidInstaller
     case missingTemplate
     case backend(String)
+    case invalidSetting(path: String, message: String)
 
     public var errorDescription: String? {
         switch self {
@@ -22,7 +23,7 @@ public enum ProcessFailure: LocalizedError, Sendable {
         case .outputLimit: "The operation returned too much diagnostic output."
         case .invalidInstaller: "Unknown installation operation."
         case .missingTemplate: "The bundled installation instructions are missing. Download a complete application package."
-        case .backend(let message): message
+        case .backend(let message), .invalidSetting(_, let message): message
         }
     }
 }
@@ -247,6 +248,9 @@ public struct BackendClient: Sendable {
             if let id = value["failure_id"]?.string {
                 throw PlaybackFailure(id: id, title: value["file_title"]?.string ?? "", message: message,
                                       rateError: value["rate_error"]?.boolean == true)
+            }
+            if command == "settings-save", let path = value["field"]?.string {
+                throw ProcessFailure.invalidSetting(path: path, message: message)
             }
             throw ProcessFailure.backend(message)
         }

@@ -1,5 +1,18 @@
 import OpenSVPflowCore
 
+enum FrameRateSetting: String {
+    case playback = "playback.fps"
+    case stream = "stream.fps"
+
+    func isVisible(in document: JSONValue) -> Bool {
+        let streams = document.value(at: "stream.output") == .string("hls")
+        switch self {
+        case .stream: return streams
+        case .playback: return !streams && document.value(at: "playback.rate") == .string("fixed")
+        }
+    }
+}
+
 enum PlaybackModeSetting: String {
     case exact = "playback.exact"
     case fastLevel = "playback.fast_level"
