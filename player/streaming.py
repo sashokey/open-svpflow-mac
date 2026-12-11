@@ -159,6 +159,7 @@ class StreamMovie:
     audio: int | str = "auto"
     subtitle: int | str = "auto"
     external_subtitles: tuple[str, ...] = ()
+    requested_subtitle: str | None = None
     viewer_position: float | None = None
     metadata: dict = field(default_factory=dict)
     profile: dict = field(default_factory=dict)
@@ -174,7 +175,9 @@ class StreamMovie:
             paths = self.external_subtitles
             if value not in paths:
                 paths += (value,)
-            return replace(self, external_subtitles=paths, subtitle="auto")
+            return replace(self, external_subtitles=paths, subtitle="auto", requested_subtitle=value)
+        if action == "subtitle":
+            return replace(self, subtitle=value, requested_subtitle=None)
         return replace(self, **{action: value})
 
     def read_tracks(self, properties):
@@ -314,7 +317,8 @@ class StreamSession:
                                 movie.profile, address, movie.path, start, movie.audio, movie.subtitle,
                                 movie.external_subtitles, attempt=self.sequence, watch_later=preferences,
                                 upload_url=upload_url)
-        return StreamPipeline(argv, address, self.environment, movie.profile, report)
+        environment = dict(self.environment, OPEN_SVPFLOW_SUBTITLE=movie.requested_subtitle or "")
+        return StreamPipeline(argv, address, environment, movie.profile, report)
 
     def require_available(self):
         if self.candidate is not None:

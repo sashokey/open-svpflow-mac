@@ -453,6 +453,15 @@ class StreamLifecycleTests(unittest.TestCase):
         tracks = [arg for arg in self.spawn.call_args.args[0] if arg.startswith(("--aid=", "--sid="))]
         self.assertEqual(tracks, ["--aid=no", "--sid=no"])
 
+    def test_resume_forwards_the_new_subtitle_path_only_to_its_producer(self):
+        self.stream.request_control({"action": "pause", "value": True})
+        sub = self.root / "sub.srt"
+        sub.touch()
+        self.stream.request_control({"action": "add-subtitle", "value": str(sub)})
+        self.stream.request_control({"action": "pause", "value": False})
+        self.assertEqual(self.spawn.call_args.args[2].get("OPEN_SVPFLOW_SUBTITLE"), str(sub.resolve()))
+        self.assertNotIn("OPEN_SVPFLOW_SUBTITLE", self.stream.environment)
+
     def test_paused_track_changes_apply_at_resume(self):
         self.stream.request_control({"action": "pause", "value": True})
         subtitle = self.root / "extra.srt"

@@ -742,6 +742,44 @@ class StreamResumeTests(unittest.TestCase):
             finally:
                 pipeline.close()
 
+    def test_second_external_subtitle_is_selected_by_path_in_mpv(self):
+        import json
+        import os
+        import shutil
+        import subprocess
+        from tempfile import TemporaryDirectory
+        from stream_process import watch_later_arguments
+
+        executable = shutil.which("mpv") or "/opt/homebrew/bin/mpv"
+        guard = Path(__file__).resolve().parents[1] / "player/stream_guard.lua"
+        with TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            film = root / "film.y4m"
+            pixels = bytes([16]) * 15360 + bytes([128]) * 7680
+            film.write_bytes(b"YUV4MPEG2 W160 H96 F1:1 Ip A1:1 C420jpeg\n" + (b"FRAME\n" + pixels) * 2)
+            movie = StreamMovie(str(film))
+            for name in ("first", "second ü"):
+                subtitle = root / (name + ".srt")
+                subtitle.write_text("1\n00:00:00,000 --> 00:00:02,000\n" + name + "\n")
+                movie = movie.with_track("add-subtitle", str(subtitle))
+            movie = movie.with_track("add-subtitle", str(subtitle))
+            self.assertEqual(len(movie.external_subtitles), 2)
+            report = root / "tracks.json"
+            environment = dict(os.environ, MPV_HOME=folder, XDG_STATE_HOME=folder,
+                               OPEN_SVPFLOW_STREAM_TRACKS=str(report))
+            if movie.requested_subtitle:
+                environment["OPEN_SVPFLOW_SUBTITLE"] = movie.requested_subtitle
+            args = [executable, "--no-config", "--no-media-controls", "--no-input-terminal", "--load-scripts=no",
+                    "--macos-app-activation-policy=prohibited", "--force-window=no", "--script=" + str(guard),
+                    "--o=" + str(root / "output.mkv"), "--ovc=ffv1", "--reset-on-next-file=aid,sid",
+                    *watch_later_arguments({}, 0, movie.audio, movie.subtitle),
+                    *["--sub-file=" + path for path in movie.external_subtitles], "--", str(film)]
+            subprocess.run(args, env=environment, capture_output=True, timeout=10, check=True)
+            selected = [track["external-filename"] for track in json.loads(report.read_bytes())["track-list"]
+                        if track.get("selected")]
+            self.assertEqual(selected, [str(subtitle)])
+            self.assertIsNone(movie.with_track("subtitle", "no").requested_subtitle)
+
     def test_only_explicitly_disabled_tracks_override_automatic_selection(self):
         from unittest.mock import Mock
 

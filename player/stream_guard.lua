@@ -1,6 +1,18 @@
 local utils = require "mp.utils"
 local track_report = os.getenv("OPEN_SVPFLOW_STREAM_TRACKS")
 
+local requested_subtitle = os.getenv("OPEN_SVPFLOW_SUBTITLE")
+if requested_subtitle and requested_subtitle ~= "" then
+    mp.add_hook("on_preloaded", 50, function()
+        for _, track in ipairs(mp.get_property_native("track-list", {})) do
+            if track.type == "sub" and track["external-filename"] == requested_subtitle then
+                mp.set_property_number("sid", track.id)
+                return
+            end
+        end
+    end)
+end
+
 local function capture_tracks()
     local properties = {}
     for _, name in ipairs({"options/start", "options/aid", "options/sid", "duration", "media-title"}) do
