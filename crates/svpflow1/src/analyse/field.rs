@@ -78,11 +78,26 @@ pub(crate) struct SearchSettings {
     pub(crate) pnbour: i32,
     pub(crate) preverse: i32,
     pub(crate) bad_sad: i32,
-    pub(crate) bad_range: bool,
+    pub(crate) bad_range: i32,
     pub(crate) try_many: bool,
     pub(crate) exact: bool,
     pub(crate) flags: i32,
     pub(crate) fast: FastOpts,
+}
+
+impl SearchSettings {
+    pub(crate) fn wide_search(&self, extent: i32) -> Option<(SearchType, i32)> {
+        let radius = self.bad_range.saturating_abs().min(extent);
+        if radius <= 0 {
+            return None;
+        }
+        let algorithm = if self.bad_range > 0 {
+            SearchType::Umh
+        } else {
+            SearchType::Exhaustive
+        };
+        Some((algorithm, radius))
+    }
 }
 
 pub(crate) type VectorOutput<'o> = &'o mut [u32];
@@ -614,7 +629,9 @@ impl Field {
         let levels_ok =
             |mask: i32, shift: i32| self.level >= level_floor(settings.flags, mask, shift);
         settings.try_many = settings.try_many && levels_ok(0x60, 5);
-        settings.bad_range = settings.bad_range && levels_ok(0x0C, 2);
+        if !levels_ok(0x0C, 2) {
+            settings.bad_range = 0;
+        }
         if self.smallest {
             self.vectors.fill(Mv::default());
             self.set_order(None);
@@ -682,7 +699,7 @@ impl Field {
             10 * i32::from(self.level != 0)
         };
         let try_many = settings.try_many && self.level >= level_floor(settings.flags, 0x60, 5);
-        let bad_range = settings.bad_range && self.level >= level_floor(settings.flags, 0x0C, 2);
+        let bad_range = settings.bad_range != 0 && self.level >= level_floor(settings.flags, 0x0C, 2);
         if (!relaxed && (self.smallest || try_many || bad_range))
             || settings.search_type != SearchType::Exhaustive
             || param > 10
@@ -2276,8 +2293,11 @@ impl BlockSearch<'_> {
         } else {
             self.state.best_raw_sad = -1;
         }
-        let radius = self.state.search_param;
-        match self.settings.search_type {
+        self.search_area(self.settings.search_type, self.state.search_param);
+    }
+
+    fn search_area(&mut self, algorithm: SearchType, radius: i32) {
+        match algorithm {
             SearchType::Exhaustive => self.exhaustive(radius),
             SearchType::Hex2 => self.hex2(radius),
             SearchType::Umh => {
@@ -2466,11 +2486,14 @@ impl BlockSearch<'_> {
         }
         let found = self.state.best.sad;
         let wide = self.state.index.is_some_and(|i| i > 1);
-        if self.settings.bad_range && found > self.state.bad_sad && wide {
-            let best = self.state.best;
-            self.move_block(best.x.into(), best.y.into(), 2);
-            self.umh(1, best.x.into(), best.y.into());
-            self.exhaustive(1);
+        if found > self.state.bad_sad && wide {
+            let bounds = self.state.bounds0;
+            let extent = (bounds.max_x - bounds.min_x).max(bounds.max_y - bounds.min_y);
+            if let Some((algorithm, radius)) = self.settings.wide_search(extent) {
+                let best = self.state.best;
+                self.move_block(best.x.into(), best.y.into(), 2);
+                self.search_area(algorithm, radius);
+            }
         }
     }
 

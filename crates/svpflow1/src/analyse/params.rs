@@ -232,7 +232,7 @@ impl Stage {
             pnbour: params.pnbour,
             preverse: params.preverse,
             bad_sad: self.bad_sad,
-            bad_range: params.bad_range != 0,
+            bad_range: params.bad_range,
             try_many: params.try_many && (top || level > self.full_math_level),
             exact: params.exact,
             flags: params.flags,
@@ -496,7 +496,8 @@ impl AnalyseParams {
             pglobal: int(&["main", "penalty", "pglobal"], 50) as i32,
             pnbour: int(&["main", "penalty", "pnbour"], 50) as i32,
             preverse: int(&["main", "penalty", "prev"], 0) as i32,
-            bad_range: int(&["main", "search", "coarse", "bad", "range"], -24) as i32,
+            bad_range: i32::try_from(int(&["main", "search", "coarse", "bad", "range"], -24))
+                .map_err(|_| "SVAnalyse: invalid wide search range")?,
             try_many: flag(&["main", "search", "coarse", "trymany"], false),
             sort: flag(&["main", "search", "sort"], true),
             stages,
@@ -545,5 +546,41 @@ impl BlockLayoutParams {
 
     const fn step_y(self) -> i32 {
         self.height - self.overlap_y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AnalyseParams, SuperParams};
+
+    #[test]
+    fn wide_search_preserves_algorithm_sign_and_pixel_radius() {
+        let source = SuperParams {
+            width: 640,
+            height: 360,
+            levels: 6,
+            pel: 2,
+            gpu: 0,
+            flags: 0,
+            lean: false,
+            custom_scale: false,
+            luma_only: false,
+        };
+        for range in [0, 24, -24, 5, -12, i32::MIN, i32::MAX] {
+            let input = format!("{{main:{{search:{{coarse:{{bad:{{range:{range}}}}}}}}}}}");
+            let value = crate::params::parse(input.as_bytes()).unwrap();
+            let params = AnalyseParams::new(Some(&value), source, (1, 1)).unwrap();
+            let settings = params.stages[0].settings(&params, 3, true);
+            assert_eq!(settings.bad_range, range);
+            let plan = settings.wide_search(18);
+            if range == 0 {
+                assert!(plan.is_none());
+            } else {
+                let (kind, radius) = plan.unwrap();
+                assert_eq!(radius, range.saturating_abs().min(18));
+                assert_eq!(kind == super::SearchType::Umh, range > 0);
+                assert_eq!(kind == super::SearchType::Exhaustive, range < 0);
+            }
+        }
     }
 }
