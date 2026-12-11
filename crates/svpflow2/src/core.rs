@@ -784,9 +784,8 @@ impl FilterState {
             return None;
         }
         let timing = self.options.timing(&self.video_info.source());
-        let ratio = f64_i64(timing.frame_num) / f64_i64(timing.frame_den);
-        let raw_phase = timing.raw_phase_256(frame, source_frame);
-        unsafe { api.copy_interpolated_timing(source, next_source, output, raw_phase, ratio) };
+        let position = frame::FramePosition::new(timing, frame, source_frame);
+        unsafe { api.copy_interpolated_timing(source, next_source, output, position) };
         Some(output.cast_const())
     }
 
@@ -922,8 +921,7 @@ impl FilterState {
         };
         let output_info = self.output_info();
         let timing = self.options.timing(&self.video_info.source());
-        let ratio = f64_i64(timing.frame_num) / f64_i64(timing.frame_den);
-        let raw_phase = timing.raw_phase_256(frame, source_frame);
+        let position = frame::FramePosition::new(timing, frame, source_frame);
         let output_phase = timing.output_phase_256(frame);
         let output = unsafe {
             api.selected_copy(
@@ -935,8 +933,7 @@ impl FilterState {
                 &output_info,
                 padding,
                 bytes_per_sample(&self.video_info),
-                raw_phase,
-                ratio,
+                position,
             )
         };
         if !output.is_null() && output != source {
@@ -1147,9 +1144,8 @@ impl FilterState {
             return None;
         }
         let timing = self.options.timing(&self.video_info.source());
-        let ratio = f64_i64(timing.frame_num) / f64_i64(timing.frame_den);
-        let raw_phase = timing.raw_phase_256(frame, source_frame);
-        unsafe { api.copy_interpolated_timing(source, next_source, output, raw_phase, ratio) };
+        let position = frame::FramePosition::new(timing, frame, source_frame);
+        unsafe { api.copy_interpolated_timing(source, next_source, output, position) };
         Some(RenderedFrame {
             frame: output.cast_const(),
             consumed: ConsumedInput::None,

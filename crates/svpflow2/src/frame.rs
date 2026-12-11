@@ -1,6 +1,6 @@
 use std::ptr;
 
-use crate::{strings, video_format, vs};
+use crate::{options::Timing, strings, video_format, vs};
 
 pub(crate) struct PlaneApi {
     new_video_frame: vs::NewVideoFrame,
@@ -21,7 +21,7 @@ pub(crate) struct PlaneApi {
 pub(crate) struct TimingProps {
     duration_num: i64,
     duration_den: i64,
-    pts: i64,
+    pts: Option<i64>,
 }
 
 #[derive(Clone, Copy)]
@@ -65,8 +65,7 @@ impl PlaneApi {
         output: &vs::VideoInfo,
         padding: (i32, i32),
         bytes_per_sample: usize,
-        raw_phase: f64,
-        ratio: f64,
+        position: FramePosition,
     ) -> vs::ConstRaw {
         if source.is_null() || input.format.is_null() {
             return source;
@@ -94,7 +93,7 @@ impl PlaneApi {
             return source;
         }
         unsafe {
-            self.copy_interpolated_timing(timing_source, next_source, frame, raw_phase, ratio);
+            self.copy_interpolated_timing(timing_source, next_source, frame, position);
         };
         if let Some(free_frame) = self.free_frame {
             unsafe { free_frame(source) };
@@ -202,26 +201,20 @@ impl PlaneApi {
         source: vs::ConstRaw,
         next_source: vs::ConstRaw,
         output: vs::Raw,
-        raw_phase: f64,
-        ratio: f64,
+        position: FramePosition,
     ) {
         let mut timing = unsafe { self.read_timing(source) };
-        if ratio > 0.0 && ratio.is_finite() && raw_phase.is_finite() {
-            let current = duration_seconds(timing.duration_num, timing.duration_den);
-            let next = unsafe { self.read_timing(next_source) };
-            let next = duration_seconds(next.duration_num, next.duration_den);
-            let end = 256.0 / ratio + raw_phase;
-            let duration = if end < 256.0 {
-                current / ratio
-            } else {
-                ((256.0 - raw_phase) * current + (end - 256.0) * next) / 256.0
-            };
-            timing.duration_num = trunc_f64_i64(duration * 10_000_000.0);
-            timing.duration_den = 10_000_000;
-            if timing.pts != 0 {
-                timing.pts =
-                    trunc_f64_i64(f64_i64(timing.pts) + current * 1_000_000.0 * raw_phase / 256.0);
-            }
+        let current = position.duration(timing);
+        let next = if position.crosses_boundary() {
+            position.duration(unsafe { self.read_timing(next_source) })
+        } else {
+            current
+        };
+        (timing.duration_num, timing.duration_den) = position
+            .output_duration(current, next)
+            .unwrap_or((position.rate.fps_den, position.rate.fps_num));
+        if let Some(pts) = timing.pts {
+            timing.pts = Some(pts.saturating_add(position.offset_us(current)));
         }
         unsafe { self.write_timing(output, timing) };
     }
@@ -371,7 +364,7 @@ impl PlaneApi {
         let mut timing = TimingProps {
             duration_num: 0,
             duration_den: 1,
-            pts: 0,
+            pts: None,
         };
         let (Some(get_props), Some(get_int)) = (self.get_frame_props_ro, self.prop_get_int) else {
             return timing;
@@ -389,9 +382,7 @@ impl PlaneApi {
             timing.duration_num = num;
             timing.duration_den = den;
         }
-        if let Some(pts) = unsafe { read_int(get_int, props, strings::PTS) } {
-            timing.pts = pts;
-        }
+        timing.pts = unsafe { read_int(get_int, props, strings::PTS) };
         timing
     }
 
@@ -456,8 +447,8 @@ impl PlaneApi {
                 );
             }
         }
-        unsafe {
-            set_int(props, strings::PTS.as_ptr().cast(), timing.pts, 0);
+        if let Some(pts) = timing.pts {
+            unsafe { set_int(props, strings::PTS.as_ptr().cast(), pts, 0) };
         }
     }
 }
@@ -497,30 +488,71 @@ fn range(data: &[u8], offset: usize, len: usize) -> &[u8] {
     data.get(offset..offset.saturating_add(len)).unwrap_or(&[])
 }
 
-fn duration_seconds(num: i64, den: i64) -> f64 {
-    if den == 0 {
-        0.0
-    } else {
-        f64_i64(num) / f64_i64(den)
+pub(crate) struct FramePosition {
+    rate: Timing,
+    phase: i128,
+}
+
+impl FramePosition {
+    pub(crate) fn new(rate: Timing, frame: i32, source: i32) -> Self {
+        let phase = i128::from(frame) * i128::from(rate.frame_den)
+            - i128::from(source) * i128::from(rate.frame_num);
+        Self { rate, phase }
+    }
+
+    fn duration(&self, props: TimingProps) -> (i64, i64) {
+        if props.duration_num > 0 && props.duration_den > 0 {
+            return (props.duration_num, props.duration_den);
+        }
+        reduced(
+            i128::from(self.rate.fps_den) * i128::from(self.rate.frame_num),
+            i128::from(self.rate.fps_num) * i128::from(self.rate.frame_den),
+        )
+        .unwrap_or((self.rate.fps_den, self.rate.fps_num))
+    }
+
+    fn crosses_boundary(&self) -> bool {
+        self.phase + i128::from(self.rate.frame_den) > i128::from(self.rate.frame_num)
+    }
+
+    fn output_duration(&self, current: (i64, i64), next: (i64, i64)) -> Option<(i64, i64)> {
+        let period = i128::from(self.rate.frame_num);
+        let step = i128::from(self.rate.frame_den);
+        let (num, den) = (i128::from(current.0), i128::from(current.1));
+        if current == next {
+            return reduced(num * step, den * period);
+        }
+        let left = (period - self.phase).clamp(0, step.max(0));
+        let right = step - left;
+        let next_den = i128::from(next.1);
+        let first = (num * next_den).checked_mul(left)?;
+        let second = (i128::from(next.0) * den).checked_mul(right)?;
+        reduced(
+            first.checked_add(second)?,
+            (den * next_den).checked_mul(period)?,
+        )
+    }
+
+    fn offset_us(&self, (num, den): (i64, i64)) -> i64 {
+        let scaled = self
+            .phase
+            .saturating_mul(i128::from(num))
+            .saturating_mul(1_000_000);
+        let divisor = i128::from(den) * i128::from(self.rate.frame_num);
+        let offset = scaled.checked_div(divisor).unwrap_or(0);
+        i64::try_from(offset.clamp(i128::from(i64::MIN), i128::from(i64::MAX))).unwrap_or(0)
     }
 }
 
-#[allow(clippy::cast_precision_loss)]
-fn f64_i64(value: i64) -> f64 {
-    value as f64
-}
-
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn trunc_f64_i64(value: f64) -> i64 {
-    if value.is_nan() {
-        0
-    } else if value >= i64::MAX as f64 {
-        i64::MAX
-    } else if value <= i64::MIN as f64 {
-        i64::MIN
-    } else {
-        value.trunc() as i64
+fn reduced(num: i128, den: i128) -> Option<(i64, i64)> {
+    if num <= 0 || den <= 0 {
+        return None;
     }
+    let (mut a, mut b) = (num, den);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    Some((i64::try_from(num / a).ok()?, i64::try_from(den / a).ok()?))
 }
 
 unsafe fn read_int(

@@ -58,6 +58,41 @@ class GraphTests(unittest.TestCase):
         return core.svp2.SmoothFps(source, sup["clip"], sup["data"], vectors["clip"], vectors["data"],
                                     options["smooth"])
 
+    def test_native_timing_treats_zero_pts_as_a_timestamp(self):
+        def stamp(n, f):
+            out = f.copy()
+            out.props["_PTS"] = 40000 * n
+            return out
+
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8, length=3, fpsnum=25)
+        stamped = vs.core.std.ModifyFrame(source, clips=source, selector=stamp)
+        output = self.native_output(stamped, 50)
+        self.assertEqual([frame.props["_PTS"] for frame in output.frames()], [0, 20000, 40000, 60000, 80000])
+        with self.native_output(source, 50).get_frame(1) as frame:
+            self.assertNotIn("_PTS", frame.props)
+
+    def test_native_duration_uses_exact_fractions_and_nominal_fallback(self):
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8, length=3, fpsnum=25)
+        stripped = vs.core.std.RemoveFrameProps(source, props=["_DurationNum", "_DurationDen"])
+        for clip in (source, stripped):
+            for fps in (50, 60, Fraction(60000, 1001)):
+                with self.subTest(fps=fps, stripped=clip is stripped):
+                    result = self.native_output(clip, fps)
+                    for frame in result.frames():
+                        duration = frame.props["_DurationNum"], frame.props["_DurationDen"]
+                        self.assertEqual(duration, (result.fps.denominator, result.fps.numerator))
+
+    def test_native_variable_duration_straddles_two_source_frames(self):
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8, length=3, fpsnum=25)
+        def durations(n, f):
+            out = f.copy()
+            out.props["_DurationDen"] = 25 if n == 0 else 50
+            return out
+        variable = vs.core.std.ModifyFrame(source, clips=source, selector=durations)
+        output = self.native_output(variable, 60)
+        with output.get_frame(2) as frame:
+            self.assertEqual((frame.props["_DurationNum"], frame.props["_DurationDen"]), (7, 600))
+
     def test_quality_map_does_not_depend_on_the_order_of_frame_requests(self):
         source = vs.core.std.Splice([vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
                                     length=1, fpsnum=25, color=[value, 128, 128]) for value in range(128, 132)])

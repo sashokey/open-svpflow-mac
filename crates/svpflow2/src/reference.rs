@@ -576,9 +576,8 @@ impl FilterState {
             return std::ptr::null();
         }
         let timing = self.options.timing(&self.video_info.source());
-        let ratio = crate::core::f64_i64(timing.frame_num) / crate::core::f64_i64(timing.frame_den);
-        let raw_phase = timing.raw_phase_256(frame, n);
-        unsafe { api.copy_interpolated_timing(source, next_source, output, raw_phase, ratio) };
+        let position = frame::FramePosition::new(timing, frame, n);
+        unsafe { api.copy_interpolated_timing(source, next_source, output, position) };
         output.cast_const()
     }
 
@@ -1352,9 +1351,8 @@ impl FilterState {
             unsafe { self.apply_timing_bar(api, output, frame) };
         }
         let timing = self.options.timing(&self.video_info.source());
-        let ratio = crate::core::f64_i64(timing.frame_num) / crate::core::f64_i64(timing.frame_den);
-        let raw_phase = timing.raw_phase_256(frame, n);
-        unsafe { api.copy_interpolated_timing(source, next_source, output, raw_phase, ratio) };
+        let position = frame::FramePosition::new(timing, frame, n);
+        unsafe { api.copy_interpolated_timing(source, next_source, output, position) };
         output.cast_const()
     }
 
