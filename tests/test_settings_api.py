@@ -294,6 +294,20 @@ class SettingsApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             policy.select_rate(Fraction(2000000000), 0, "source*2")
 
+    def test_unused_scene_controls_are_disabled_but_round_trip(self):
+        document = settings_api.default_document()
+        controls = {"scene_blocks13": 7, "scene_ignore": 12}
+        document["interpolation"].update(controls)
+        descriptors = {field["path"]: field for field in settings_api.describe_settings()["fields"]}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            settings_api.save_document(path, document)
+            loaded = settings_api.load_document(path)
+        for key, value in controls.items():
+            self.assertFalse(descriptors["interpolation." + key]["supported"])
+            self.assertEqual(loaded["interpolation"][key], value)
+        self.assertTrue(descriptors["interpolation.scene_blocks"]["supported"])
+
     def test_metadata_contains_controls_and_honest_limitations(self):
         description = settings_api.describe_settings()
         paths = {field["path"]: field for field in description["fields"]}

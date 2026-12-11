@@ -408,7 +408,9 @@ def describe_settings():
     for key, label in labels.items():
         integer = type(INTERPOLATION_DEFAULTS[key]) is int
         maximum = 8 if key == "gpu_queues" else 99 if key == "processing_threads" else 1 if key == "mask_area_blend" else 5 if key == "scene_luma" else 100 if key in ("mask_area_sharp", "search_plevel") else 1000 if key == "search_lambda" else 100000
-        field("interpolation." + key, label, "integer" if integer else "number", "Advanced", min=1 if key == "gpu_queues" else 0, max=maximum, step=1 if integer else 0.1)
+        field("interpolation." + key, label, "integer" if integer else "number", "Advanced",
+              min=1 if key == "gpu_queues" else 0, max=maximum, step=1 if integer else 0.1,
+              supported=key not in ("scene_blocks13", "scene_ignore"))
     for key, label in (("buffered_frames", "mpv buffered frames"), ("concurrent_frames", "mpv concurrent frames")):
         field("interpolation." + key, label, "text", "Advanced", help="auto or a positive integer; use auto unless tuning against the installed mpv.")
     field("stream.output", "Playback output", "choice", "Stream", [("mpv", "mpv"), ("hls", "Kodi (HLS)")])
