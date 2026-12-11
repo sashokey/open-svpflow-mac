@@ -59,6 +59,8 @@ impl OpenCl {
 mod blend;
 mod cover;
 mod layer;
+#[cfg(all(test, target_os = "macos"))]
+mod render_tests;
 mod vram;
 
 pub use layer::{Failed, Layer, LayerHeld, LayerPair};
@@ -257,7 +259,6 @@ impl SuperHandle {
 }
 
 struct Unit {
-    kernel: ClKernel,
     queue: ClCommandQueue,
     xfer: ClCommandQueue,
     motion: [ImageSlot; MOTION_SLOTS],
@@ -334,9 +335,8 @@ impl HostBufferPool {
 }
 
 impl Unit {
-    fn new(kernel: ClKernel, queue: ClCommandQueue, xfer: ClCommandQueue) -> Self {
+    fn new(queue: ClCommandQueue, xfer: ClCommandQueue) -> Self {
         Self {
-            kernel,
             queue,
             xfer,
             motion: [ImageSlot::EMPTY; MOTION_SLOTS],
@@ -521,7 +521,6 @@ impl GpuContext {
                     (self.cl.ReleaseMemObject)(image.mem);
                 }
             }
-            (self.cl.ReleaseKernel)(u.kernel);
             for &(_, kernel) in &u.variant_kernels {
                 (self.cl.ReleaseKernel)(kernel);
             }
@@ -594,207 +593,205 @@ impl GpuContext {
                 0
             };
             let device = devs[idx];
-            let Some(&Shared {
-                context,
-                program,
-                ref variants,
-            }) = (unsafe { shared(&cl, device, depth) })
-            else {
+            if let Some(shared) = unsafe { shared(&cl, device, depth) } {
+                return unsafe { Self::on_device(cl, device, shared, num_units, depth, linear) };
+            }
+        }
+        Err("no usable GPU device".into())
+    }
+
+    unsafe fn on_device(
+        cl: OpenCl,
+        device: ClDeviceId,
+        shared: &'static Shared,
+        num_units: usize,
+        depth: u32,
+        linear: bool,
+    ) -> Result<Self, String> {
+        let &Shared {
+            context,
+            program,
+            ref variants,
+        } = shared;
+        let profile = unsafe { GpuProfile::probe(&cl.core, device) };
+        let workers = svpflow_core::threads::workers();
+        let target_units = profile.render_units(num_units, workers);
+        let mut err = 0;
+        let mut units = Vec::with_capacity(target_units);
+        for _ in 0..target_units {
+            let mut errs = [0; 2];
+            let queue = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut errs[0]) };
+            let xfer = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut errs[1]) };
+            if errs == [CL_SUCCESS; 2] && !queue.is_null() && !xfer.is_null() {
+                units.push(std::sync::Mutex::new(Unit::new(queue, xfer)));
                 continue;
-            };
-            let profile = unsafe { GpuProfile::probe(&cl.core, device) };
-            let workers = svpflow_core::threads::workers();
-            let target_units = profile.render_units(num_units, workers);
-            let mut err = 0;
-            let mut units = Vec::with_capacity(target_units);
-            for _ in 0..target_units {
-                let name = CString::new("render_frame").map_err(|_| "nul")?;
-                let mut errs = [0; 3];
-                let kernel = unsafe { (cl.CreateKernel)(program, name.as_ptr(), &raw mut errs[0]) };
-                let queue =
-                    unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut errs[1]) };
-                let xfer = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut errs[2]) };
-                if errs == [CL_SUCCESS; 3]
-                    && !kernel.is_null()
-                    && !queue.is_null()
-                    && !xfer.is_null()
-                {
-                    units.push(std::sync::Mutex::new(Unit::new(kernel, queue, xfer)));
-                    continue;
+            }
+            unsafe {
+                for queue in [queue, xfer].into_iter().filter(|queue| !queue.is_null()) {
+                    (cl.ReleaseCommandQueue)(queue);
                 }
+            }
+        }
+        if units.is_empty() {
+            return Err("no render units".into());
+        }
+        let linear_name = CString::new("linear_luma").map_err(|_| "nul")?;
+        let mut kerr = 0;
+        let linear_kernel =
+            unsafe { (cl.CreateKernel)(program, linear_name.as_ptr(), &raw mut kerr) };
+        let mut cerr = 0;
+        let copy_kernel =
+            unsafe { (cl.CreateKernel)(program, c"copy_planes_to_packed".as_ptr(), &raw mut cerr) };
+        let copy_kernel = if cerr == CL_SUCCESS {
+            copy_kernel
+        } else {
+            std::ptr::null_mut()
+        };
+        let cache_queue = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut err) };
+        if kerr != CL_SUCCESS
+            || linear_kernel.is_null()
+            || err != CL_SUCCESS
+            || cache_queue.is_null()
+        {
+            unsafe {
+                if !linear_kernel.is_null() {
+                    (cl.ReleaseKernel)(linear_kernel);
+                }
+                if !copy_kernel.is_null() {
+                    (cl.ReleaseKernel)(copy_kernel);
+                }
+                if !cache_queue.is_null() {
+                    (cl.ReleaseCommandQueue)(cache_queue);
+                }
+                for unit in &units {
+                    if let Ok(unit) = unit.lock() {
+                        (cl.ReleaseCommandQueue)(unit.queue);
+                        (cl.ReleaseCommandQueue)(unit.xfer);
+                    }
+                }
+            }
+            return Err("linear-luma render unit unavailable".into());
+        }
+        let mut cache_resources = vec![std::sync::Mutex::new(CacheResources {
+            kernel: linear_kernel,
+            copy_kernel,
+            queue: cache_queue,
+        })];
+        let upload_queues = profile.upload_queues(workers).max(UPLOAD_QUEUES);
+        for _ in 1..upload_queues {
+            let mut kerr = 0;
+            let kernel = unsafe { (cl.CreateKernel)(program, linear_name.as_ptr(), &raw mut kerr) };
+            let mut cerr = 0;
+            let copy = unsafe {
+                (cl.CreateKernel)(program, c"copy_planes_to_packed".as_ptr(), &raw mut cerr)
+            };
+            let copy = if cerr == CL_SUCCESS {
+                copy
+            } else {
+                std::ptr::null_mut()
+            };
+            let queue = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut err) };
+            if kerr != CL_SUCCESS || kernel.is_null() || err != CL_SUCCESS || queue.is_null() {
                 unsafe {
                     if !kernel.is_null() {
                         (cl.ReleaseKernel)(kernel);
                     }
-                    for queue in [queue, xfer].into_iter().filter(|queue| !queue.is_null()) {
+                    if !copy.is_null() {
+                        (cl.ReleaseKernel)(copy);
+                    }
+                    if !queue.is_null() {
                         (cl.ReleaseCommandQueue)(queue);
                     }
                 }
+                break;
             }
-            if units.is_empty() {
-                return Err("no render units".into());
-            }
-            let linear_name = CString::new("linear_luma").map_err(|_| "nul")?;
-            let mut kerr = 0;
-            let linear_kernel =
-                unsafe { (cl.CreateKernel)(program, linear_name.as_ptr(), &raw mut kerr) };
-            let mut cerr = 0;
-            let copy_kernel =
-                unsafe { (cl.CreateKernel)(program, c"copy_planes_to_packed".as_ptr(), &raw mut cerr) };
-            let copy_kernel = if cerr == CL_SUCCESS {
-                copy_kernel
-            } else {
-                std::ptr::null_mut()
-            };
-            let cache_queue = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut err) };
-            if kerr != CL_SUCCESS
-                || linear_kernel.is_null()
-                || err != CL_SUCCESS
-                || cache_queue.is_null()
-            {
-                unsafe {
-                    if !linear_kernel.is_null() {
-                        (cl.ReleaseKernel)(linear_kernel);
-                    }
-                    if !copy_kernel.is_null() {
-                        (cl.ReleaseKernel)(copy_kernel);
-                    }
-                    if !cache_queue.is_null() {
-                        (cl.ReleaseCommandQueue)(cache_queue);
-                    }
-                    for unit in &units {
-                        if let Ok(unit) = unit.lock() {
-                            (cl.ReleaseKernel)(unit.kernel);
-                            (cl.ReleaseCommandQueue)(unit.queue);
-                            (cl.ReleaseCommandQueue)(unit.xfer);
-                        }
-                    }
-                }
-                return Err("linear-luma render unit unavailable".into());
-            }
-            let mut cache_resources = vec![std::sync::Mutex::new(CacheResources {
-                kernel: linear_kernel,
-                copy_kernel,
-                queue: cache_queue,
-            })];
-            let upload_queues = profile.upload_queues(workers).max(UPLOAD_QUEUES);
-            for _ in 1..upload_queues {
-                let mut kerr = 0;
-                let kernel =
-                    unsafe { (cl.CreateKernel)(program, linear_name.as_ptr(), &raw mut kerr) };
-                let mut cerr = 0;
-                let copy = unsafe {
-                    (cl.CreateKernel)(program, c"copy_planes_to_packed".as_ptr(), &raw mut cerr)
-                };
-                let copy = if cerr == CL_SUCCESS {
-                    copy
-                } else {
-                    std::ptr::null_mut()
-                };
-                let queue = unsafe { (cl.CreateCommandQueue)(context, device, 0, &raw mut err) };
-                if kerr != CL_SUCCESS || kernel.is_null() || err != CL_SUCCESS || queue.is_null() {
-                    unsafe {
-                        if !kernel.is_null() {
-                            (cl.ReleaseKernel)(kernel);
-                        }
-                        if !copy.is_null() {
-                            (cl.ReleaseKernel)(copy);
-                        }
-                        if !queue.is_null() {
-                            (cl.ReleaseCommandQueue)(queue);
-                        }
-                    }
-                    break;
-                }
-                cache_resources.push(std::sync::Mutex::new(CacheResources {
-                    kernel,
-                    copy_kernel: copy,
-                    queue,
-                }));
-            }
-            #[cfg(debug_assertions)]
-            let device_name = unsafe { device_name(&cl, device) };
-            let total = unsafe { device_size(&cl, device, CL_DEVICE_GLOBAL_MEM_SIZE) };
-            let frame_budget = total.unwrap_or(usize::MAX) / FRAME_BUDGET_SHARE;
-            let vram = unsafe { vram::Vram::open(&cl, device) };
-            let max_param = unsafe { device_size(&cl, device, CL_DEVICE_MAX_PARAMETER_SIZE) };
-            let fuse_fits = max_param.is_some_and(|size| size >= blend::FUSED_ARG_BYTES);
-            let fuse_ext_fits = max_param.is_some_and(|size| size >= blend::FUSED_EXT_ARG_BYTES);
-            let cover_layer = cl.CreateImage.is_some() && {
-                let mut cerr = 0;
-                let kernel = unsafe {
-                    (cl.CreateKernel)(program, c"cover_finish_layer".as_ptr(), &raw mut cerr)
-                };
-                if cerr == CL_SUCCESS && !kernel.is_null() {
-                    unsafe { (cl.ReleaseKernel)(kernel) };
-                    true
-                } else {
-                    false
-                }
-            };
-            let blend_slots = std::sync::Arc::new(blend::Slots::new(units.len()));
-            let max_readbacks = 2 * units.len();
-            let readbacks = std::sync::Arc::new(blend::Slots::new(max_readbacks));
-            return Ok(Self {
-                cl,
-                context,
-                device,
-                profile,
-                program,
-                variants,
-                depth,
-                linear,
-                #[cfg(debug_assertions)]
-                device_name,
-                units,
-                next_unit: std::sync::atomic::AtomicUsize::new(0),
-                cache_resources,
-                next_upload: std::sync::atomic::AtomicUsize::new(0),
-                super_cache: std::sync::Mutex::new(Vec::new()),
-                super_held: std::sync::Mutex::new(Vec::new()),
-                super_evicted: std::sync::Mutex::new(std::collections::VecDeque::new()),
-                super_cap: std::sync::atomic::AtomicUsize::new(RECENT_FRAMES),
-                frame_floor: std::sync::atomic::AtomicUsize::new(0),
-                frame_bytes: std::sync::atomic::AtomicUsize::new(0),
-                frame_budget,
-                fuse_fits,
-                fuse_ext_fits,
-                cover_layer,
-                image_pool: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-                still: std::sync::Mutex::new(StillState {
-                    queue: std::ptr::null_mut(),
-                    kernels: [std::ptr::null_mut(); 2],
-                    scratch: std::ptr::null_mut(),
-                    dims: (0, 0),
-                }),
-                hold: std::ptr::null_mut(),
-                layer: std::sync::Mutex::new(layer::LayerState::new()),
-                blend_pool: std::sync::Mutex::new(Vec::new()),
-                readbacks,
-                blend_slots,
-                blending: std::sync::atomic::AtomicBool::new(false),
-                blend_units: std::sync::Mutex::new(Vec::new()),
-                pins: std::sync::Mutex::new(Vec::new()),
-                dst_pool: std::sync::Mutex::new(Vec::new()),
-                host_buffers: HostBufferPool::new(max_readbacks),
-                deferred_buffers: std::sync::Mutex::new(Vec::new()),
-                pressure: Pressure {
-                    epoch: std::sync::atomic::AtomicUsize::new(0),
-                    events: std::sync::atomic::AtomicUsize::new(0),
-                    strained: std::sync::atomic::AtomicBool::new(false),
-                    cpu: std::sync::atomic::AtomicBool::new(false),
-                    queue_failed: std::sync::atomic::AtomicBool::new(false),
-                    fallback: std::sync::Mutex::new(Fallback {
-                        since: std::time::Instant::now(),
-                        wait: std::time::Duration::ZERO,
-                        free: None,
-                    }),
-                },
-                vram,
-                reserve: total.unwrap_or(0) / RESERVE_SHARE,
-            });
+            cache_resources.push(std::sync::Mutex::new(CacheResources {
+                kernel,
+                copy_kernel: copy,
+                queue,
+            }));
         }
-        Err("no usable GPU device".into())
+        #[cfg(debug_assertions)]
+        let device_name = unsafe { device_name(&cl, device) };
+        let total = unsafe { device_size(&cl, device, CL_DEVICE_GLOBAL_MEM_SIZE) };
+        let frame_budget = total.unwrap_or(usize::MAX) / FRAME_BUDGET_SHARE;
+        let vram = unsafe { vram::Vram::open(&cl, device) };
+        let max_param = unsafe { device_size(&cl, device, CL_DEVICE_MAX_PARAMETER_SIZE) };
+        let fuse_fits = max_param.is_some_and(|size| size >= blend::FUSED_ARG_BYTES);
+        let fuse_ext_fits = max_param.is_some_and(|size| size >= blend::FUSED_EXT_ARG_BYTES);
+        let cover_layer = cl.CreateImage.is_some() && {
+            let mut cerr = 0;
+            let kernel = unsafe {
+                (cl.CreateKernel)(program, c"cover_finish_layer".as_ptr(), &raw mut cerr)
+            };
+            if cerr == CL_SUCCESS && !kernel.is_null() {
+                unsafe { (cl.ReleaseKernel)(kernel) };
+                true
+            } else {
+                false
+            }
+        };
+        let blend_slots = std::sync::Arc::new(blend::Slots::new(units.len()));
+        let max_readbacks = 2 * units.len();
+        let readbacks = std::sync::Arc::new(blend::Slots::new(max_readbacks));
+        Ok(Self {
+            cl,
+            context,
+            device,
+            profile,
+            program,
+            variants,
+            depth,
+            linear,
+            #[cfg(debug_assertions)]
+            device_name,
+            units,
+            next_unit: std::sync::atomic::AtomicUsize::new(0),
+            cache_resources,
+            next_upload: std::sync::atomic::AtomicUsize::new(0),
+            super_cache: std::sync::Mutex::new(Vec::new()),
+            super_held: std::sync::Mutex::new(Vec::new()),
+            super_evicted: std::sync::Mutex::new(std::collections::VecDeque::new()),
+            super_cap: std::sync::atomic::AtomicUsize::new(RECENT_FRAMES),
+            frame_floor: std::sync::atomic::AtomicUsize::new(0),
+            frame_bytes: std::sync::atomic::AtomicUsize::new(0),
+            frame_budget,
+            fuse_fits,
+            fuse_ext_fits,
+            cover_layer,
+            image_pool: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            still: std::sync::Mutex::new(StillState {
+                queue: std::ptr::null_mut(),
+                kernels: [std::ptr::null_mut(); 2],
+                scratch: std::ptr::null_mut(),
+                dims: (0, 0),
+            }),
+            hold: std::ptr::null_mut(),
+            layer: std::sync::Mutex::new(layer::LayerState::new()),
+            blend_pool: std::sync::Mutex::new(Vec::new()),
+            readbacks,
+            blend_slots,
+            blending: std::sync::atomic::AtomicBool::new(false),
+            blend_units: std::sync::Mutex::new(Vec::new()),
+            pins: std::sync::Mutex::new(Vec::new()),
+            dst_pool: std::sync::Mutex::new(Vec::new()),
+            host_buffers: HostBufferPool::new(max_readbacks),
+            deferred_buffers: std::sync::Mutex::new(Vec::new()),
+            pressure: Pressure {
+                epoch: std::sync::atomic::AtomicUsize::new(0),
+                events: std::sync::atomic::AtomicUsize::new(0),
+                strained: std::sync::atomic::AtomicBool::new(false),
+                cpu: std::sync::atomic::AtomicBool::new(false),
+                queue_failed: std::sync::atomic::AtomicBool::new(false),
+                fallback: std::sync::Mutex::new(Fallback {
+                    since: std::time::Instant::now(),
+                    wait: std::time::Duration::ZERO,
+                    free: None,
+                }),
+            },
+            vram,
+            reserve: total.unwrap_or(0) / RESERVE_SHARE,
+        })
     }
 
     pub fn is_linear(&self) -> bool {
@@ -5007,7 +5004,7 @@ mod tests {
     fn completed_host_uploads_reuse_staging_allocations() {
         let null = std::ptr::null_mut();
         let pool = HostBufferPool::new(2);
-        let mut first = Unit::new(null, null, null);
+        let mut first = Unit::new(null, null);
         first.packed_base = vec![1; 64];
         first.packed_ext = vec![2; 48];
         first.packed_mask = vec![3; 32];
@@ -5020,7 +5017,7 @@ mod tests {
         );
         let submitted = first.take_host_buffers();
 
-        let mut next = Unit::new(null, null, null);
+        let mut next = Unit::new(null, null);
         pool.restore(&mut next);
         assert_eq!(next.packed_base.capacity(), 0);
         assert_eq!(std::sync::Arc::strong_count(&owner), 2);

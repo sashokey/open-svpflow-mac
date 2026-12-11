@@ -255,22 +255,17 @@ impl GpuContext {
         if let Some(unit) = self.blend_units.lock().ok().and_then(|mut pool| pool.pop()) {
             return Some(unit);
         }
-        let (mut kernel_err, mut queue_err) = (0, 0);
+        let mut queue_err = 0;
         unsafe {
-            let kernel =
-                (self.cl.CreateKernel)(self.program, c"render_frame".as_ptr(), &raw mut kernel_err);
             let queue =
                 (self.cl.CreateCommandQueue)(self.context, self.device, 0, &raw mut queue_err);
-            if kernel_err != CL_SUCCESS || queue_err != CL_SUCCESS {
-                if !kernel.is_null() {
-                    (self.cl.ReleaseKernel)(kernel);
-                }
+            if queue_err != CL_SUCCESS || queue.is_null() {
                 if !queue.is_null() {
                     (self.cl.ReleaseCommandQueue)(queue);
                 }
                 return None;
             }
-            Some(Unit::new(kernel, queue, std::ptr::null_mut()))
+            Some(Unit::new(queue, std::ptr::null_mut()))
         }
     }
 
