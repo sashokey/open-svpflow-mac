@@ -14,6 +14,7 @@ pub enum Value {
     Object(Vec<(String, Self)>),
     Array(Vec<Self>),
     String(String),
+    Integer(i64),
     Number(f64),
     Bool(bool),
     Null,
@@ -22,6 +23,7 @@ pub enum Value {
 impl Value {
     pub fn bool_at(&self, path: &[&str]) -> Option<bool> {
         match self.at(path) {
+            Some(Self::Integer(value)) => Some(*value != 0),
             Some(Self::Number(value)) => Some(*value != 0.0),
             Some(Self::String(value)) => Some(!value.is_empty()),
             Some(Self::Object(value)) => Some(!value.is_empty()),
@@ -34,6 +36,7 @@ impl Value {
 
     pub fn int_at(&self, path: &[&str]) -> Option<i64> {
         match self.at(path) {
+            Some(Self::Integer(value)) => Some(*value),
             Some(Self::Number(value)) if value.is_finite() => {
                 value.trunc().to_string().parse().ok()
             }
@@ -43,8 +46,10 @@ impl Value {
         }
     }
 
+    #[allow(clippy::cast_precision_loss)]
     pub fn float_at(&self, path: &[&str]) -> Option<f64> {
         match self.at(path) {
+            Some(Self::Integer(value)) => Some(*value as f64),
             Some(Self::Number(value)) => Some(*value),
             Some(Self::Bool(value)) => Some(i32::from(*value).into()),
             Some(Self::Null) => Some(0.0),
@@ -353,6 +358,11 @@ impl<'a> Parser<'a> {
         }
         let text = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| self.error("invalid number"))?;
+        if let Ok(value) = text.parse::<i64>()
+            && !(negative && value == 0)
+        {
+            return Ok(Value::Integer(value));
+        }
         let normalized;
         let text = if leading_dot {
             normalized = format!("-0{}", &text[1..]);
@@ -446,5 +456,45 @@ impl<'a> Parser<'a> {
             index += 1;
         }
         (line, stop - line_start + 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use crate::smooth_options::Options;
+
+    #[test]
+    fn integer_literals_keep_all_signed_bits() {
+        for expected in [
+            i64::MIN,
+            -9_007_199_254_740_993,
+            9_007_199_254_740_993,
+            i64::MAX,
+        ] {
+            let value = parse(expected.to_string().as_bytes()).unwrap();
+            assert_eq!(value.int_at(&[]), Some(expected));
+        }
+    }
+
+    #[test]
+    fn large_debug_flags_keep_the_requested_render_path_and_level() {
+        let value = parse(b"{debug:{flags:9007199254740993}}").unwrap();
+        assert!(!Options::from_value(&value, 0).reference_supported());
+        let value = parse(b"{debug:{flags:9223372036854775807}}").unwrap();
+        assert_eq!(Options::from_value(&value, 0).reference().level, 3);
+    }
+
+    #[test]
+    fn numeric_coercions_preserve_boolean_float_and_fractional_options() {
+        let value =
+            parse(b"{zero:0,negative:-4,ratio:-3.75,rate:2e2,overflow:9223372036854775808}")
+                .unwrap();
+        assert_eq!(value.bool_at(&["zero"]), Some(false));
+        assert_eq!(value.bool_at(&["negative"]), Some(true));
+        assert_eq!(value.float_at(&["negative"]), Some(-4.0));
+        assert_eq!(value.int_at(&["ratio"]), Some(-3));
+        assert_eq!(value.int_at(&["rate"]), Some(200));
+        assert_eq!(value.int_at(&["overflow"]), None);
     }
 }

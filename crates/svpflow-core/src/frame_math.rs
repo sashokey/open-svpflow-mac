@@ -129,9 +129,9 @@ impl Timing {
         if frames <= 0 || self.frame_den == 0 {
             return frames;
         }
-        let scaled =
-            i64::from(frames.saturating_sub(1)).saturating_mul(self.frame_num) / self.frame_den + 1;
-        clamp_i32(scaled)
+        let intervals = i128::from(frames) - 1;
+        let scaled = intervals * i128::from(self.frame_num) / i128::from(self.frame_den);
+        clamp_i32_128(scaled + 1)
     }
 }
 
@@ -191,4 +191,42 @@ fn clamp_i32_128(value: i128) -> i32 {
     } else {
         i32::MAX
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::params;
+    use crate::smooth_options::{Options, SourceInfo};
+
+    fn output_frames(input: &[u8], frames: i32) -> i32 {
+        let source = SourceInfo {
+            fps_num: 1,
+            fps_den: 1,
+            width: 640,
+            height: 360,
+        };
+        let mut options = Options::from_value(&params::parse(input).unwrap(), 0);
+        options.normalize_scene_mode(0, &source);
+        assert!(options.validate(0).is_ok());
+        assert!(options.validate_timing(0, &source).is_ok());
+        options.timing(&source).scale_frame_count(frames)
+    }
+
+    #[test]
+    fn maximum_rate_includes_the_last_frame_before_clamping() {
+        let input = b"{rate:{num:9223372036854775807,den:1}}";
+        assert_eq!(output_frames(input, 2), i32::MAX);
+    }
+
+    #[test]
+    fn minimum_rate_numerator_can_be_divided_by_negative_one() {
+        let input = b"{rate:{num:-9223372036854775808,den:-1}}";
+        assert_eq!(output_frames(input, 2), i32::MAX);
+    }
+
+    #[test]
+    fn large_rate_factors_preserve_the_quotient_before_clamping() {
+        let input = b"{rate:{num:9223372036854775807,den:9223372036854775806}}";
+        assert_eq!(output_frames(input, 3), 3);
+    }
 }
