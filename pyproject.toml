@@ -6,7 +6,6 @@ build-backend = "hatchling.build"
 name = "open-svpflow"
 dynamic = ["version"]
 description = "Open-source drop-in replacement for SVPFlow's VapourSynth plugins"
-readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "z1xus" }]

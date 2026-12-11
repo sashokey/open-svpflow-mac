@@ -18,6 +18,18 @@ spec.loader.exec_module(module)
 
 
 class PackageTests(unittest.TestCase):
+    def test_all_declared_package_metadata_files_exist(self):
+        import tomllib
+        with (root / "pyproject.toml").open("rb") as file:
+            metadata = tomllib.load(file)["project"]
+        readme = metadata.get("readme")
+        if isinstance(readme, dict):
+            readme = readme.get("file")
+        if readme:
+            self.assertTrue((root / readme).is_file(), readme)
+        for pattern in metadata["license-files"]:
+            self.assertTrue(any(p.is_file() for p in root.glob(pattern)), pattern)
+
     def test_release_payload_contains_the_hls_backend_and_existing_files(self):
         self.assertIn("player/kodi.py", module.PAYLOAD)
         self.assertFalse([name for name in module.PAYLOAD if not (root / name).is_file()])
