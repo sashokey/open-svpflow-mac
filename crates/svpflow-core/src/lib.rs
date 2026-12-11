@@ -10,6 +10,7 @@ pub mod layer;
 pub mod metadata;
 pub mod params;
 pub mod renderer;
+mod scene;
 pub mod smooth;
 pub mod smooth_engine;
 pub mod smooth_options;

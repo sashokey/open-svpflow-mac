@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 
 use crate::metadata::{VectorData, decode_vector_components};
+pub use crate::scene::SceneLimits;
 
 type BlockEntry = (i32, usize, [i16; 32], [i16; 32]);
 
@@ -118,14 +119,6 @@ pub struct VectorField {
     shape: FieldShape,
     forward: Vec<BlockVector>,
     backward: Vec<BlockVector>,
-}
-
-pub struct SceneLimits {
-    pub blocks: i32,
-    pub zero: i32,
-    pub m1: i32,
-    pub m2: i32,
-    pub scene: i32,
 }
 
 impl VectorField {
@@ -280,34 +273,14 @@ impl VectorField {
         self.classify_luma(false, limits, luma)
     }
 
-    fn classify_luma(&self, backward: bool, limits: &SceneLimits, luma: impl Iterator<Item = u8>) -> i32 {
-        let count = self.shape.blocks();
-        if count == 0 {
-            return 3;
-        }
-        let (mut considered, mut scene, mut m2, mut m1) = (0i32, 0, 0, 0);
-        for (vector, luma) in self.set(backward).iter().zip(luma).take(count) {
-            let score = vector.sad.wrapping_mul(255) / i32::from(luma.max(1));
-            if score < limits.zero {
-                continue;
-            }
-            considered += 1;
-            if score >= limits.scene {
-                scene += 1;
-            } else if score >= limits.m2 {
-                m2 += 1;
-            } else if score >= limits.m1 {
-                m1 += 1;
-            }
-        }
-        let required = limits.blocks.wrapping_mul(considered) / 100;
-        if required <= scene {
-            3
-        } else if required <= scene + m2 {
-            2
-        } else {
-            i32::from(required <= scene + m2 + m1)
-        }
+    fn classify_luma(
+        &self,
+        backward: bool,
+        limits: &SceneLimits,
+        luma: impl Iterator<Item = u8>,
+    ) -> i32 {
+        let scores = self.set(backward).iter().map(|vector| vector.sad);
+        limits.classify(scores.zip(luma).take(self.shape.blocks()))
     }
 
     #[allow(clippy::cast_sign_loss)]

@@ -389,35 +389,20 @@ fn classify_scene_with_luma(
     mut luma_at: impl FnMut(usize) -> u8,
 ) -> i32 {
     let count = usize::try_from(shape.width.saturating_mul(shape.height)).unwrap_or(0);
-    if count == 0 {
-        return 3;
-    }
-    let mut considered = 0;
-    let mut scene_count = 0;
-    let mut m2_count = 0;
-    let mut m1_count = 0;
-    for (index, vector) in vectors.iter().take(count).enumerate() {
-        let luma = i32::from(luma_at(index).max(1));
-        let score = vector.score.cast_signed().wrapping_mul(255) / luma;
-        if score < thresholds.zero {
-            continue;
+    let samples = vectors.iter().take(count).enumerate()
+        .map(|(index, vector)| (vector.score.cast_signed(), luma_at(index)));
+    thresholds.classifier().classify(samples)
+}
+
+impl SceneThresholds {
+    fn classifier(self) -> crate::scene::SceneLimits {
+        crate::scene::SceneLimits {
+            blocks: self.blocks_pct,
+            zero: self.zero,
+            m1: self.m1,
+            m2: self.m2,
+            scene: self.scene,
         }
-        considered += 1;
-        if score >= thresholds.scene {
-            scene_count += 1;
-        } else if score >= thresholds.m2 {
-            m2_count += 1;
-        } else if score >= thresholds.m1 {
-            m1_count += 1;
-        }
-    }
-    let required = thresholds.blocks_pct.wrapping_mul(considered) / 100;
-    if required <= scene_count {
-        3
-    } else if required <= scene_count + m2_count {
-        2
-    } else {
-        i32::from(required <= scene_count + m2_count + m1_count)
     }
 }
 
@@ -809,6 +794,28 @@ fn word(raw: u64, shift: u32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scene_bins_match_all_threshold_boundaries() {
+        let limits = SceneThresholds {
+            blocks_pct: 50,
+            blocks13_pct: 0,
+            ignore: 0.04,
+            zero: 10,
+            m1: 20,
+            m2: 30,
+            scene: 40,
+        };
+        let shape = VectorShape { width: 2, height: 1 };
+        for (score, expected) in [(9, 3), (10, 0), (19, 0), (20, 1), (30, 2), (40, 3)] {
+            let vectors = [DecodedVector { score, ..DecodedVector::default() }; 2];
+            assert_eq!(classify_scene(&vectors, &[255; 2], shape, limits), expected);
+            let samples = [(score.cast_signed(), 255); 2];
+            assert_eq!(limits.classifier().classify(samples), expected);
+        }
+        assert_eq!(limits.classifier().classify([]), 3);
+        assert_eq!(limits.classifier().classify([(10, 0), (10, 0)]), 3);
+    }
 
     #[test]
     fn vector_payload_preserves_signed_low_wire_format() {
