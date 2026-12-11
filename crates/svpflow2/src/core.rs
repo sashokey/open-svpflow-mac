@@ -93,6 +93,7 @@ pub(crate) struct FilterState {
     pub(crate) still_cache: Cache<Vec<u8>>,
     pub(crate) layers: std::sync::Mutex<crate::peel::Layers>,
     pub(crate) image: Option<std::sync::Arc<crate::image::Mask>>,
+    #[cfg(debug_assertions)]
     pub(crate) fallback_notice: std::sync::Once,
     pub(crate) _live: svpflow_host::Live,
 }

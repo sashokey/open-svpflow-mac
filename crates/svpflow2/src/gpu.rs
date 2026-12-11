@@ -78,6 +78,7 @@ type ClEvent = *mut c_void;
 
 const CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST: ClInt = -14;
 
+#[cfg(debug_assertions)]
 const CL_DEVICE_NAME: ClUint = 0x102B;
 const CL_DEVICE_GLOBAL_MEM_SIZE: ClUint = 0x101F;
 const CL_DEVICE_MAX_PARAMETER_SIZE: ClUint = 0x1017;
@@ -98,6 +99,7 @@ pub struct GpuContext {
     profile: GpuProfile,
     program: ClProgram,
     variants: &'static std::sync::Mutex<Vec<(u32, ClProgram)>>,
+    #[cfg(debug_assertions)]
     device_name: String,
     depth: u32,
     linear: bool,
@@ -710,6 +712,7 @@ impl GpuContext {
                     queue,
                 }));
             }
+            #[cfg(debug_assertions)]
             let device_name = unsafe { device_name(&cl, device) };
             let total = unsafe { device_size(&cl, device, CL_DEVICE_GLOBAL_MEM_SIZE) };
             let frame_budget = total.unwrap_or(usize::MAX) / FRAME_BUDGET_SHARE;
@@ -741,6 +744,7 @@ impl GpuContext {
                 variants,
                 depth,
                 linear,
+                #[cfg(debug_assertions)]
                 device_name,
                 units,
                 next_unit: std::sync::atomic::AtomicUsize::new(0),
@@ -797,6 +801,7 @@ impl GpuContext {
         self.linear
     }
 
+    #[cfg(debug_assertions)]
     pub fn device_name(&self) -> &str {
         &self.device_name
     }
@@ -1303,6 +1308,7 @@ impl GpuContext {
             self.pressure
                 .cpu
                 .store(false, std::sync::atomic::Ordering::Release);
+            #[cfg(debug_assertions)]
             eprintln!("open-svpflow: GPU memory is free again, using the GPU render");
         }
     }
@@ -1374,6 +1380,7 @@ impl GpuContext {
             self.pressure
                 .cpu
                 .store(true, std::sync::atomic::Ordering::Release);
+            #[cfg(debug_assertions)]
             eprintln!("open-svpflow: not enough GPU memory, using the CPU render");
         }
         self.pressure
@@ -1586,6 +1593,7 @@ impl GpuContext {
                 ))
             };
             if queried != CL_SUCCESS || execution_status > 0 {
+                #[cfg(debug_assertions)]
                 eprintln!("open-svpflow: failed to synchronize an OpenCL host transfer");
                 std::process::abort();
             }
@@ -1602,6 +1610,7 @@ impl GpuContext {
             .swap(true, std::sync::atomic::Ordering::AcqRel);
         if first {
             self.host_buffers.clear();
+            #[cfg(debug_assertions)]
             eprintln!("open-svpflow: failed to drain an OpenCL queue, switching to the CPU render");
         }
         false
@@ -2627,6 +2636,7 @@ unsafe fn build_program(
     Ok(program)
 }
 
+#[cfg(debug_assertions)]
 unsafe fn device_name(cl: &OpenCl, device: ClDeviceId) -> String {
     let mut size = 0usize;
     unsafe {

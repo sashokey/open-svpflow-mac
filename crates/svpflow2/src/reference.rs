@@ -1055,6 +1055,7 @@ impl FilterState {
                 && !gpu.cpu_render()
                 && blend.is_none_or(|job| !job.taken() && !gpu.exhausted_since(mark));
             if retry {
+                #[cfg(debug_assertions)]
                 self.fallback_notice.call_once(|| {
                     eprintln!("open-svpflow: GPU render failed, using the CPU render");
                 });

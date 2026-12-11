@@ -384,6 +384,7 @@ unsafe fn collect_state(
     } else {
         None
     };
+    #[cfg(debug_assertions)]
     match gpu.as_ref() {
         Some(g) => eprintln!("open-svpflow: GPU renderer active on {}", g.device_name()),
         None if wanted => {
@@ -423,6 +424,7 @@ unsafe fn collect_state(
         still_cache: std::sync::Mutex::default(),
         layers: std::sync::Mutex::default(),
         image: None,
+        #[cfg(debug_assertions)]
         fallback_notice: std::sync::Once::new(),
         _live: svpflow_host::Live::new(crate::abi::osvp_plugin_stop),
     };
