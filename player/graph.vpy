@@ -161,10 +161,11 @@ def bootstrap(clip, nominal_fps, refresh, payload):
             raise
     if attempt is not None:
         def confirm_frame(n, f):
-            if n == 0:
-                policy.write_graph_report(attempt, {"target_fps": float(target)})
+            policy.write_graph_report(attempt, {"target_fps": float(target)})
             return f
-        output = vs.core.std.ModifyFrame(output, clips=output, selector=confirm_frame)
+        first = output[:1]
+        confirmed = vs.core.std.ModifyFrame(first, clips=first, selector=confirm_frame)
+        output = confirmed if output.num_frames == 1 else confirmed + output[1:]
     return output
 
 

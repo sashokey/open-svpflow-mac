@@ -70,6 +70,35 @@ class GraphTests(unittest.TestCase):
             with output.get_frame(0):
                 self.assertEqual(json.loads(report.read_text()), {"target_fps": 60000 / 1001})
 
+    def test_only_first_stream_frame_requires_a_python_confirmation(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        graph = self.graph["bootstrap"]
+        policy = self.graph["policy"]
+        payload = policy.encode_payload({"schema": 1, "plugins": "/unused", "settings": {},
+                                         "fps": "60", "stream": True, "attempt": 2})
+        for length in (1, 4):
+            with self.subTest(length=length):
+                calls = []
+                def observe(clip, clips, selector):
+                    def confirm(n, f):
+                        calls.append(n)
+                        return selector(n, f)
+                    return vs.core.std.ModifyFrame(clip, clips=clips, selector=confirm)
+                std = Mock(wraps=vs.core.std)
+                std.ModifyFrame = observe
+                host = SimpleNamespace(core=SimpleNamespace(std=std))
+                source = vs.core.std.BlankClip(width=32, height=32, format=vs.YUV420P8, length=length, fpsnum=60)
+                with patch.dict(graph.__globals__, {"vs": host}), patch.object(policy, "write_graph_report") as report:
+                    output = graph(source, 60, 0, payload)
+                    self.assertEqual((output.num_frames, output.fps), (length, Fraction(60)))
+                    report.assert_not_called()
+                    for index in range(length):
+                        with output.get_frame(index) as frame:
+                            self.assertEqual(frame.format.id, vs.YUV420P8)
+                    report.assert_called_once_with(2, {"target_fps": 60.0})
+                    self.assertEqual(calls, [0])
+
     def test_source_size_is_preserved_without_a_fixed_processing_canvas(self):
         for width, height in ((320, 192), (1920, 1080), (3840, 2160)):
             with self.subTest(size=(width, height)):
