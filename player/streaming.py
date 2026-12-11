@@ -28,6 +28,8 @@ from stream_process import (StreamPipeline, prepare_watch_later, producer_comman
 FINAL_PLAYLIST_TIMEOUT = 12
 PLAYLIST_START_TIMEOUT = 24
 KODI_PLAYBACK_TIMEOUT = 15
+KODI_START_TIMEOUT = 18
+KODI_START_ERROR = "Kodi did not start playing the HLS stream. Check the Mac’s local network access."
 INCOMPLETE_STREAM_ERROR = "mpv stopped before it could finish the HLS stream."
 DISPLAY_REFRESH_ROUNDING_TOLERANCE = Fraction(1, 10000)
 
@@ -205,6 +207,9 @@ class StreamOutput:
     final_playlist_deadline: float | None = None
     completed: bool = False
     closed: bool = False
+    urls: tuple[str, ...] = ()
+    viewer_deadline: float | None = None
+    next_probe: float = 0
 
     def playable(self, server):
         exited = self.pipeline.exited
@@ -334,12 +339,16 @@ class StreamSession:
             self.save_watch_later(self.completed_movie())
         urls = self.server.publish(output.generation)
         self.kodi.open(urls[0])
-        if self.sleep_assertion is None or self.sleep_assertion.poll() is not None:
+        output.urls = urls
+        output.viewer_deadline = time.monotonic() + KODI_START_TIMEOUT
+
+    def activate(self, output, *, stopping=False):
+        if not stopping and (self.sleep_assertion is None or self.sleep_assertion.poll() is not None):
             self.sleep_assertion = subprocess.Popen(
                 ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
-        self.urls = urls
+        self.urls = output.urls
         self.offset = output.start if output.start is not None else output.movie.metadata.get("start", 0)
         self.position = self.offset
         self.paused = False
@@ -348,22 +357,64 @@ class StreamSession:
         self.missing_since = None
         self.kodi_error_since = None
         self.next_refresh = 0
-        self.deadline = time.monotonic() + 18
+        self.deadline = output.viewer_deadline
 
-    def poll_candidate(self):
+    def playback_offset(self, urls, deadline):
+        player = self.kodi.player_for(urls, deadline=deadline)
+        return self.kodi.playback(player, deadline=deadline) if player is not None else None
+
+    def probe_candidate(self, output):
+        now = time.monotonic()
+        if now >= output.viewer_deadline:
+            raise RuntimeError(KODI_START_ERROR)
+        if now < output.next_probe:
+            return None
+        output.next_probe = now + 0.4
+        try:
+            return self.playback_offset(output.urls, min(output.next_probe, output.viewer_deadline))
+        except RuntimeError:
+            return None
+
+    def restore_viewer(self):
+        if self.paused or self.current.completed:
+            return
+        try:
+            if self.kodi.player_for(self.urls) is not None:
+                self.missing_since = None
+                return
+        except RuntimeError:
+            pass
+        self.ready = False
+        self.paused = True
+        self.current.close(self.server)
+        self.release_sleep_assertion()
+
+    def poll_candidate(self, *, stopping=False):
         output = self.candidate
         try:
             if not output.playable(self.server):
                 return False
-            self.open_on_kodi(output)
+            if not output.urls:
+                if stopping:
+                    return False
+                self.open_on_kodi(output)
+            if stopping:
+                output.next_probe = 0
+            offset = self.probe_candidate(output)
+            if offset is None:
+                return True
+            self.activate(output, stopping=stopping)
         except (OSError, RuntimeError, ValueError) as error:
             self.candidate = None
             output.close(self.server)
             self.server.retain(self.current.generation, self.viewer_generation)
+            if output.urls:
+                self.restore_viewer()
             self.report_candidate_error(error)
             return False
         previous = self.current
         self.current, self.candidate = output, None
+        self.record_playback(offset)
         if output.ask_id is not None:
             self.pending.pop(0)
         previous.close(self.server)
@@ -388,6 +439,7 @@ class StreamSession:
         if not self.ready:
             if playable:
                 self.open_on_kodi(self.current)
+                self.activate(self.current)
             return
         if self.viewer_generation != self.current.generation and self.server.has_reader(self.current.generation):
             self.viewer_generation = self.current.generation
@@ -397,31 +449,32 @@ class StreamSession:
                 self.server.retain(self.viewer_generation, self.candidate.generation)
         self.refresh_playback()
         if not self.viewer_seen and time.monotonic() > self.deadline:
-            raise RuntimeError("Kodi did not start playing the HLS stream. Check the Mac’s local network access.")
+            raise RuntimeError(KODI_START_ERROR)
 
     def refresh_playback(self, force=False):
         if not self.ready or not self.urls or not force and time.monotonic() < self.next_refresh:
             return
         self.next_refresh = time.monotonic() + 0.4
         try:
-            player = self.kodi.player_for(self.urls, deadline=self.next_refresh)
-            offset = self.kodi.playback(player, deadline=self.next_refresh) if player is not None else None
+            offset = self.playback_offset(self.urls, self.next_refresh)
         except RuntimeError as error:
             if self.viewer_seen:
                 self.handle_kodi_error(error)
             return
         self.kodi_error_since = None
         if offset is not None:
-            self.viewer_seen = True
-            self.missing_since = None
-            duration = self.source_duration()
-            timestamp = self.offset + offset
-            self.position = min(duration, timestamp) if duration else timestamp
-            self.current.movie.viewer_position = self.position
-            self.server.update_position(self.current.generation, offset)
-            return
-        if self.viewer_seen and self.candidate is None:
+            self.record_playback(offset)
+        elif self.viewer_seen and self.candidate is None:
             self.handle_missing_viewer()
+
+    def record_playback(self, offset):
+        self.viewer_seen = True
+        self.missing_since = None
+        duration = self.source_duration()
+        timestamp = self.offset + offset
+        self.position = min(duration, timestamp) if duration else timestamp
+        self.current.movie.viewer_position = self.position
+        self.server.update_position(self.current.generation, offset)
 
     def handle_missing_viewer(self):
         now = time.monotonic()
@@ -515,7 +568,8 @@ class StreamSession:
         self.open_pipeline(None, StreamMovie.from_files(files), ask_id=ask_id)
 
     def stop_viewer(self):
-        if self.urls and (player := self.kodi.player_for(self.urls)) is not None:
+        urls = self.urls + (self.candidate.urls if self.candidate else ())
+        if urls and (player := self.kodi.player_for(urls)) is not None:
             self.kodi.stop(player)
         self.urls = ()
 
@@ -527,6 +581,8 @@ class StreamSession:
     def request_control(self, value):
         action, parameter = control_request(value)
         if action == "stop":
+            if self.candidate is not None and self.candidate.urls:
+                self.poll_candidate(stopping=True)
             self.refresh_playback(force=True)
             try:
                 self.save_watch_later()

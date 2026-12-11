@@ -50,6 +50,45 @@ class StreamLifecycleTests(unittest.TestCase):
         self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
         self.spawn.return_value.player_properties.return_value = None
 
+    def test_replacement_waits_for_playback_of_the_new_url(self):
+        self.stream.replace_movies(["/other.mkv"])
+        self.kodi.player_for.side_effect = lambda urls, **_: 1 if "/g1/" in urls[0] else None
+        self.stream.poll()
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/film.mkv")
+        self.pipeline.close.assert_not_called()
+        self.assertEqual(self.kodi.open.call_count, 2)
+        self.kodi.player_for.side_effect = None
+        self.kodi.playback.return_value = 0
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/other.mkv")
+        self.assertTrue(self.stream.viewer_seen)
+        self.pipeline.close.assert_called_once()
+
+    def test_ack_without_playback_preserves_question_and_previous_queue(self):
+        pending = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,
+                                            "files": ["/other.mkv"]})
+        request = {"action": "replace", "files": [], "ask_id": pending["ask_id"]}
+        self.stream.request_open(request)
+        self.kodi.player_for.return_value = None
+        self.stream.poll()
+        self.clock.return_value += 19
+        self.stream.poll()
+        self.assertIn("Kodi did not start", self.stream.status()["message"])
+        self.clock.return_value += 3
+        self.stream.poll()
+        self.assertFalse(self.stream.stop.is_set())
+        self.assertTrue(self.stream.paused)
+        self.assertEqual(self.stream.snapshot()["ask_id"], pending["ask_id"])
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
+        self.spawn.return_value.close.assert_called_once()
+        self.kodi.player_for.return_value = 1
+        self.stream.request_open(request)
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/other.mkv")
+        self.assertFalse(self.stream.pending)
+
     def test_playback_continues_until_the_new_playlist_and_graph_are_ready(self):
         self.server.playlist_status.side_effect = {"g1": (45, False), "g2": (1, False)}.__getitem__
         result = self.stream.request_open({"action": "replace", "files": ["/other.mkv"], "ask_id": None})
@@ -140,6 +179,7 @@ class StreamLifecycleTests(unittest.TestCase):
 
     def test_seek_without_new_metadata_uses_the_requested_position(self):
         self.stream.current.movie.metadata["start"] = 12
+        self.kodi.playback.return_value = 0
         self.stream.request_control({"action": "seek", "value": 20})
         self.stream.poll()
         self.assertEqual(self.stream.snapshot()["playback"]["position"], 20)
