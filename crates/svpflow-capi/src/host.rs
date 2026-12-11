@@ -500,6 +500,7 @@ pub fn stop() {
 }
 
 struct Plugin {
+    _library: libloading::Library,
     set: Option<unsafe extern "C" fn(usize)>,
     stop: Option<unsafe extern "C" fn()>,
     mask: Option<unsafe extern "C" fn(*const u8, i32, i32) -> i64>,
@@ -1101,49 +1102,59 @@ unsafe extern "system" fn register(
 
 type PluginInit = unsafe extern "system" fn(vs3::Config, vs3::Register, Raw);
 
+impl Plugin {
+    fn load(directory: Option<&std::path::Path>, name: &str) -> Result<(Self, PluginInit), String> {
+        let file = libloading::library_filename(name);
+        let path = directory.map_or_else(|| file.clone().into(), |directory| directory.join(&file));
+        let library = unsafe { libloading::Library::new(&path) }
+            .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
+        let init = *unsafe { library.get::<PluginInit>(b"VapourSynthPluginInit\0") }
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        let plugin = Self {
+            set: unsafe { library.get(b"osvp_plugin_threads\0") }
+                .ok()
+                .map(|symbol| *symbol),
+            stop: unsafe { library.get(b"osvp_plugin_stop\0") }
+                .ok()
+                .map(|symbol| *symbol),
+            mask: unsafe { library.get(b"osvp_plugin_mask\0") }
+                .ok()
+                .map(|symbol| *symbol),
+            unmask: unsafe { library.get(b"osvp_plugin_unmask\0") }
+                .ok()
+                .map(|symbol| *symbol),
+            _library: library,
+        };
+        Ok((plugin, init))
+    }
+}
+
+fn load_functions(
+    directory: Option<&std::path::Path>,
+) -> Result<&'static [(CString, vs3::Create)], String> {
+    static FUNCTIONS: OnceLock<Vec<(CString, vs3::Create)>> = OnceLock::new();
+    let mut plugins = PLUGINS.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(functions) = FUNCTIONS.get() {
+        return Ok(functions);
+    }
+    let loaded = [
+        Plugin::load(directory, "svpflow1_vs")?,
+        Plugin::load(directory, "svpflow2_vs")?,
+    ];
+    let mut functions = Vec::new();
+    for (plugin, init) in loaded {
+        unsafe { init(config, register, (&raw mut functions).cast()) };
+        if let Some(set) = plugin.set {
+            unsafe { set(WANT.load(Ordering::Relaxed)) };
+        }
+        plugins.push(plugin);
+    }
+    Ok(FUNCTIONS.get_or_init(|| functions))
+}
+
 impl Host {
     pub fn new(directory: Option<&std::path::Path>) -> Result<Arc<Self>, String> {
-        static FUNCTIONS: OnceLock<Result<Vec<(CString, vs3::Create)>, String>> = OnceLock::new();
-        let functions = FUNCTIONS.get_or_init(|| {
-            let mut functions = Vec::new();
-            for name in ["svpflow1_vs", "svpflow2_vs"] {
-                let file = libloading::library_filename(name);
-                let path = directory
-                    .map_or_else(|| file.clone().into(), |directory| directory.join(&file));
-                let library = unsafe { libloading::Library::new(&path) }
-                    .map_err(|error| format!("cannot load {}: {error}", path.display()))?;
-                let init = *unsafe { library.get::<PluginInit>(b"VapourSynthPluginInit\0") }
-                    .map_err(|error| format!("{}: {error}", path.display()))?;
-                unsafe { init(config, register, (&raw mut functions).cast()) };
-                let set =
-                    unsafe { library.get::<unsafe extern "C" fn(usize)>(b"osvp_plugin_threads\0") }
-                        .ok()
-                        .map(|symbol| *symbol);
-                let stop = unsafe { library.get::<unsafe extern "C" fn()>(b"osvp_plugin_stop\0") }
-                    .ok()
-                    .map(|symbol| *symbol);
-                let mask = unsafe { library.get(b"osvp_plugin_mask\0") }
-                    .ok()
-                    .map(|symbol| *symbol);
-                let unmask = unsafe { library.get(b"osvp_plugin_unmask\0") }
-                    .ok()
-                    .map(|symbol| *symbol);
-                if let Some(set) = set {
-                    unsafe { set(WANT.load(Ordering::Relaxed)) };
-                }
-                PLUGINS
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(Plugin {
-                        set,
-                        stop,
-                        mask,
-                        unmask,
-                    });
-                std::mem::forget(library);
-            }
-            Ok(functions)
-        });
+        let functions = load_functions(directory)?;
         Ok(Arc::new(Self {
             info: CoreInfo {
                 version: vs3::LATER_REQUESTS.as_ptr(),
@@ -1153,7 +1164,7 @@ impl Host {
                 max_framebuffer: 0,
                 used_framebuffer: 0,
             },
-            functions: functions.as_ref().map_err(Clone::clone)?,
+            functions,
         }))
     }
 
@@ -1549,4 +1560,19 @@ fn table() -> ConstRaw {
         })
         .as_ptr()
         .cast()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Host;
+    use std::path::Path;
+
+    #[test]
+    fn plugin_load_retries_with_the_new_directory_after_failure() {
+        for directory in ["missing-plugins-first", "missing-plugins-second"] {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);
+            let error = Host::new(Some(&path)).err().unwrap();
+            assert!(error.contains(directory), "{error}");
+        }
+    }
 }
