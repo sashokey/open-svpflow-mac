@@ -63,8 +63,45 @@ class StreamLifecycleTests(unittest.TestCase):
         self.clock.return_value += 1
         self.stream.poll()
         self.assertEqual(self.stream.current.movie.path, "/other.mkv")
-        self.assertTrue(self.stream.viewer_seen)
+        self.assertEqual(self.stream.phase, streaming.PlaybackPhase.PLAYING)
         self.pipeline.close.assert_called_once()
+
+    def test_status_is_repeatable_until_the_error_response_is_delivered(self):
+        self.stream.replace_movies(["/other.mkv"])
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        first = self.stream.status()
+        self.assertFalse(first["ok"])
+        self.assertEqual(self.stream.status(), first)
+        self.stream.acknowledge_status(first)
+        self.assertTrue(self.stream.status()["ok"])
+
+    def test_observing_status_never_contacts_kodi_or_advances_the_queue(self):
+        self.reach_queue_boundary()
+        self.clock.return_value += 1
+        self.kodi.player_for.reset_mock()
+        self.stream.status()
+        self.kodi.player_for.assert_not_called()
+        self.assertEqual(self.spawn.call_count, 1)
+
+    def test_playback_phase_changes_only_when_the_viewer_is_confirmed(self):
+        self.assertEqual(self.stream.phase.name, "PLAYING")
+        self.stream.request_control({"action": "pause", "value": True})
+        self.assertEqual(self.stream.phase.name, "PAUSED")
+        self.stream.request_control({"action": "pause", "value": False})
+        self.kodi.player_for.return_value = None
+        self.stream.poll()
+        self.assertEqual(self.stream.phase.name, "PAUSED")
+        self.kodi.player_for.return_value = 1
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.assertEqual(self.stream.phase.name, "PLAYING")
+
+    def test_appending_during_seek_does_not_duplicate_the_file(self):
+        self.stream.request_control({"action": "seek", "value": 20})
+        self.stream.request_open({"action": "append", "files": ["/last.mkv"], "ask_id": None})
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv", "/last.mkv"])
 
     def test_ack_without_playback_preserves_question_and_previous_queue(self):
         pending = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,
@@ -87,7 +124,7 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.request_open(request)
         self.stream.poll()
         self.assertEqual(self.stream.current.movie.path, "/other.mkv")
-        self.assertFalse(self.stream.pending)
+        self.assertFalse(self.stream.queue.pending)
 
     def test_playback_continues_until_the_new_playlist_and_graph_are_ready(self):
         self.server.playlist_status.side_effect = {"g1": (45, False), "g2": (1, False)}.__getitem__
@@ -124,6 +161,7 @@ class StreamLifecycleTests(unittest.TestCase):
         failure = self.stream.status()
         self.assertFalse(failure["ok"])
         self.assertIn("mpv stopped", failure["message"])
+        self.stream.acknowledge_status(failure)
         self.assertEqual(self.stream.status(), pending)
         self.assertFalse(self.saved.exists())
         self.pipeline.close.assert_not_called()
@@ -273,7 +311,9 @@ class StreamLifecycleTests(unittest.TestCase):
     def test_automatic_spawn_failure_is_reported_once_and_preserves_the_queue(self):
         self.spawn.side_effect = OSError("mpv unavailable")
         self.finish_current_movie()
-        self.assertEqual(self.stream.status()["message"], "mpv unavailable")
+        failure = self.stream.status()
+        self.assertEqual(failure["message"], "mpv unavailable")
+        self.stream.acknowledge_status(failure)
         self.clock.return_value += 2
         self.stream.poll()
         self.assertTrue(self.stream.status()["ok"])
@@ -387,7 +427,7 @@ class StreamLifecycleTests(unittest.TestCase):
     def test_failed_watch_later_write_retires_only_the_candidate(self):
         candidate = self.spawn.return_value
         self.stream.replace_movies(["/other.mkv"])
-        with patch("streaming.write_watch_later", side_effect=OSError("disk full")):
+        with patch("stream_state.write_watch_later", side_effect=OSError("disk full")):
             self.stream.poll()
         self.assertEqual(self.stream.status()["message"], "disk full")
         candidate.close.assert_called_once()

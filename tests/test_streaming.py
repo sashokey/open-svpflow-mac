@@ -6,7 +6,8 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "player"))
 import application
 import settings_api
-from streaming import StreamMovie, StreamOutput, StreamSession
+from stream_state import PlaybackPhase, ResumeStore, StreamMovie
+from streaming import StreamOutput, StreamSession
 
 
 class StreamSettingsTests(unittest.TestCase):
@@ -294,6 +295,7 @@ class StreamControlTests(unittest.TestCase):
         stream.current = StreamOutput(movie or StreamMovie("/movie.mkv"), pipeline, generation)
         stream.candidate = None
         stream.candidate_error = None
+        stream.phase = PlaybackPhase.PLAYING
         return stream
 
     def test_seek_validation_rejects_nonfinite_positions_before_ipc(self):
@@ -312,7 +314,6 @@ class StreamControlTests(unittest.TestCase):
         from unittest.mock import Mock
 
         stream = self.session(Mock(rate=Fraction(60)), StreamMovie("/movie.mkv", metadata={"duration": 900}))
-        stream.paused = False
         stream.open_pipeline = Mock()
         stream.snapshot = Mock(return_value={"ok": True})
         self.assertEqual(stream.request_control({"action": "seek", "value": 700}), {"ok": True})
@@ -322,7 +323,7 @@ class StreamControlTests(unittest.TestCase):
         from unittest.mock import Mock
 
         stream = self.session(Mock(rate=Fraction(60)), StreamMovie("/movie.mkv", metadata={"duration": 900}))
-        stream.ready, stream.paused, stream.position = True, False, 120
+        stream.position = 120
         stream.server = Mock()
         assertion = Mock()
         assertion.poll.return_value = None
@@ -357,8 +358,7 @@ class StreamControlTests(unittest.TestCase):
             "options/start": "600", "duration": 900,
         }.get(name, default)
         stream = self.session(pipeline, StreamMovie("/movies/film.mkv"), generation="g2")
-        stream.offset, stream.ready, stream.viewer_seen = 600, False, False
-        stream.paused = False
+        stream.offset, stream.phase = 600, PlaybackPhase.BUFFERING
         stream.sleep_assertion = None
         stream.viewer_generation = "g1"
         stream.stop = Mock()
@@ -374,7 +374,7 @@ class StreamControlTests(unittest.TestCase):
             ["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        self.assertTrue(stream.ready)
+        self.assertEqual(stream.phase, PlaybackPhase.OPENING)
         stream.kodi.open.assert_called_once_with("http://mac/g2/open.strm")
         pipeline.player_properties.return_value.command.assert_not_called()
         stream.server.has_reader.return_value = True
@@ -393,7 +393,8 @@ class StreamControlTests(unittest.TestCase):
             stream.server = Mock()
             stream.viewer_generation = "g1"
             stream.runtime = {"mpv": "mpv"}
-            stream.profile = stream.watch_later = stream.environment = {}
+            stream.environment = {}
+            stream.resume = ResumeStore({})
             with (patch("streaming.load_document", return_value={}),
                   patch("streaming.producer_command", return_value=[]),
                   patch("streaming.StreamPipeline", side_effect=OSError("mpv unavailable"))):
@@ -409,7 +410,8 @@ class StreamControlTests(unittest.TestCase):
 
         movie = StreamMovie("/movies/film.mkv", queue=["/movies/next.mkv"])
         stream = self.session(Mock(finished=True), movie)
-        stream.ready, stream.urls, stream.viewer_seen = True, ("http://mac/film",), True
+        stream.urls = ("http://mac/film",)
+        stream.current.movie.viewer_position = 1
         stream.position, stream.offset = 1, 0
         stream.next_refresh, stream.missing_since = 0, time.monotonic() - 2
         stream.server = Mock()
@@ -432,11 +434,10 @@ class StreamControlTests(unittest.TestCase):
         from unittest.mock import Mock
 
         stream = self.session(Mock(exited=False))
-        stream.ready, stream.viewer_seen, stream.deadline = True, False, 0
+        stream.phase, stream.deadline = PlaybackPhase.OPENING, 0
         stream.viewer_generation = "g1"
         stream.server = Mock()
         stream.server.playlist_status.return_value = (3.0, False)
-        stream.paused = False
         stream.stop = Mock()
         stream.stop.is_set.return_value = False
         stream.refresh_playback = Mock()
@@ -448,7 +449,6 @@ class StreamControlTests(unittest.TestCase):
 
         stream = self.session(Mock(exited=True, finished=True))
         stream.viewer_generation = "g1"
-        stream.ready, stream.viewer_seen, stream.paused = True, True, False
         stream.stop = Mock()
         stream.stop.is_set.return_value = False
         stream.server = Mock()

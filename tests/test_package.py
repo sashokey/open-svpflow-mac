@@ -30,6 +30,9 @@ class PackageTests(unittest.TestCase):
         for pattern in metadata["license-files"]:
             self.assertTrue(any(p.is_file() for p in root.glob(pattern)), pattern)
 
+    def test_stream_state_is_shipped_with_the_session(self):
+        self.assertIn("player/stream_state.py", module.PAYLOAD)
+
     def test_release_payload_contains_the_hls_backend_and_existing_files(self):
         self.assertIn("player/kodi.py", module.PAYLOAD)
         self.assertFalse([name for name in module.PAYLOAD if not (root / name).is_file()])

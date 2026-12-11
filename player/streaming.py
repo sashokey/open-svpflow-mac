@@ -21,8 +21,8 @@ from launch import runtime_environment
 from media_server import MediaServer
 from policy import source_rate
 from settings_api import MAX_STREAM_FPS, load_document, stream_profile
-from stream_process import (StreamPipeline, prepare_watch_later, producer_command, require_graph_output,
-                            track_metadata, watch_later_file, watch_later_preferences, write_watch_later)
+from stream_process import StreamPipeline, producer_command, require_graph_output, watch_later_preferences
+from stream_state import PlaybackPhase, ResumeStore, StreamMovie, StreamQueue
 
 
 FINAL_PLAYLIST_TIMEOUT = 12
@@ -153,55 +153,6 @@ def resolve_stream_display(kodi, profile):
 
 
 @dataclass
-class StreamMovie:
-    path: str
-    queue: list[str] = field(default_factory=list)
-    audio: int | str = "auto"
-    subtitle: int | str = "auto"
-    external_subtitles: tuple[str, ...] = ()
-    requested_subtitle: str | None = None
-    viewer_position: float | None = None
-    metadata: dict = field(default_factory=dict)
-    profile: dict = field(default_factory=dict)
-    display_match: dict | None = None
-
-    @classmethod
-    def from_files(cls, files):
-        path, *queue = files
-        return cls(path, queue)
-
-    def with_track(self, action, value):
-        if action == "add-subtitle":
-            paths = self.external_subtitles
-            if value not in paths:
-                paths += (value,)
-            return replace(self, external_subtitles=paths, subtitle="auto", requested_subtitle=value)
-        if action == "subtitle":
-            return replace(self, subtitle=value, requested_subtitle=None)
-        return replace(self, **{action: value})
-
-    def read_tracks(self, properties):
-        self.metadata = track_metadata(properties, Path(self.path).name)
-        for kind, name, option in (("audio", "audio", "aid"), ("sub", "subtitle", "sid")):
-            selected = next((track["id"] for track in self.metadata["tracks"]
-                             if track["type"] == kind and track["selected"]), None)
-            if selected is None:
-                configured = properties.get("options/" + option)
-                if configured is False or configured == "no":
-                    selected = "no"
-            if selected is not None:
-                setattr(self, name, selected)
-
-    def update_paused_tracks(self, action, value):
-        if action == "add-subtitle":
-            return
-        kind = "audio" if action == "audio" else "sub"
-        for track in self.metadata.get("tracks", []):
-            if track["type"] == kind:
-                track["selected"] = track["id"] == value
-
-
-@dataclass
 class StreamOutput:
     movie: StreamMovie
     pipeline: StreamPipeline
@@ -257,11 +208,11 @@ class StreamSession:
         self.state = Path(startup["state"])
         self.resources = Path(startup["resources"])
         self.runtime = startup["runtime"]
-        self.watch_later = startup.get("watch_later", {})
+        self.resume = ResumeStore(startup.get("watch_later", {}))
         self.environment = runtime_environment(self.runtime["vsscript"], config_root=directory / "configuration")
         self.environment["OPEN_SVPFLOW_GRAPH_DIR"] = str(directory)
         self.stop = threading.Event()
-        self.pending = []
+        self.queue = StreamQueue()
         self.sequence = 0
         self.current = None
         self.candidate = None
@@ -271,10 +222,8 @@ class StreamSession:
         self.urls = ()
         self.position = 0.0
         self.offset = 0.0
-        self.ready = False
-        self.viewer_seen = False
+        self.phase = PlaybackPhase.BUFFERING
         self.missing_since = None
-        self.paused = False
         profile = startup["profile"]
         self.kodi = KodiClient(profile["kodi_host"])
         movie = StreamMovie.from_files(startup["files"])
@@ -286,25 +235,16 @@ class StreamSession:
             self.close()
             raise
 
-    def save_watch_later(self, complete=False, *, preferences=None):
-        movie = self.current.movie
-        complete = complete or self.current.completed
-        if complete or movie.viewer_position is not None:
-            write_watch_later(self.watch_later if preferences is None else preferences,
-                              movie.path, movie.viewer_position, movie.audio, movie.subtitle, complete=complete)
+    @property
+    def paused(self):
+        return self.phase is PlaybackPhase.PAUSED
+
+    def save_watch_later(self, complete=False):
+        self.resume.save(self.current, complete)
 
     def completed_movie(self):
         return (self.current.pipeline.finished and self.server.playlist_status(self.current.generation)[1] and
                 self.reached_source_end())
-
-    def prepare_resume(self, movie, start):
-        preferences = self.watch_later if start is None else dict(self.watch_later, resume=False)
-        private = prepare_watch_later(preferences, movie.path, self.directory / f"resume-{self.sequence}")
-        if self.current is not None and preferences.get("resume", True):
-            original = watch_later_file(preferences, self.current.movie.path)
-            if original is not None and original == watch_later_file(preferences, movie.path):
-                self.save_watch_later(self.completed_movie(), preferences=private)
-        return private
 
     def start_producer(self, generation, movie, start, preferences):
         address = self.directory / f"p{self.sequence}.sock"
@@ -330,7 +270,8 @@ class StreamSession:
             movie = replace(self.current.movie)
         self.sequence += 1
         generation = f"g{self.sequence}"
-        preferences = self.prepare_resume(movie, start)
+        directory = self.directory / f"resume-{self.sequence}"
+        preferences = self.resume.prepare(movie, start, directory, self.current, self.completed_movie)
         try:
             pipeline = self.start_producer(generation, movie, start, preferences)
         except (OSError, ValueError, RuntimeError):
@@ -360,9 +301,7 @@ class StreamSession:
         self.urls = output.urls
         self.offset = output.start if output.start is not None else output.movie.metadata.get("start", 0)
         self.position = self.offset
-        self.paused = False
-        self.ready = True
-        self.viewer_seen = False
+        self.phase = PlaybackPhase.OPENING
         self.missing_since = None
         self.kodi_error_since = None
         self.next_refresh = 0
@@ -393,10 +332,14 @@ class StreamSession:
                 return
         except RuntimeError:
             pass
-        self.ready = False
-        self.paused = True
-        self.current.close(self.server)
-        self.release_sleep_assertion()
+        self.suspend()
+
+    def suspend(self):
+        self.phase = PlaybackPhase.PAUSED
+        try:
+            self.current.close(self.server)
+        finally:
+            self.release_sleep_assertion()
 
     def poll_candidate(self, *, stopping=False):
         output = self.candidate
@@ -425,17 +368,15 @@ class StreamSession:
         self.current, self.candidate = output, None
         self.record_playback(offset)
         if output.ask_id is not None:
-            self.pending.pop(0)
+            self.queue.acknowledge(output.ask_id)
         previous.close(self.server)
         self.server.retain(output.generation, self.viewer_generation)
         return True
 
     def report_candidate_error(self, error):
-        self.candidate_error = str(error)
+        self.candidate_error = {"ok": False, "status": "error", "message": str(error)}
         if self.current.completed:
-            self.ready = False
-            self.paused = True
-            self.release_sleep_assertion()
+            self.suspend()
 
     def poll(self):
         if self.stop.is_set():
@@ -445,7 +386,7 @@ class StreamSession:
         if self.paused:
             return
         playable = self.current.playable(self.server)
-        if not self.ready:
+        if self.phase is PlaybackPhase.BUFFERING:
             if playable:
                 self.open_on_kodi(self.current)
                 self.activate(self.current)
@@ -458,31 +399,33 @@ class StreamSession:
                 self.server.retain(self.viewer_generation, self.candidate.generation)
         if self.refresh_playback() is False:
             self.handle_missing_viewer()
-        if not self.viewer_seen and time.monotonic() > self.deadline:
+        if self.phase is PlaybackPhase.OPENING and time.monotonic() > self.deadline:
             raise RuntimeError(KODI_START_ERROR)
 
     def refresh_playback(self, force=False):
-        if not self.ready or not self.urls or not force and time.monotonic() < self.next_refresh:
+        if self.phase not in (PlaybackPhase.OPENING, PlaybackPhase.PLAYING) or not self.urls:
+            return
+        if not force and time.monotonic() < self.next_refresh:
             return
         self.next_refresh = time.monotonic() + 0.4
         try:
             offset = self.playback_offset(self.urls, self.next_refresh)
         except RuntimeError as error:
-            if self.viewer_seen:
+            if self.phase is PlaybackPhase.PLAYING:
                 self.handle_kodi_error(error)
             return
         self.kodi_error_since = None
         if offset is not None:
             self.record_playback(offset)
             return True
-        if self.viewer_seen and self.candidate is None:
+        if self.phase is PlaybackPhase.PLAYING and self.candidate is None:
             if self.missing_since is None:
                 self.missing_since = time.monotonic()
             return False
         return None
 
     def record_playback(self, offset):
-        self.viewer_seen = True
+        self.phase = PlaybackPhase.PLAYING
         self.missing_since = None
         duration = self.source_duration()
         timestamp = self.offset + offset
@@ -525,14 +468,14 @@ class StreamSession:
 
     def reached_source_end(self):
         duration = self.source_duration()
-        return self.viewer_seen and duration > 0 and self.position >= duration - 3
+        return self.current.movie.viewer_position is not None and duration > 0 and self.position >= duration - 3
 
     def status(self):
-        if self.candidate_error is not None:
-            message, self.candidate_error = self.candidate_error, None
-            return {"ok": False, "status": "error", "message": message}
-        self.refresh_playback()
-        return self.snapshot()
+        return self.candidate_error or self.snapshot()
+
+    def acknowledge_status(self, response):
+        if response is self.candidate_error:
+            self.candidate_error = None
 
     def snapshot(self):
         duration = self.source_duration()
@@ -546,33 +489,19 @@ class StreamSession:
                                    "sent_mbps": self.server.delivery_mbps(self.current.generation)}}
         if movie.display_match is not None:
             playback["display_match"] = movie.display_match
-        status = "started" if self.viewer_seen and self.candidate is None else "starting"
+        started = self.phase in (PlaybackPhase.PLAYING, PlaybackPhase.PAUSED)
+        status = "started" if started and self.candidate is None else "starting"
         result = {"ok": True, "status": status, "after_start": "keep_open", "output": "hls", "playback": playback}
-        if self.pending and self.candidate is None:
-            result.update(status="ask", files=self.pending[0][1], ask_id=self.pending[0][0])
+        if self.candidate is None:
+            result.update(self.queue.question())
         return result
 
     def request_open(self, request):
-        action, files, ask_id = request["action"], request["files"], request["ask_id"]
-        if ask_id is not None:
-            if self.candidate is not None and self.candidate.ask_id == ask_id:
-                raise RuntimeError("The selected movie is still being prepared.")
-            if not self.pending or self.pending[0][0] != ask_id:
-                return dict(self.snapshot(), stale_ask=True)
-            _, files = self.pending[0]
-        if action == "auto":
-            action = request["preference"]
-        if action == "ask":
-            self.pending.append((uuid4().hex, files))
-        if action == "append":
-            self.current.movie.queue.extend(files)
-            if self.candidate is not None and self.candidate.start is None:
-                self.candidate.movie.queue.extend(files)
-        if action == "replace" and files:
-            self.replace_movies(files, ask_id=ask_id)
-        elif ask_id is not None:
-            self.pending.pop(0)
-        return self.snapshot()
+        accepted = self.queue.apply(request, self.current.movie, self.candidate, self.replace_movies)
+        result = self.snapshot()
+        if not accepted:
+            result["stale_ask"] = True
+        return result
 
     def replace_movies(self, files, *, ask_id=None):
         self.open_pipeline(None, StreamMovie.from_files(files), ask_id=ask_id)
@@ -604,12 +533,7 @@ class StreamSession:
             if parameter and not self.paused:
                 self.refresh_playback(force=True)
                 self.stop_viewer()
-                self.ready = False
-                self.paused = True
-                try:
-                    self.current.close(self.server)
-                finally:
-                    self.release_sleep_assertion()
+                self.suspend()
                 self.save_watch_later()
             elif not parameter and self.paused:
                 if self.current.completed and self.current.movie.queue:
@@ -691,6 +615,7 @@ def serve(directory):
                             failure = str(error)
                     with contextlib.suppress(OSError):
                         connection.sendall((json.dumps(result, allow_nan=False, ensure_ascii=False) + "\n").encode())
+                        stream.acknowledge_status(result)
     except (OSError, RuntimeError, ValueError) as error:
         failure = str(error)
     finally:
