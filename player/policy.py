@@ -43,13 +43,7 @@ def read_settings(path):
         need(stat.S_ISREG(os.fstat(stream.fileno()).st_mode), "Settings must be a regular file")
         data = stream.read(65537)
     need(0 < len(data) <= 65536, "Settings must contain at most 65536 bytes")
-    def pairs(items):
-        result = {}
-        for key, value in items:
-            need(key not in result, "Duplicate settings key")
-            result[key] = value
-        return result
-    return validate_settings(json.loads(data.decode("utf-8"), object_pairs_hook=pairs))
+    return validate_settings(settings_api.decode_saved_settings(data))
 
 
 def plugin_paths(directory):

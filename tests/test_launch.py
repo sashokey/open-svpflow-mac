@@ -59,6 +59,18 @@ class LaunchTests(unittest.TestCase):
                 self.assertEqual(launch.main(self.plugin_options + ["--settings", str(configuration), "--", "memory://fixture"]), 0)
             self.assertTrue(any(arg.startswith("--vf-add=") for arg in run.call_args.args[0]))
 
+    def test_cli_migrates_all_retired_shader_profiles_at_file_load(self):
+        import policy
+        for settings in ({"schema": 2, "fi_shader": 90}, {"schema": 1, "native": {"smooth": {"algo": 99}}},
+                         {"schema": 2, "native": {"smooth": {"algo": 100}}}):
+            with self.subTest(settings=settings):
+                configuration = self.plugins / "profile.json"
+                configuration.write_text(json.dumps(settings))
+                loaded = policy.read_settings(configuration)
+                options = policy.engine_options(loaded, 24, 48, 8)
+                self.assertEqual(json.loads(options["smooth"])["algo"], 23)
+                self.assertEqual(json.loads(configuration.read_text()), settings)
+
     def test_multiple_sources_form_one_ordered_external_playlist(self):
         with tempfile.TemporaryDirectory() as directory:
             first = Path(directory) / "first movie.mkv"

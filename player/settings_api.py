@@ -201,6 +201,10 @@ def load_document(path=None):
 
 def decode_document(raw):
     engine.need(0 < len(raw) <= MAX_DOCUMENT_SIZE, "Settings document is too large or empty")
+    return normalize_document(decode_saved_settings(raw))
+
+
+def decode_saved_settings(raw):
     def pairs(items):
         result = {}
         for key, item in items:
@@ -209,7 +213,7 @@ def decode_document(raw):
         return result
     document = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
     _upgrade_retired_shaders(document)
-    return normalize_document(document)
+    return document
 
 
 def _upgrade_retired_shaders(document):
@@ -220,7 +224,10 @@ def _upgrade_retired_shaders(document):
     if type(document) is not dict:
         return
     legacy = document.get("legacy")
-    profiles = [(document.get("interpolation"), "fi_shader")] if document.get("schema") == 2 else [(document, "shader")]
+    if document.get("schema") == 2:
+        profiles = [(document.get("interpolation", document), "fi_shader")]
+    else:
+        profiles = [(document, "shader")]
     if type(legacy) is dict:
         profiles.extend([(legacy.get("controls"), "fi_shader"), (legacy.get("settings"), "shader")])
     for profile, key in profiles:
