@@ -448,23 +448,17 @@ fn select(plan: &RecalcPlan, block: usize, luma: &[u32], chroma: &[u32], average
                 let row = 1 + ((vy - min_y) * ww) as usize;
                 let dy = py - vy;
                 let dy2 = dy.wrapping_mul(dy);
-                let mut luma_x = min_x;
                 for vx in min_x..=max_x {
                     let dx = px - vx;
                     let mut cost = lambda.wrapping_mul(dx.wrapping_mul(dx).wrapping_add(dy2)) >> 8;
                     if cost >= min_cost {
                         continue;
                     }
-                    let at = if plan.pel == 1 { luma_x } else { vx };
-                    if plan.pel == 1 {
-                        luma_x += 1;
-                    }
-                    let sad = value(row + (at - min_x) as usize).0;
+                    let (sad, sad_uv) = value(row + (vx - min_x) as usize);
                     cost = cost.wrapping_add(penalty(sad));
                     if cost >= min_cost {
                         continue;
                     }
-                    let sad_uv = value(row + (vx - min_x) as usize).1;
                     cost = cost.wrapping_add(penalty(sad_uv));
                     if cost >= min_cost {
                         continue;
@@ -725,5 +719,30 @@ impl Field {
         plan.shift = self.chroma_shift.0;
         plan.fast_flags = settings.fast.gpu_flags();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refinement_keeps_luma_and_chroma_at_the_same_position_after_pruning() {
+        let mut record = Record::new((0, 0), 2, 256, BAD);
+        record.window = (-3, 3, 0, 0);
+        let luma = [2, 16, 16, 0, 2, 16, 16, 16];
+        let mut plan = RecalcPlan {
+            records: record.pack().unwrap().to_vec(),
+            slots: luma.len(),
+            ..RecalcPlan::default()
+        };
+        for pel in [1, 2, 4] {
+            plan.pel = pel;
+            let chroma = [0; 8];
+            assert_eq!(select(&plan, 0, &luma, &chroma, 7), [-1, 0, 0, 7]);
+            let mut covered = chroma;
+            covered[3] = 2;
+            assert_eq!(select(&plan, 0, &luma, &covered, 7), [0, 0, 2, 7]);
+        }
     }
 }

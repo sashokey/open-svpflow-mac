@@ -2329,20 +2329,17 @@ void recalc(__global const uchar *sy, __global const uchar *su, __global const u
             for (int vy = min_y; vy <= max_y; vy++) {
                 int dy = py - vy;
                 uint dy2 = (uint)dy * (uint)dy;
-                int luma_x = min_x;
                 for (int vx = min_x; vx <= max_x; vx++) {
                     int dx = px - vx;
                     int cost = (int)((uint)lambda * ((uint)dx * (uint)dx + dy2)) >> 8;
                     if (cost >= min_cost) continue;
-                    int at = pel == 1 ? luma_x : vx;
-                    if (pel == 1) luma_x++;
 #if SATD && defined(SAD_GATED_SATD)
                     uint cand_raw = 0;
-                    uint sad_u = tile_cost4_gated(sy0, sy1, sy2, sy3, ry, lry, subpel(p[12], pry, p[14], pel, ref_x + at, ref_y + vy), pry, best_raw, &cand_raw);
+                    uint sad_u = tile_cost4_gated(sy0, sy1, sy2, sy3, ry, lry, subpel(p[12], pry, p[14], pel, ref_x + vx, ref_y + vy), pry, best_raw, &cand_raw);
                     if (sad_u == 2147483647u) continue;
                     int sad = (int)sad_u;
 #else
-                    int sad = LUMA(at, vy);
+                    int sad = LUMA(vx, vy);
 #endif
                     cost = (int)((uint)cost + (uint)sad + (uint)(((int)((uint)pnew * (uint)sad)) >> 8));
                     if (cost >= min_cost) continue;
@@ -2538,17 +2535,15 @@ void recalc(__global const uchar *sy, __global const uchar *su, __global const u
                 int row = 1 + (vy - min_y) * ww;
                 int dy = py - vy;
                 uint dy2 = (uint)dy * (uint)dy;
-                int luma_x = min_x;
                 for (int vx = min_x; vx <= max_x; vx++) {
                     int dx = px - vx;
                     int cost = (int)(lambda * ((uint)dx * (uint)dx + dy2)) >> 8;
                     if (cost >= min_cost) continue;
-                    int at = pel == 1 ? luma_x : vx;
-                    if (pel == 1) luma_x++;
-                    int sad = LUMA(row + (at - min_x));
+                    int slot = row + (vx - min_x);
+                    int sad = LUMA(slot);
                     cost = (int)((uint)cost + (uint)sad + (uint)(((int)((uint)pnew * (uint)sad)) >> 8));
                     if (cost >= min_cost) continue;
-                    int uv = CHROMA(row + (vx - min_x));
+                    int uv = CHROMA(slot);
                     cost = (int)((uint)cost + (uint)uv + (uint)(((int)((uint)pnew * (uint)uv)) >> 8));
                     if (cost >= min_cost) continue;
                     bx = vx;
