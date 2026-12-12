@@ -97,10 +97,13 @@ class KodiClient:
         for item in self.call("Player.GetActivePlayers", deadline=deadline):
             if item.get("type") == "video":
                 player = item["playerid"]
-                result = self.call("Player.GetItem", {"playerid": player, "properties": ["file"]}, deadline=deadline)
-                if result.get("item", {}).get("file") in urls:
+                if self.player_matches(player, urls, deadline=deadline):
                     return player
         return None
+
+    def player_matches(self, player, urls, *, deadline=None):
+        result = self.call("Player.GetItem", {"playerid": player, "properties": ["file"]}, deadline=deadline)
+        return result.get("item", {}).get("file") in urls
 
     def playback(self, player, *, deadline=None):
         result = self.call("Player.GetProperties", {"playerid": player, "properties": ["time"]}, deadline=deadline)

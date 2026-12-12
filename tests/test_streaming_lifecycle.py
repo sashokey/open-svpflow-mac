@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "player"))
 import settings_api
 import streaming
+from kodi import KodiClient
 from stream_process import StreamPipeline, watch_later_file
 
 
@@ -118,6 +119,44 @@ class StreamLifecycleTests(unittest.TestCase):
         self.stream.poll()
         self.assertEqual(self.stream.current.movie.path, "/other.mkv")
         self.assertIn("start=51.500000\n", self.saved.read_text())
+
+    def switch_during_clock_read(self, before, after):
+        active_url = before
+
+        def reply(method, params=None, *, deadline=None):
+            nonlocal active_url
+            if method == "Player.Open":
+                self.assertEqual(params["item"]["file"], self.server.publish("g2")[0])
+                return "OK"
+            if method == "Player.GetActivePlayers":
+                return [{"type": "video", "playerid": 1}]
+            if method == "Player.GetItem":
+                return {"item": {"file": active_url}}
+            self.assertEqual(method, "Player.GetProperties")
+            active_url = after
+            return {"time": {"hours": 0, "minutes": 0, "seconds": 0, "milliseconds": 0}}
+
+        client = object.__new__(KodiClient)
+        client.response_ms = 1
+        client.call = reply
+        self.stream.kodi = client
+        self.stream.replace_movies(["/other.mkv"])
+        self.clock.return_value += 1
+        self.stream.poll()
+
+    def test_clock_from_the_new_url_cannot_reset_the_previous_resume_position(self):
+        self.switch_during_clock_read(self.stream.urls[0], self.server.publish("g2")[0])
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/other.mkv")
+        self.assertEqual(self.stream.position, 0)
+        self.assertIn("start=42.500000\n", self.saved.read_text())
+
+    def test_clock_from_the_previous_url_cannot_confirm_the_new_movie(self):
+        self.switch_during_clock_read(self.server.publish("g2")[0], self.stream.urls[0])
+        self.assertEqual(self.stream.current.movie.path, "/film.mkv")
+        self.assertIsNotNone(self.stream.candidate)
+        self.pipeline.close.assert_not_called()
 
     def test_ack_without_playback_preserves_question_and_previous_queue(self):
         pending = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,

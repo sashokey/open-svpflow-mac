@@ -311,7 +311,13 @@ class StreamSession:
 
     def playback_offset(self, urls, deadline):
         player = self.kodi.player_for(urls, deadline=deadline)
-        return self.kodi.playback(player, deadline=deadline) if player is not None else None
+        if player is None:
+            return None
+        offset = self.kodi.playback(player, deadline=deadline)
+        switching = self.candidate is not None and bool(self.candidate.urls)
+        if switching and not self.kodi.player_matches(player, urls, deadline=deadline):
+            return None
+        return offset
 
     def probe_candidate(self, output):
         now = time.monotonic()
