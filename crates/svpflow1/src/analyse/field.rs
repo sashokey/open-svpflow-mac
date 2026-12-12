@@ -78,26 +78,11 @@ pub(crate) struct SearchSettings {
     pub(crate) pnbour: i32,
     pub(crate) preverse: i32,
     pub(crate) bad_sad: i32,
-    pub(crate) bad_range: i32,
+    pub(crate) wide_search: bool,
     pub(crate) try_many: bool,
     pub(crate) exact: bool,
     pub(crate) flags: i32,
     pub(crate) fast: FastOpts,
-}
-
-impl SearchSettings {
-    pub(crate) fn wide_search(&self, extent: i32) -> Option<(SearchType, i32)> {
-        let radius = self.bad_range.saturating_abs().min(extent);
-        if radius <= 0 {
-            return None;
-        }
-        let algorithm = if self.bad_range > 0 {
-            SearchType::Umh
-        } else {
-            SearchType::Exhaustive
-        };
-        Some((algorithm, radius))
-    }
 }
 
 pub(crate) type VectorOutput<'o> = &'o mut [u32];
@@ -629,9 +614,7 @@ impl Field {
         let levels_ok =
             |mask: i32, shift: i32| self.level >= level_floor(settings.flags, mask, shift);
         settings.try_many = settings.try_many && levels_ok(0x60, 5);
-        if !levels_ok(0x0C, 2) {
-            settings.bad_range = 0;
-        }
+        settings.wide_search &= levels_ok(0x0C, 2);
         if self.smallest {
             self.vectors.fill(Mv::default());
             self.set_order(None);
@@ -699,8 +682,9 @@ impl Field {
             10 * i32::from(self.level != 0)
         };
         let try_many = settings.try_many && self.level >= level_floor(settings.flags, 0x60, 5);
-        let bad_range = settings.bad_range != 0 && self.level >= level_floor(settings.flags, 0x0C, 2);
-        if (!relaxed && (self.smallest || try_many || bad_range))
+        let wide_search =
+            settings.wide_search && self.level >= level_floor(settings.flags, 0x0C, 2);
+        if (!relaxed && (self.smallest || try_many || wide_search))
             || settings.search_type != SearchType::Exhaustive
             || param > 10
             || (self.pel != 1 && param > 0)
@@ -2254,11 +2238,8 @@ impl BlockSearch<'_> {
         } else {
             self.state.best_raw_sad = -1;
         }
-        self.search_area(self.settings.search_type, self.state.search_param);
-    }
-
-    fn search_area(&mut self, algorithm: SearchType, radius: i32) {
-        match algorithm {
+        let radius = self.state.search_param;
+        match self.settings.search_type {
             SearchType::Exhaustive => self.exhaustive(radius),
             SearchType::Hex2 => self.hex2(radius),
             SearchType::Umh => {
@@ -2447,14 +2428,11 @@ impl BlockSearch<'_> {
         }
         let found = self.state.best.sad;
         let wide = self.state.index.is_some_and(|i| i > 1);
-        if found > self.state.bad_sad && wide {
-            let bounds = self.state.bounds0;
-            let extent = (bounds.max_x - bounds.min_x).max(bounds.max_y - bounds.min_y);
-            if let Some((algorithm, radius)) = self.settings.wide_search(extent) {
-                let best = self.state.best;
-                self.move_block(best.x.into(), best.y.into(), 2);
-                self.search_area(algorithm, radius);
-            }
+        if self.settings.wide_search && found > self.state.bad_sad && wide {
+            let best = self.state.best;
+            self.move_block(best.x.into(), best.y.into(), 2);
+            self.umh(1, best.x.into(), best.y.into());
+            self.exhaustive(1);
         }
     }
 
@@ -2914,10 +2892,15 @@ mod search_tests {
     use crate::analyse::{AnalyseParams, SuperParams};
     use crate::super_opts::SuperOpts;
 
-    fn pruned_row(len: usize) -> Mv {
-        let options = crate::params::parse(b"{block:{w:8,h:8}}").unwrap();
+    fn parameters(search: &str) -> AnalyseParams {
+        let input = format!("{{block:{{w:8,h:8}},main:{{search:{search}}}}}");
+        let options = crate::params::parse(input.as_bytes()).unwrap();
         let data = SuperOpts::from_opt(None, 64, 64).unwrap().pack_data();
-        let params = AnalyseParams::new(Some(&options), SuperParams::unpack(data).unwrap(), (1, 1)).unwrap();
+        AnalyseParams::new(Some(&options), SuperParams::unpack(data).unwrap(), (1, 1)).unwrap()
+    }
+
+    fn pruned_row(len: usize) -> Mv {
+        let params = parameters("{}");
         let stage = &params.stages[0];
         let field = stage.field(0, 1, (1, 1), false, FastOpts::default());
         let settings = stage.settings(&params, 0, false);
@@ -2930,7 +2913,12 @@ mod search_tests {
         let reference = LevelFrame { y, u: uv, v: uv };
         let mut ctx = field.block_search(&reference, &reference, &settings, Mv::default());
         ctx.state.pos = [4, 2, 2];
-        ctx.state.bounds = Bounds { min_x: -3, max_x: 4, min_y: 0, max_y: 1 };
+        ctx.state.bounds = Bounds {
+            min_x: -3,
+            max_x: 4,
+            min_y: 0,
+            max_y: 1,
+        };
         ctx.state.min_cost = 2;
         ctx.state.lambda = 256;
         ctx.exhaustive(3);
@@ -2945,5 +2933,60 @@ mod search_tests {
     #[test]
     fn scalar_full_pixel_search_preserves_coordinates_after_pruning() {
         assert_eq!(pruned_row(123), Mv::new(-1, 0, 0));
+    }
+
+    fn retry_poor_match(range: i32) -> Mv {
+        let search = format!("{{distance:1,coarse:{{bad:{{range:{range}}}}}}}");
+        let params = parameters(&search);
+        let stage = &params.stages[0];
+        let field = stage.field(0, 1, (1, 1), false, FastOpts::default());
+        let mut settings = stage.settings(&params, 0, false);
+        settings.pnew = 0;
+        let mut pixels = [16; 256];
+        for row in pixels.chunks_exact_mut(32) {
+            row[11..19].fill(1);
+            row[22..30].fill(0);
+        }
+        let uv = PlaneView::new(&[0; 64], 0, 16, 16, 4, 1);
+        let source = LevelFrame {
+            y: PlaneView::new(&[0; 256], 0, 32, 32, 8, 1),
+            u: uv,
+            v: uv,
+        };
+        let reference = LevelFrame {
+            y: PlaneView::new(&pixels, 0, 32, 32, 8, 1),
+            ..source
+        };
+        let mut ctx = field.block_search(&source, &reference, &settings, Mv::default());
+        let bounds = Bounds {
+            min_x: -4,
+            max_x: 21,
+            min_y: 0,
+            max_y: 1,
+        };
+        ctx.state = BlockState {
+            index: Some(2),
+            origin: [4, 2, 2],
+            pos: [4, 2, 2],
+            bounds0: bounds,
+            bounds,
+            sad_limit: 1,
+            search_param: 1,
+            ..BlockState::default()
+        };
+        ctx.search_block(false, Mv::UNSET, &[]);
+        ctx.state.best
+    }
+
+    #[test]
+    fn zero_range_disables_the_second_search() {
+        assert_eq!(retry_poor_match(0), Mv::new(1, 0, 784));
+    }
+
+    #[test]
+    fn nonzero_ranges_use_the_same_local_retry_as_release_1_24_1() {
+        for range in [-24, 24, -1, 1, i32::MIN, i32::MAX] {
+            assert_eq!(retry_poor_match(range), Mv::new(7, 0, 64), "range {range}");
+        }
     }
 }

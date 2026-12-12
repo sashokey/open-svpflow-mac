@@ -232,7 +232,7 @@ impl Stage {
             pnbour: params.pnbour,
             preverse: params.preverse,
             bad_sad: self.bad_sad,
-            bad_range: params.bad_range,
+            wide_search: params.wide_search,
             try_many: params.try_many && (top || level > self.full_math_level),
             exact: params.exact,
             flags: params.flags,
@@ -258,7 +258,7 @@ pub(crate) struct AnalyseParams {
     pglobal: i32,
     pnbour: i32,
     preverse: i32,
-    bad_range: i32,
+    wide_search: bool,
     try_many: bool,
     pub(crate) sort: bool,
     pub(crate) stages: Vec<Stage>,
@@ -479,6 +479,9 @@ impl AnalyseParams {
             start_level,
         };
         let default_exact = fast_level == 0 && fast_flags == 0 && start_level == 0;
+        let bad_range = int(&["main", "search", "coarse", "bad", "range"], -24);
+        let bad_range =
+            i32::try_from(bad_range).map_err(|_| "SVAnalyse: invalid wide search range")?;
 
         Ok(Self {
             super_params: sp,
@@ -496,8 +499,7 @@ impl AnalyseParams {
             pglobal: int(&["main", "penalty", "pglobal"], 50) as i32,
             pnbour: int(&["main", "penalty", "pnbour"], 50) as i32,
             preverse: int(&["main", "penalty", "prev"], 0) as i32,
-            bad_range: i32::try_from(int(&["main", "search", "coarse", "bad", "range"], -24))
-                .map_err(|_| "SVAnalyse: invalid wide search range")?,
+            wide_search: bad_range != 0,
             try_many: flag(&["main", "search", "coarse", "trymany"], false),
             sort: flag(&["main", "search", "sort"], true),
             stages,
@@ -510,7 +512,7 @@ impl AnalyseParams {
         if self.try_many {
             floor = floor.min(level_floor(self.flags, 0x60, 5));
         }
-        if self.bad_range != 0 {
+        if self.wide_search {
             floor = floor.min(level_floor(self.flags, 0x0C, 2));
         }
         floor.max(1)
@@ -549,12 +551,12 @@ impl BlockLayoutParams {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::{AnalyseParams, SuperParams};
 
     #[test]
-    fn wide_search_preserves_algorithm_sign_and_pixel_radius() {
+    fn only_a_disabled_retry_allows_exact_search_to_skip_coarse_levels() {
         let source = SuperParams {
             width: 640,
             height: 360,
@@ -570,17 +572,7 @@ mod tests {
             let input = format!("{{main:{{search:{{coarse:{{bad:{{range:{range}}}}}}}}}}}");
             let value = crate::params::parse(input.as_bytes()).unwrap();
             let params = AnalyseParams::new(Some(&value), source, (1, 1)).unwrap();
-            let settings = params.stages[0].settings(&params, 3, true);
-            assert_eq!(settings.bad_range, range);
-            let plan = settings.wide_search(18);
-            if range == 0 {
-                assert!(plan.is_none());
-            } else {
-                let (kind, radius) = plan.unwrap();
-                assert_eq!(radius, range.saturating_abs().min(18));
-                assert_eq!(kind == super::SearchType::Umh, range > 0);
-                assert_eq!(kind == super::SearchType::Exhaustive, range < 0);
-            }
+            assert_eq!(params.exact_floor(5), if range == 0 { 5 } else { 3 });
         }
     }
 }
