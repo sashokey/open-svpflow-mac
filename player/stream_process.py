@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -13,6 +14,9 @@ from media_server import PLAYLIST_SEGMENTS
 from policy import interpolation_filters
 from session import MpvClient, read_json, stop_process
 from settings_api import playback_settings
+
+
+NANOSECONDS_PER_SECOND = 1_000_000_000
 
 
 def watch_later_preferences(mpv, bundle_root, environment=None):
@@ -67,14 +71,31 @@ def prepare_watch_later(preferences, movie, directory):
     return {**preferences, "directory": str(directory)}
 
 
-def other_watch_later_options(filename, movie):
+def other_watch_later_options(filename, movie, movie_stat):
     if filename.is_symlink() or not filename.is_file():
         return b""
     headers = {os.fsencode("# " + name) for name in (movie, Path(movie).name)}
     with filename.open("rb") as stream:
+        if movie_stat is not None:
+            marker_time = os.fstat(stream.fileno()).st_mtime_ns // NANOSECONDS_PER_SECOND
+            if marker_time != movie_stat.st_mtime_ns // NANOSECONDS_PER_SECOND:
+                return b""
         return b"".join(line for line in stream
                         if line.partition(b"=")[0].strip() not in (b"start", b"aid", b"sid")
                         and line.rstrip(b"\r\n") not in headers)
+
+
+def watch_later_snapshot(preferences, movie, filename):
+    movie_stat = None
+    path = Path(movie)
+    if preferences.get("check_mtime") and path.is_absolute():
+        try:
+            movie_stat = path.stat()
+        except OSError:
+            return b"", None
+        if not stat.S_ISREG(movie_stat.st_mode):
+            return b"", None
+    return other_watch_later_options(filename, movie, movie_stat), movie_stat
 
 
 def write_watch_later(preferences, movie, position, audio, subtitle, *, complete=False):
@@ -92,7 +113,7 @@ def write_watch_later(preferences, movie, position, audio, subtitle, *, complete
     if preferences.get("write_filename") and Path(movie).is_absolute():
         name = Path(movie).name if preferences.get("ignore_path") else movie
         lines.insert(0, "# " + name)
-    preserved = other_watch_later_options(filename, movie)
+    preserved, movie_stat = watch_later_snapshot(preferences, movie, filename)
     filename.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -100,9 +121,8 @@ def write_watch_later(preferences, movie, position, audio, subtitle, *, complete
             temporary = Path(handle.name)
             handle.write("".join(line + "\n" for line in lines).encode("utf-8"))
             handle.write(preserved)
-        if preferences.get("check_mtime") and Path(movie).is_file():
-            info = Path(movie).stat()
-            os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
+        if movie_stat is not None:
+            os.utime(temporary, ns=(movie_stat.st_atime_ns, movie_stat.st_mtime_ns))
         os.replace(temporary, filename)
     finally:
         if temporary is not None:

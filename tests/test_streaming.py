@@ -813,6 +813,43 @@ class StreamResumeTests(unittest.TestCase):
             write_watch_later(prefs, movie, 70, 2, "no", complete=True)
             self.assertFalse(path.exists())
 
+    def test_stream_save_merges_only_watch_later_options_valid_for_this_movie(self):
+        import os
+        from tempfile import TemporaryDirectory
+        from stream_process import watch_later_file, write_watch_later
+
+        with TemporaryDirectory() as folder:
+            path = Path(folder).resolve() / "film.mkv"
+            path.touch()
+            movie_time = 1_700_000_000_900_000_000
+            os.utime(path, ns=(movie_time, movie_time))
+            for check, seconds, keep in ((True, 1_699_999_999, False), (True, 1_700_000_000, True),
+                                         (False, 1_699_999_999, True)):
+                with self.subTest(check=check, seconds=seconds):
+                    prefs = dict(directory=folder, save=True, check_mtime=check, options=["start", "sid"])
+                    marker = watch_later_file(prefs, str(path))
+                    marker.write_bytes(b"start=23\nsid=2\nspeed=1.5\nvolume=12\n")
+                    os.utime(marker, (seconds, seconds))
+                    write_watch_later(prefs, str(path), 7, "auto", "no")
+                    extra = b"speed=1.5\nvolume=12\n" if keep else b""
+                    self.assertEqual(marker.read_bytes(), b"start=7.000000\nsid=no\n" + extra)
+                    if check:
+                        self.assertEqual(marker.stat().st_mtime_ns, path.stat().st_mtime_ns)
+
+    def test_watch_later_skips_unverifiable_local_options_but_keeps_url_options(self):
+        from tempfile import TemporaryDirectory
+        from stream_process import watch_later_file, write_watch_later
+
+        with TemporaryDirectory() as folder:
+            prefs = dict(directory=folder, save=True, check_mtime=True, options=["start"])
+            missing = str(Path(folder).resolve() / "missing.mkv")
+            for movie, extra in ((missing, b""), ("https://example.invalid/clip", b"volume=12\n")):
+                with self.subTest(movie=movie):
+                    marker = watch_later_file(prefs, movie)
+                    marker.write_bytes(b"start=23\nvolume=12\n")
+                    write_watch_later(prefs, movie, 7, "auto", "auto")
+                    self.assertEqual(marker.read_bytes(), b"start=7.000000\n" + extra)
+
     def test_streaming_resume_uses_a_private_copy_and_writes_the_kodi_position_in_mpv_format(self):
         import hashlib
         from tempfile import TemporaryDirectory
