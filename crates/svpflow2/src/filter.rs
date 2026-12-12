@@ -86,14 +86,21 @@ pub(crate) unsafe fn build_state(
     if let Some(sar) = unsafe { sar(input, vsapi) } {
         options.apply_sar(sar);
     }
-    if mode != 0 && !unsafe { validate_options(&options, mode, output, vsapi) } {
+    if mode != 0 && !unsafe { check_options(options.validate(mode), output, vsapi) } {
         return None;
     }
 
     let (source, video_info) = unsafe { source_info(input, output, vsapi, &api) }?;
     if mode != 0
-        && !unsafe { validate_timing_options(&options, mode, source, &video_info, output, vsapi) }
+        && !unsafe {
+            check_options(
+                options.validate_timing(mode, &video_info.source()),
+                output,
+                vsapi,
+            )
+        }
     {
+        unsafe { vs::free_nodes([source], vsapi) };
         return None;
     }
     options.normalize_scene_mode(mode, &video_info.source());
@@ -123,9 +130,15 @@ pub(crate) unsafe fn build_state(
         unsafe { data.free(vsapi) };
         return None;
     }
-    if mode == 0 && !unsafe { validate_mode0_options(&data, output, vsapi) } {
-        unsafe { data.free(vsapi) };
-        return None;
+    if mode == 0 {
+        let result = data
+            .options
+            .validate(0)
+            .and_then(|()| data.options.validate_timing(0, &data.video_info.source()));
+        if !unsafe { check_options(result, output, vsapi) } {
+            unsafe { data.free(vsapi) };
+            return None;
+        }
     }
     unsafe { apply_vector_defaults(mode, &mut data) };
     if !unsafe { validate_super(mode, &data, output, vsapi) } {
@@ -173,58 +186,20 @@ pub(crate) unsafe fn build_state(
     Some((data, api))
 }
 
-unsafe fn validate_options(
-    options: &options::Options,
-    mode: i32,
+unsafe fn check_options(
+    result: Result<(), options::ValidateError>,
     output: vs::Raw,
     vsapi: vs::ConstRaw,
 ) -> bool {
-    match options.validate(mode) {
-        Ok(()) => true,
-        Err(options::ValidateError::Algo) => {
-            unsafe { set_error(output, vsapi, strings::ERR_ALGO.as_ptr().cast()) };
-            false
-        }
-        Err(options::ValidateError::SceneMode) => {
-            unsafe { set_error(output, vsapi, strings::ERR_SCENE_MODE.as_ptr().cast()) };
-            false
-        }
-        Err(options::ValidateError::SceneModeRate) => {
-            unsafe { set_error(output, vsapi, strings::ERR_SCENE_MODE_RATE.as_ptr().cast()) };
-            false
-        }
-    }
-}
-
-unsafe fn validate_timing_options(
-    options: &options::Options,
-    mode: i32,
-    source: vs::Raw,
-    video_info: &vs::VideoInfo,
-    output: vs::Raw,
-    vsapi: vs::ConstRaw,
-) -> bool {
-    if let Err(options::ValidateError::SceneModeRate) =
-        options.validate_timing(mode, &video_info.source())
-    {
-        unsafe { set_error(output, vsapi, strings::ERR_SCENE_MODE_RATE.as_ptr().cast()) };
-        unsafe { vs::free_nodes([source], vsapi) };
-        return false;
-    }
-    true
-}
-
-unsafe fn validate_mode0_options(data: &FilterData, output: vs::Raw, vsapi: vs::ConstRaw) -> bool {
-    if !unsafe { validate_options(&data.options, 0, output, vsapi) } {
-        return false;
-    }
-    match data.options.validate_timing(0, &data.video_info.source()) {
-        Err(options::ValidateError::SceneModeRate) => {
-            unsafe { set_error(output, vsapi, strings::ERR_SCENE_MODE_RATE.as_ptr().cast()) };
-            false
-        }
-        Ok(()) | Err(options::ValidateError::Algo | options::ValidateError::SceneMode) => true,
-    }
+    let message = match result {
+        Ok(()) => return true,
+        Err(options::ValidateError::Algo) => strings::ERR_ALGO,
+        Err(options::ValidateError::SceneMode) => strings::ERR_SCENE_MODE,
+        Err(options::ValidateError::SceneModeRate) => strings::ERR_SCENE_MODE_RATE,
+        Err(options::ValidateError::RateOverflow) => strings::ERR_RATE_OVERFLOW,
+    };
+    unsafe { set_error(output, vsapi, message.as_ptr().cast()) };
+    false
 }
 
 unsafe fn load_create_api(output: vs::Raw, vsapi: vs::ConstRaw) -> Option<CreateApi> {

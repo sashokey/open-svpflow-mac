@@ -155,6 +155,17 @@ class GraphTests(unittest.TestCase):
             self.assertEqual((frame.props["_DurationNum"], frame.props["_DurationDen"]), (1001, 72000))
             self.assertNotIn("_PTS", frame.props)
 
+    def test_plugin_rejects_unrepresentable_frame_rate_before_rendering(self):
+        core = vs.core
+        self.graph["load_plugins"](core, self.plugins())
+        clip = self.source(vs.YUV420P8)
+        sup = core.svp1.Super(clip, "{gpu:0}")
+        vectors = core.svp1.Analyse(sup["clip"], sup["data"], clip, "{}")
+        for rate in ("{num:9223372036854775807,den:1}", "{num:1,den:9223372036854775807,abs:true}"):
+            with self.subTest(rate=rate), self.assertRaisesRegex(vs.Error, "64-bit"):
+                core.svp2.SmoothFps(clip, sup["clip"], sup["data"], vectors["clip"], vectors["data"],
+                                    "{gpuid:-1,scene:{mode:0},rate:" + rate + "}")
+
     def test_quality_map_does_not_depend_on_the_order_of_frame_requests(self):
         source = vs.core.std.Splice([vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
                                     length=1, fpsnum=25, color=[value, 128, 128]) for value in range(128, 132)])

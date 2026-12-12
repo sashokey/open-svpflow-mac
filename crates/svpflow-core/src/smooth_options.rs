@@ -32,6 +32,22 @@ struct Rate {
     absolute: bool,
     num: Option<i64>,
     den: Option<i64>,
+    overflow: bool,
+}
+
+impl Rate {
+    fn from_value(value: &Value) -> Self {
+        let num = value.int_at(&["rate", "num"]);
+        let den = value.int_at(&["rate", "den"]);
+        let overflow = (num.is_none() && value.float_at(&["rate", "num"]).is_some())
+            || (den.is_none() && value.float_at(&["rate", "den"]).is_some());
+        Self {
+            absolute: value.bool_at(&["rate", "abs"]).unwrap_or(false),
+            num,
+            den,
+            overflow,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -196,11 +212,7 @@ impl Options {
         let hdr = HdrOptions::from_value(value);
         let render = RenderOptions::from_value(value);
         Self {
-            rate: Rate {
-                absolute: value.bool_at(&["rate", "abs"]).unwrap_or(false),
-                num: value.int_at(&["rate", "num"]),
-                den: value.int_at(&["rate", "den"]),
-            },
+            rate: Rate::from_value(value),
             light: Light {
                 sar: value.float_at(&["light", "sar"]),
                 aspect: value.float_at(&["light", "aspect"]),
@@ -235,10 +247,13 @@ impl Options {
     }
 
     pub fn validate_timing(&self, mode: i32, source: &SourceInfo) -> Result<(), ValidateError> {
+        let timing = self.timing(source);
+        if self.rate.overflow || !timing.is_representable() {
+            return Err(ValidateError::RateOverflow);
+        }
         if mode > 1 {
             return Ok(());
         }
-        let timing = self.timing(source);
         match self.scene.mode {
             2 if below_ratio(&timing, 2) => Err(ValidateError::SceneModeRate),
             1 if below_ratio(&timing, 1) => Err(ValidateError::SceneModeRate),
@@ -903,6 +918,7 @@ pub enum ValidateError {
     Algo,
     SceneMode,
     SceneModeRate,
+    RateOverflow,
 }
 
 fn valid_algo(value: i64) -> bool {

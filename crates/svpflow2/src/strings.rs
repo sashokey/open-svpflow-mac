@@ -32,6 +32,8 @@ pub(crate) const ARGS_RIFE: &[u8] =
 
 pub(crate) const ERR_VSAPI: &[u8] = b"SVSmoothFps: invalid VSAPI table\0";
 pub(crate) const ERR_FPS: &[u8] = b"SVSmoothFps: unable to determine source frame rate\0";
+pub(crate) const ERR_RATE_OVERFLOW: &[u8] =
+    b"SVSmoothFps: frame rate or ratio exceeds 64-bit limits\0";
 pub(crate) const ERR_PARAMS: &[u8] = b"SVSmoothFps: invalid 'params' syntax: \0";
 pub(crate) const ERR_ALGO: &[u8] = b"SVSmoothFps: incorrect 'algo' value\0";
 pub(crate) const ERR_CUBIC: &[u8] =

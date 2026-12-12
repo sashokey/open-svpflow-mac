@@ -17,7 +17,7 @@ use crate::smooth::{
     Algo, FieldShape, Frame, FrameMut, PackedVectors, RenderShape, Renderer, SceneLimits,
     VectorField,
 };
-use crate::smooth_options::{Options, ReferenceParams, SourceInfo};
+use crate::smooth_options::{Options, ReferenceParams, SourceInfo, ValidateError};
 
 pub type MotionSet = [Vec<u16>; 8];
 
@@ -637,9 +637,13 @@ impl Engine {
         }
         let value = params::parse(options.as_bytes())?;
         let mut options = Options::from_value(&value, 0);
-        if options.validate(0).is_err() || options.validate_timing(0, source).is_err() {
-            return Err("invalid smooth options".into());
-        }
+        options
+            .validate(0)
+            .and_then(|()| options.validate_timing(0, source))
+            .map_err(|error| match error {
+                ValidateError::RateOverflow => "frame rate or ratio exceeds 64-bit limits",
+                _ => "invalid smooth options",
+            })?;
         options.normalize_scene_mode(0, source);
         options.apply_source_depth(0);
         let VectorRecord::Ready(data) = metadata::vector_data(header) else {

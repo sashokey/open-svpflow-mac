@@ -1,3 +1,5 @@
+const RATE_OVERFLOW: (i64, i64) = (0, 0);
+
 #[derive(Clone, Copy)]
 pub struct Timing {
     pub fps_num: i64,
@@ -14,38 +16,34 @@ impl Timing {
         rate_num: i64,
         rate_den: i64,
     ) -> Self {
-        let rate_num = non_zero(rate_num);
-        let rate_den = non_zero(rate_den);
-        let (fps_num, fps_den) = if absolute {
-            normalize(rate_num, rate_den)
+        let rate = normalize(non_zero(rate_num), non_zero(rate_den));
+        let (fps, ratio) = if absolute {
+            (rate, multiply_rates(rate, (source_fps_den, source_fps_num)))
+        } else if source_fps_num == 0 || source_fps_den == 0 {
+            ((0, 1), (0, 1))
         } else {
-            normalize(
-                source_fps_num.saturating_mul(rate_num),
-                source_fps_den.saturating_mul(rate_den),
-            )
+            (multiply_rates(rate, (source_fps_num, source_fps_den)), rate)
         };
-        let (frame_num, frame_den) = normalize(
-            source_fps_den.saturating_mul(fps_num),
-            source_fps_num.saturating_mul(fps_den),
-        );
         Self {
-            fps_num,
-            fps_den,
-            frame_num,
-            frame_den,
+            fps_num: fps.0,
+            fps_den: fps.1,
+            frame_num: ratio.0,
+            frame_den: ratio.1,
         }
+    }
+
+    pub(crate) fn is_representable(self) -> bool {
+        self.fps_den != 0 && self.frame_den != 0
     }
 
     pub fn source_frame(self, frame: i32, round_nearest: bool) -> i32 {
         if self.frame_num == 0 {
             return frame;
         }
-        let scaled = i64::from(frame).saturating_mul(self.frame_den);
-        if round_nearest {
-            clamp_i32(scaled.saturating_add(self.frame_num / 2) / self.frame_num)
-        } else {
-            clamp_i32(scaled / self.frame_num)
-        }
+        let scaled = i128::from(frame) * i128::from(self.frame_den);
+        let divisor = i128::from(self.frame_num);
+        let bias = if round_nearest { divisor / 2 } else { 0 };
+        clamp_i32_128((scaled + bias) / divisor)
     }
 
     pub fn phase_256(self, frame: i32, source_frame: i32) -> i32 {
@@ -139,15 +137,27 @@ fn non_zero(value: i64) -> i64 {
     if value == 0 { 1 } else { value }
 }
 
+fn multiply_rates((num, den): (i64, i64), (factor_num, factor_den): (i64, i64)) -> (i64, i64) {
+    if let (Some(n), Some(d)) = (num.checked_mul(factor_num), den.checked_mul(factor_den)) {
+        return normalize(n, d);
+    }
+    let (factor_num, factor_den) = normalize(factor_num, factor_den);
+    let (num, factor_den) = normalize(num, factor_den);
+    let (factor_num, den) = normalize(factor_num, den);
+    match (num.checked_mul(factor_num), den.checked_mul(factor_den)) {
+        (Some(n), Some(d)) => (n, d),
+        _ => RATE_OVERFLOW,
+    }
+}
+
 fn normalize(num: i64, den: i64) -> (i64, i64) {
     if num == 0 || den == 0 {
         return (0, 1);
     }
-    let gcd = gcd(num.unsigned_abs(), den.unsigned_abs());
-    (
-        num / i64::try_from(gcd).unwrap_or(1),
-        den / i64::try_from(gcd).unwrap_or(1),
-    )
+    let Ok(divisor) = i64::try_from(gcd(num.unsigned_abs(), den.unsigned_abs())) else {
+        return (1, 1);
+    };
+    (num / divisor, den / divisor)
 }
 
 pub(crate) fn gcd(mut left: u64, mut right: u64) -> u64 {
@@ -177,14 +187,6 @@ fn trunc_i32(value: f64) -> i32 {
     }
 }
 
-fn clamp_i32(value: i64) -> i32 {
-    i32::try_from(value).unwrap_or(if value.is_negative() {
-        i32::MIN
-    } else {
-        i32::MAX
-    })
-}
-
 fn clamp_i32_128(value: i128) -> i32 {
     i32::try_from(value).unwrap_or(if value.is_negative() {
         i32::MIN
@@ -195,6 +197,7 @@ fn clamp_i32_128(value: i128) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use super::Timing;
     use crate::params;
     use crate::smooth_options::{Options, SourceInfo};
 
@@ -228,5 +231,85 @@ mod tests {
     fn large_rate_factors_preserve_the_quotient_before_clamping() {
         let input = b"{rate:{num:9223372036854775807,den:9223372036854775806}}";
         assert_eq!(output_frames(input, 3), 3);
+    }
+
+    #[test]
+    fn large_relative_rate_preserves_source_indices_and_phase() {
+        let timing = Timing::new(
+            1,
+            1,
+            false,
+            8_000_000_000_000_000_001,
+            4_000_000_000_000_000_000,
+        );
+        assert_eq!(timing.scale_frame_count(4), 7);
+        assert_eq!(timing.source_frame(5, false), 2);
+        assert_eq!(timing.source_frame(5, true), 2);
+        assert_eq!(timing.source_frame(6, true), 3);
+        assert_eq!(timing.phase_256(5, timing.source_frame(5, false)), 128);
+    }
+
+    #[test]
+    fn reducible_rate_products_are_reduced_before_narrowing() {
+        let relative = Timing::new(
+            24,
+            1,
+            false,
+            8_000_000_000_000_000_000,
+            4_000_000_000_000_000_000,
+        );
+        assert_eq!((relative.fps_num, relative.fps_den), (48, 1));
+        let absolute = Timing::new(
+            6_000_000_000_000_000_000,
+            3_000_000_000_000_000_000,
+            true,
+            4,
+            1,
+        );
+        for timing in [absolute, relative] {
+            assert_eq!(timing.scale_frame_count(4), 7);
+            assert_eq!(timing.source_frame(5, false), 2);
+            assert_eq!(timing.source_frame(5, true), 3);
+        }
+    }
+
+    #[test]
+    fn source_lookup_clamps_only_the_final_index() {
+        let timing = Timing::new(1, 1, false, 1, i64::MAX);
+        assert_eq!(timing.source_frame(2, false), i32::MAX);
+        assert_eq!(timing.source_frame(-2, false), i32::MIN);
+        let negative = Timing::new(1, 1, false, -1, i64::MIN);
+        assert_eq!(negative.source_frame(1, false), i32::MAX);
+    }
+
+    #[test]
+    fn equal_minimum_factors_cancel_before_multiplication() {
+        let timing = Timing::new(24, 1, false, i64::MIN, i64::MIN);
+        assert_eq!((timing.fps_num, timing.fps_den), (24, 1));
+        assert_eq!((timing.frame_num, timing.frame_den), (1, 1));
+    }
+
+    #[test]
+    fn unrepresentable_output_rate_or_frame_ratio_is_rejected() {
+        let source = SourceInfo {
+            fps_num: 24,
+            fps_den: 1,
+            width: 192,
+            height: 128,
+        };
+        for input in [
+            "{rate:{num:9223372036854775808,den:1}}",
+            "{rate:{num:1,den:9223372036854775808}}",
+            "{rate:{num:9223372036854775807,den:1}}",
+            "{rate:{num:1,den:9223372036854775807,abs:true},scene:{mode:0}}",
+        ] {
+            let options = Options::from_value(&params::parse(input.as_bytes()).unwrap(), 0);
+            assert!(options.validate_timing(0, &source).is_err(), "{input}");
+            assert!(options.validate_timing(1, &source).is_err(), "{input}");
+            let error = crate::smooth_engine::Engine::new(input, &source, &[])
+                .err()
+                .unwrap();
+            assert!(error.contains("64-bit"), "{error}");
+        }
     }
 }
