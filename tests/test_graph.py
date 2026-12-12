@@ -106,6 +106,55 @@ class GraphTests(unittest.TestCase):
         with output.get_frame(2) as frame:
             self.assertEqual((frame.props["_DurationNum"], frame.props["_DurationDen"]), (7, 600))
 
+    def test_playback_graph_preserves_variable_intervals_and_zero_pts(self):
+        for nominal in (0, 25):
+            with self.subTest(nominal=nominal):
+                source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
+                                              length=3, fpsnum=nominal)
+
+                def stamp(n, f):
+                    out = f.copy()
+                    out.props["_DurationNum"] = 1
+                    out.props["_DurationDen"] = (25, 50, 25)[n]
+                    out.props["_PTS"] = (0, 40000, 60000)[n]
+                    return out
+
+                variable = vs.core.std.ModifyFrame(source, clips=source, selector=stamp)
+                result = self.graph["interpolate"](variable, {"backend": "cpu"}, Fraction(25),
+                                                   Fraction(60), self.plugins())
+                self.assertEqual(result.fps, 60)
+                observed = [(Fraction(f.props["_DurationNum"], f.props["_DurationDen"]), f.props["_PTS"])
+                            for f in result.frames()]
+                self.assertEqual(observed, [(Fraction(1, 60), 0), (Fraction(1, 60), 16666),
+                                            (Fraction(7, 600), 33333), (Fraction(1, 120), 45000),
+                                            (Fraction(1, 100), 53333)])
+
+    def test_mkv_millisecond_intervals_are_divided_exactly_at_triple_rate(self):
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
+                                       length=3, fpsnum=0)
+
+        def stamp(n, f):
+            out = f.copy()
+            out.props["_DurationNum"] = (41000, 42000, 42000)[n]
+            out.props["_DurationDen"] = 1_000_000
+            return out
+
+        clip = vs.core.std.ModifyFrame(source, clips=source, selector=stamp)
+        rate = Fraction(24000, 1001)
+        output = self.graph["interpolate"](clip, {"backend": "cpu"}, rate, 3 * rate, self.plugins())
+        durations = [Fraction(f.props["_DurationNum"], f.props["_DurationDen"]) for f in output.frames()]
+        self.assertEqual(durations[:6], [Fraction(41, 3000)] * 3 + [Fraction(14, 1000)] * 3)
+
+    def test_playback_graph_falls_back_to_nominal_rate_without_durations(self):
+        source = vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
+                                       length=3, fpsnum=0)
+        rate = Fraction(24000, 1001)
+        output = self.graph["interpolate"](source, {"backend": "cpu"}, rate, 3 * rate, self.plugins())
+        self.assertEqual(output.fps, 3 * rate)
+        for frame in output.frames():
+            self.assertEqual((frame.props["_DurationNum"], frame.props["_DurationDen"]), (1001, 72000))
+            self.assertNotIn("_PTS", frame.props)
+
     def test_quality_map_does_not_depend_on_the_order_of_frame_requests(self):
         source = vs.core.std.Splice([vs.core.std.BlankClip(width=192, height=128, format=vs.YUV420P8,
                                     length=1, fpsnum=25, color=[value, 128, 128]) for value in range(128, 132)])

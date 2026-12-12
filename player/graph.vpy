@@ -30,11 +30,7 @@ def load_plugins(core, directory):
             core.std.LoadPlugin(path=str(path))
 
 
-def prepare_clip(clip, output_bits=8, dither=policy.DEFAULT_SETTINGS["dither"], compatibility="legacy"):
-    core = vs.core
-    policy.need(dither in policy.DITHER_TYPES, "Unsupported dither method")
-    policy.need(compatibility in ("legacy", "svp"), "Unsupported conversion policy")
-    policy.need(clip.width > 0 and clip.height > 0, "The input must have fixed dimensions; reinitialize the filter after a size change")
+def prepare_metadata(clip, source_rate):
     def bridge_metadata(n, f):
         properties = {}
         if "_Matrix" not in f.props and "_ColorSpace" in f.props:
@@ -46,7 +42,22 @@ def prepare_clip(clip, output_bits=8, dither=policy.DEFAULT_SETTINGS["dither"], 
         output = f.copy()
         output.props.update(properties)
         return output
-    clip = core.std.ModifyFrame(clip, clips=clip, selector=bridge_metadata)
+
+    template = clip
+    if source_rate is not None and (clip.fps_num, clip.fps_den) != (source_rate.numerator, source_rate.denominator):
+        template = vs.core.std.AssumeFPS(clip, fpsnum=source_rate.numerator, fpsden=source_rate.denominator)
+        if clip.fps_num > 0 and clip.fps_den > 0:
+            clip = template
+    return vs.core.std.ModifyFrame(template, clips=clip, selector=bridge_metadata)
+
+
+def prepare_clip(clip, output_bits=8, dither=policy.DEFAULT_SETTINGS["dither"], compatibility="legacy",
+                 *, source_rate=None):
+    core = vs.core
+    policy.need(dither in policy.DITHER_TYPES, "Unsupported dither method")
+    policy.need(compatibility in ("legacy", "svp"), "Unsupported conversion policy")
+    policy.need(clip.width > 0 and clip.height > 0, "The input must have fixed dimensions; reinitialize the filter after a size change")
+    clip = prepare_metadata(clip, source_rate)
     original = clip.format
     if original is not None:
         policy.need(original.color_family in (vs.YUV, vs.RGB, vs.GRAY), "Unsupported input color family")
@@ -116,7 +127,6 @@ def interpolate(clip, settings, source, target, directory, gpu=None):
     max_source = ((2147483647 - 1) * ratio.denominator) // ratio.numerator + 1
     if clip.num_frames > max_source:
         clip = clip[:max_source]
-    normalized = core.std.AssumeFPS(clip, fpsnum=source.numerator, fpsden=source.denominator)
     settings = policy.validate_settings(settings)
     bits, compatibility = settings["output_bits"], "legacy"
     if settings["schema"] == 2:
@@ -124,7 +134,8 @@ def interpolate(clip, settings, source, target, directory, gpu=None):
         bits = policy.settings_api.synthesis_bits(settings, clip.width, clip.height, source_bits, target, gpu=gpu)
         compatibility = "legacy" if "legacy" in settings else "svp"
         core.num_threads = settings["processing_threads"] or os.cpu_count() or 1
-    synthesis, analysis = prepare_clip(normalized, bits, settings["dither"], compatibility=compatibility)
+    synthesis, analysis = prepare_clip(clip, bits, settings["dither"], compatibility=compatibility,
+                                       source_rate=source)
     options = policy.engine_options(settings, source, target, synthesis.format.bits_per_sample, gpu=gpu)
     load_plugins(core, directory)
     super_result = core.svp1.Super(analysis, options["super"])
@@ -135,7 +146,7 @@ def interpolate(clip, settings, source, target, directory, gpu=None):
         full_chroma = core.query_video_format(vs.YUV, vs.INTEGER, output.format.bits_per_sample, 0, 0).id
         output = core.resize.Spline36(output, format=full_chroma)
         output = core.std.CropAbs(output, width=desired[0], height=desired[1])
-    return core.std.AssumeFPS(output, fpsnum=target.numerator, fpsden=target.denominator)
+    return output
 
 
 def bootstrap(clip, nominal_fps, refresh, payload):
