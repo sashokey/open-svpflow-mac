@@ -25,6 +25,7 @@ class StreamMovie:
     metadata: dict = field(default_factory=dict)
     profile: dict = field(default_factory=dict)
     display_match: dict | None = None
+    transcode_audio: bool = False
 
     @classmethod
     def from_files(cls, files):
@@ -39,7 +40,7 @@ class StreamMovie:
             return replace(self, external_subtitles=paths, subtitle="auto", requested_subtitle=value)
         if action == "subtitle":
             return replace(self, subtitle=value, requested_subtitle=None)
-        return replace(self, **{action: value})
+        return replace(self, audio=value, transcode_audio=False)
 
     def read_tracks(self, properties):
         self.metadata = track_metadata(properties, Path(self.path).name)

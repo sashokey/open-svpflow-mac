@@ -21,6 +21,7 @@ PAYLOAD = (
     "player/streaming.py",
     "player/stream_state.py",
     "player/stream_process.py",
+    "player/stream_source.py",
     "player/stream_guard.lua",
     "player/stream_resume_options.lua",
     "player/kodi.py",

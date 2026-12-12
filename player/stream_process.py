@@ -14,6 +14,7 @@ from media_server import PLAYLIST_SEGMENTS
 from policy import interpolation_filters
 from session import MpvClient, read_json, stop_process
 from settings_api import playback_settings
+from stream_source import SharedSource
 
 
 NANOSECONDS_PER_SECOND = 1_000_000_000
@@ -142,11 +143,16 @@ def producer_command(mpv, bundle_root, plugins, document, profile, socket_path, 
     bitrate = profile["video_mbps"] * 1000000
     video_options = (f"b={bitrate},realtime=1,constant_bit_rate=1,profile=high,bf=0,g={round(fps)},"
                      f"time_base={1 / fps},colorspace=bt709,color_primaries=bt709,color_trc=bt709")
+    if upload_url is None:
+        output = ["--no-terminal", "--o=pipe:1", "--of=mpegts", "--ofopts=mpegts_copyts=1", "--orawts"]
+    else:
+        output = ["--o=" + upload_url, "--of=hls",
+                  f"--ofopts=method=PUT,hls_time=1,hls_list_size={PLAYLIST_SEGMENTS},"
+                  "hls_segment_type=mpegts,hls_flags=independent_segments"]
     return [
         str(mpv), "--no-config", "--no-media-controls", "--no-input-terminal", "--no-audio-display",
         "--hwdec=videotoolbox-copy", "--no-keep-open", "--no-ocopy-metadata",
-        "--o=" + upload_url, "--of=hls", "--ovc=h264_videotoolbox", "--ovcopts=" + video_options,
-        f"--ofopts=method=PUT,hls_time=1,hls_list_size={PLAYLIST_SEGMENTS},hls_segment_type=mpegts,hls_flags=independent_segments",
+        *output, "--ovc=h264_videotoolbox", "--ovcopts=" + video_options,
         "--oac=aac", "--oacopts=b=160000", "--audio-channels=stereo",
         "--audio-samplerate=48000", "--gapless-audio=yes", "--reset-on-next-file=aid,sid",
         "--hr-seek=yes", "--hr-seek-framedrop=no",
@@ -156,13 +162,18 @@ def producer_command(mpv, bundle_root, plugins, document, profile, socket_path, 
     ]
 
 
-def track_metadata(client, filename):
+def start_position(client):
     try:
         start = float(client.get("options/start", 0))
     except (TypeError, ValueError):
         start = 0.0
     if not math.isfinite(start) or not 0 <= start <= 1e9:
         start = 0.0
+    return start
+
+
+def track_metadata(client, filename):
+    start = start_position(client)
     tracks = []
     for track in client.get("track-list", []):
         kind = track.get("type")
@@ -187,14 +198,28 @@ def require_graph_output(report, rate):
 
 
 class StreamPipeline:
-    def __init__(self, argv, address, environment, profile, report):
+    copying = False
+    mpv_stdout = subprocess.DEVNULL
+
+    def __init__(self, argv, address, environment, profile, report, *, shared=None):
         self.address = address
         self.report = report
         self.track_report = Path(address).with_suffix(".json")
         environment = dict(environment, OPEN_SVPFLOW_STREAM_TRACKS=str(self.track_report))
+        self.shared = shared
+        if shared is not None:
+            environment["OPEN_SVPFLOW_STREAM_SOURCE"] = shared.video_url
+            argv = [*argv[:1], "--demuxer=lavf", "--demuxer-lavf-probe-info=yes", "--cache=no",
+                    "--demuxer-max-bytes=8MiB", *argv[1:]]
+        else:
+            environment.pop("OPEN_SVPFLOW_STREAM_SOURCE", None)
+        environment.pop("OPEN_SVPFLOW_AUDIO_SOURCE", None)
+        if self.mpv_stdout == subprocess.PIPE:
+            environment.update(OPEN_SVPFLOW_AUDIO_SOURCE=shared.audio_url, OPEN_SVPFLOW_MPV=argv[0],
+                               OPEN_SVPFLOW_GUARD=str(Path(__file__).with_name("stream_guard.lua")))
         self.rate = Fraction(profile["fps"])
         self.source = subprocess.Popen(argv, env=environment, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                       stdout=self.mpv_stdout, stderr=subprocess.DEVNULL)
         self.client = None
 
     def player_properties(self):
@@ -228,4 +253,74 @@ class StreamPipeline:
                 self.source.wait(timeout=1)
         if self.client is not None:
             self.client.close()
+        if self.shared is not None:
+            self.shared.close()
         stop_process(self.source)
+
+
+def audio_muxer(mpv, movie, audio):
+    if audio == "no" or not Path(movie).is_absolute() or not Path(movie).is_file():
+        return None
+    return shutil.which("ffmpeg", path=str(Path(mpv).parent)) if Path(mpv).is_absolute() else shutil.which("ffmpeg")
+
+
+def mux_command(ffmpeg, audio_url, upload_url, properties):
+    arguments = [ffmpeg, "-nostdin", "-loglevel", "error", "-xerror", "-copyts", "-f", "mpegts", "-i", "pipe:0"]
+    index = properties.get("copy_audio")
+    if index is None:
+        arguments += ["-map", "0:v:0", "-map", "0:a:0?"]
+    else:
+        start = start_position(properties)
+        origin = properties.get("demuxer-start-time", 0)
+        if start > 0:
+            arguments += ["-ss", str(start)]
+        arguments += ["-itsoffset", str(-origin), "-i", audio_url, "-map", "0:v:0", "-map", f"1:{index}"]
+        if start > 0:
+            arguments += ["-bsf:a", f"noise=drop='lt(pts*tb,{start})'"]
+    return [*arguments, "-c", "copy", "-abort_on", "empty_output_stream", "-f", "hls", "-method", "PUT",
+            "-hls_time", "1", "-hls_list_size", str(PLAYLIST_SEGMENTS), "-hls_segment_type", "mpegts",
+            "-hls_flags", "independent_segments", upload_url]
+
+
+class MuxedPipeline(StreamPipeline):
+    mpv_stdout = subprocess.PIPE
+
+    def __init__(self, argv, address, environment, profile, report, ffmpeg, upload_url):
+        self.ffmpeg = ffmpeg
+        self.upload_url = upload_url
+        shared = SharedSource(Path(argv[-1]))
+        self.muxer = None
+        try:
+            super().__init__(argv, address, environment, profile, report, shared=shared)
+        except OSError:
+            shared.close()
+            raise
+
+    def start_muxer(self):
+        if self.muxer is not None or not self.track_report.is_file():
+            return
+        properties = read_json(self.track_report)
+        self.copying = "copy_audio" in properties
+        command = mux_command(self.ffmpeg, self.shared.audio_url, self.upload_url, properties)
+        self.muxer = subprocess.Popen(command, stdin=self.source.stdout,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.source.stdout.close()
+
+    @property
+    def exited(self):
+        if self.muxer is None:
+            return super().exited
+        encoder, muxer = self.source.poll(), self.muxer.poll()
+        return encoder not in (None, 0) or muxer not in (None, 0) or encoder == muxer == 0
+
+    @property
+    def finished(self):
+        return super().finished and self.muxer is not None and self.muxer.poll() == 0
+
+    def close(self):
+        try:
+            self.source.stdout.close()
+            if self.muxer is not None:
+                stop_process(self.muxer)
+        finally:
+            super().close()

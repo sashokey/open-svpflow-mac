@@ -35,6 +35,7 @@ class PackageTests(unittest.TestCase):
 
     def test_release_payload_contains_the_hls_backend_and_existing_files(self):
         self.assertIn("player/kodi.py", module.PAYLOAD)
+        self.assertIn("player/stream_source.py", module.PAYLOAD)
         self.assertFalse([name for name in module.PAYLOAD if not (root / name).is_file()])
 
     @unittest.skipUnless(Path("/usr/bin/plutil").is_file(), "macOS strings parser")

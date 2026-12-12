@@ -11,7 +11,22 @@ sys.path.insert(0, str(ROOT / "player"))
 import settings_api
 import streaming
 from kodi import KodiClient
-from stream_process import StreamPipeline, watch_later_file
+from stream_process import MuxedPipeline, StreamPipeline, watch_later_file
+
+
+class MuxedPipelineTests(unittest.TestCase):
+    def test_normal_exit_waits_for_both_processes(self):
+        pipeline = MuxedPipeline.__new__(MuxedPipeline)
+        pipeline.source = Mock()
+        pipeline.muxer = Mock()
+        for encoder, muxer, exited, finished in ((None, 0, False, False), (0, None, False, False),
+                                                 (1, None, True, False), (None, 1, True, False),
+                                                 (0, 0, True, True)):
+            with self.subTest(encoder=encoder, muxer=muxer):
+                pipeline.source.poll.return_value = encoder
+                pipeline.muxer.poll.return_value = muxer
+                self.assertEqual(pipeline.exited, exited)
+                self.assertEqual(pipeline.finished, finished)
 
 
 class StreamLifecycleTests(unittest.TestCase):
@@ -66,6 +81,123 @@ class StreamLifecycleTests(unittest.TestCase):
         self.assertEqual(self.stream.current.movie.path, "/other.mkv")
         self.assertEqual(self.stream.phase, streaming.PlaybackPhase.PLAYING)
         self.pipeline.close.assert_called_once()
+
+    def test_kodi_missing_audio_restarts_at_last_viewer_time_once(self):
+        self.pipeline.copying = True
+        self.kodi.playback.return_value = None
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.assertEqual(self.stream.sequence, 1)
+        self.clock.return_value += 3
+        self.stream.poll()
+        self.assertEqual(self.stream.sequence, 2)
+        self.assertIn("--start=42.5", self.spawn.call_args.args[0])
+        self.assertIn("--aid=2", self.spawn.call_args.args[0])
+        self.assertEqual(self.stream.current.movie.queue, ["/next.mkv"])
+        self.assertFalse(self.stream.stop.is_set())
+        self.stream.poll()
+        self.clock.return_value += 20
+        with self.assertRaisesRegex(RuntimeError, "Kodi did not start"):
+            self.stream.poll()
+        self.assertEqual(self.stream.sequence, 2)
+
+    def test_initial_start_allows_time_for_aac_after_kodi_timeout(self):
+        document = settings_api.default_document()
+        document["stream"]["kodi_host"] = "127.0.0.1"
+        fixture = self.root / "fixture.mkv"
+        fixture.touch()
+        directory = self.root / "session"
+        directory.mkdir()
+        self.assertion.pid = 1
+        self.assertion.poll.return_value = None
+
+        def wait_for_kodi(*args, **kwargs):
+            elapsed = self.clock.return_value - 100
+            return {"ok": True, "status": "started" if elapsed >= 32 else "starting"}
+
+        def advance(seconds):
+            self.clock.return_value += 1
+
+        with (patch("streaming.inspect_environment", return_value={"ready": True, "runtime": {"mpv": "mpv"}}),
+              patch("streaming.watch_later_preferences", return_value={}),
+              patch("streaming.tempfile.mkdtemp", return_value=str(directory)),
+              patch("streaming.session.rpc", side_effect=wait_for_kodi),
+              patch("streaming.time.sleep", side_effect=advance)):
+            result = streaming.open_files(self.root, ROOT, document, {"files": [str(fixture)]}, None)
+        self.assertEqual(result["status"], "started")
+        self.assertLess(self.clock.return_value, 160)
+
+    def prepare_silent_candidate(self):
+        self.stream.request_control({"action": "audio", "value": 1})
+        self.spawn.return_value.copying = True
+        self.kodi.player_for.side_effect = lambda urls, **_: 2 if self.server.publish("g2")[0] in urls else None
+        self.kodi.playback.return_value = None
+        self.stream.poll()
+        self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
+        self.clock.return_value += 3
+        self.stream.poll()
+        self.assertEqual(self.stream.candidate.generation, "g3")
+
+    def test_stop_during_aac_retry_stops_the_silent_player(self):
+        self.prepare_silent_candidate()
+        self.stream.request_control({"action": "stop"})
+        self.stream.close()
+        self.kodi.stop.assert_called_once_with(2)
+        self.assertEqual(self.saved.read_text(), "start=42.500000\naid=2\nsid=3\n")
+
+    def test_failed_aac_retry_suspends_displaced_viewer(self):
+        self.prepare_silent_candidate()
+        self.spawn.return_value.exited = True
+        self.stream.poll()
+        self.assertTrue(self.stream.paused)
+        self.assertEqual(self.stream.position, 42.5)
+        self.assertFalse(self.stream.stop.is_set())
+        self.kodi.stop.assert_called_once_with(2)
+
+    def test_copy_timeout_preserves_the_pending_open_until_aac_is_playing(self):
+        request = self.stream.request_open({"action": "auto", "preference": "ask", "ask_id": None,
+                                            "files": ["/other.mkv"]})
+        self.stream.request_open({"action": "replace", "files": [], "ask_id": request["ask_id"]})
+        self.spawn.return_value.copying = True
+        self.kodi.player_for.return_value = None
+        self.stream.poll()
+        self.spawn.return_value = Mock(rate=Fraction(60), finished=False, exited=False)
+        self.spawn.return_value.player_properties.return_value = None
+        self.clock.return_value += 19
+        self.stream.poll()
+        self.assertIsNone(self.stream.candidate_error)
+        self.assertEqual(self.stream.current.movie.path, "/film.mkv")
+        self.assertEqual(self.stream.candidate.ask_id, request["ask_id"])
+        self.kodi.player_for.return_value = 1
+        self.stream.poll()
+        self.assertEqual(self.stream.current.movie.path, "/other.mkv")
+        self.assertFalse(self.stream.queue.pending)
+
+    def test_viewer_stop_after_a_missing_audio_sample_does_not_restart_the_movie(self):
+        self.pipeline.copying = True
+        self.kodi.playback.return_value = None
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.kodi.player_for.return_value = None
+        self.clock.return_value += 1
+        self.stream.poll()
+        self.clock.return_value += 2
+        self.stream.poll()
+        self.assertTrue(self.stream.stop.is_set())
+        self.assertEqual(self.stream.sequence, 1)
+
+    def test_kodi_reports_audio_for_the_matching_playback_clock(self):
+        client = object.__new__(KodiClient)
+        for audio, expected in (({}, None), (None, None), ({"index": -1}, None), ({"index": 0}, 3.25)):
+            def reply(method, params, *, deadline):
+                result = {"time": {"hours": 0, "minutes": 0, "seconds": 3, "milliseconds": 250}}
+                if "currentaudiostream" in params["properties"]:
+                    result["currentaudiostream"] = audio
+                return result
+            client.call = reply
+            with self.subTest(audio=audio):
+                self.assertEqual(client.playback(1, require_audio=True), expected)
+                self.assertEqual(client.playback(1), 3.25)
 
     def test_status_is_repeatable_until_the_error_response_is_delivered(self):
         self.stream.replace_movies(["/other.mkv"])

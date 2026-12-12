@@ -105,8 +105,14 @@ class KodiClient:
         result = self.call("Player.GetItem", {"playerid": player, "properties": ["file"]}, deadline=deadline)
         return result.get("item", {}).get("file") in urls
 
-    def playback(self, player, *, deadline=None):
-        result = self.call("Player.GetProperties", {"playerid": player, "properties": ["time"]}, deadline=deadline)
+    def playback(self, player, *, deadline=None, require_audio=False):
+        properties = ["time", "currentaudiostream"] if require_audio else ["time"]
+        result = self.call("Player.GetProperties", {"playerid": player, "properties": properties}, deadline=deadline)
+        if require_audio:
+            audio = result.get("currentaudiostream")
+            index = audio.get("index") if isinstance(audio, dict) else None
+            if type(index) is not int or index < 0:
+                return None
         value = result["time"]
         return value["hours"] * 3600 + value["minutes"] * 60 + value["seconds"] + value["milliseconds"] / 1000
 

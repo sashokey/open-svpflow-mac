@@ -21,7 +21,8 @@ from launch import runtime_environment
 from media_server import MediaServer
 from policy import source_rate
 from settings_api import MAX_STREAM_FPS, load_document, stream_profile
-from stream_process import StreamPipeline, producer_command, require_graph_output, watch_later_preferences
+from stream_process import (MuxedPipeline, StreamPipeline, audio_muxer, producer_command,
+                            require_graph_output, watch_later_preferences)
 from stream_state import PlaybackPhase, ResumeStore, StreamMovie, StreamQueue
 
 
@@ -29,6 +30,8 @@ FINAL_PLAYLIST_TIMEOUT = 12
 PLAYLIST_START_TIMEOUT = 24
 KODI_PLAYBACK_TIMEOUT = 15
 KODI_START_TIMEOUT = 18
+SESSION_START_TIMEOUT = 30 + KODI_START_TIMEOUT
+AUDIO_START_TIMEOUT = 2
 KODI_START_ERROR = "Kodi did not start playing the HLS stream. Check the Mac’s local network access."
 INCOMPLETE_STREAM_ERROR = "mpv stopped before it could finish the HLS stream."
 DISPLAY_REFRESH_ROUNDING_TOLERANCE = Fraction(1, 10000)
@@ -108,7 +111,7 @@ def open_files(state_dir, bundle_root, document, value, record):
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
         record["pid"] = child.pid
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + SESSION_START_TIMEOUT
         while time.monotonic() < deadline:
             if child.poll() is not None:
                 failure = stream_failure(state_dir)
@@ -152,6 +155,10 @@ def resolve_stream_display(kodi, profile):
     return matched, {"status": "matched", "width": matched["width"], "height": matched["height"]}
 
 
+class AudioUnavailable(RuntimeError):
+    pass
+
+
 @dataclass
 class StreamOutput:
     movie: StreamMovie
@@ -164,11 +171,30 @@ class StreamOutput:
     completed: bool = False
     closed: bool = False
     urls: tuple[str, ...] = ()
+    retry_urls: tuple[str, ...] = ()
     viewer_deadline: float | None = None
     next_probe: float = 0
     saved_position: float | None = None
+    missing_audio_since: float | None = None
+
+    @property
+    def copying(self):
+        return self.pipeline.copying is True
+
+    def raise_pipeline_error(self, message):
+        if isinstance(self.pipeline, MuxedPipeline):
+            if self.pipeline.report.is_file():
+                require_graph_output(self.pipeline.report, self.pipeline.rate)
+            raise AudioUnavailable(message)
+        require_graph_output(self.pipeline.report, self.pipeline.rate)
+        raise RuntimeError(message)
 
     def playable(self, server):
+        if isinstance(self.pipeline, MuxedPipeline):
+            try:
+                self.pipeline.start_muxer()
+            except (OSError, ValueError) as error:
+                raise AudioUnavailable(str(error)) from error
         exited = self.pipeline.exited
         finished = exited and self.pipeline.finished
         duration, complete = server.playlist_status(self.generation)
@@ -178,13 +204,11 @@ class StreamOutput:
                 self.final_playlist_deadline = now + FINAL_PLAYLIST_TIMEOUT
             if finished and now < self.final_playlist_deadline:
                 return False
-            require_graph_output(self.pipeline.report, self.pipeline.rate)
-            raise RuntimeError(INCOMPLETE_STREAM_ERROR)
+            self.raise_pipeline_error(INCOMPLETE_STREAM_ERROR)
         if duration >= 3 or (duration > 0 and finished and complete):
             return True
         if time.monotonic() > self.deadline or (finished and complete):
-            require_graph_output(self.pipeline.report, self.pipeline.rate)
-            raise RuntimeError("mpv did not prepare a playable HLS segment.")
+            self.raise_pipeline_error("mpv did not prepare a playable HLS segment.")
         return False
 
     def confirm(self):
@@ -193,7 +217,20 @@ class StreamOutput:
         if properties is not None:
             self.movie.read_tracks(properties)
         if self.pipeline.exited and not self.pipeline.finished:
-            raise RuntimeError(INCOMPLETE_STREAM_ERROR)
+            self.raise_pipeline_error(INCOMPLETE_STREAM_ERROR)
+
+    def check_audio(self, offset):
+        if not self.copying or offset is not None:
+            self.missing_audio_since = None
+        elif self.missing_audio_since is None:
+            self.missing_audio_since = time.monotonic()
+        elif time.monotonic() - self.missing_audio_since >= AUDIO_START_TIMEOUT:
+            raise AudioUnavailable(KODI_START_ERROR)
+
+    def start_timeout(self):
+        if self.copying:
+            raise AudioUnavailable(KODI_START_ERROR)
+        raise RuntimeError(KODI_START_ERROR)
 
     def close(self, server):
         if self.closed:
@@ -247,18 +284,28 @@ class StreamSession:
         return (self.current.pipeline.finished and self.server.playlist_status(self.current.generation)[1] and
                 self.reached_source_end())
 
-    def start_producer(self, generation, movie, start, preferences):
+    def start_producer(self, generation, movie, start, preferences, shared=None):
         address = self.directory / f"p{self.sequence}.sock"
         report = self.directory / f"graph-{self.sequence}.json"
         settings = load_document(self.state / "settings.json")
-        if self.current is not None and start is None:
+        if self.current is not None and start is None and not movie.transcode_audio:
             movie.profile, movie.display_match = resolve_stream_display(self.kodi, settings["stream"])
         upload_url = self.server.start(generation)
-        argv = producer_command(self.runtime["mpv"], self.resources, plugin_directory(self.resources), settings,
-                                movie.profile, address, movie.path, start, movie.audio, movie.subtitle,
-                                movie.external_subtitles, attempt=self.sequence, watch_later=preferences,
-                                upload_url=upload_url)
+        ffmpeg = None if movie.transcode_audio else audio_muxer(self.runtime["mpv"], movie.path, movie.audio)
         environment = dict(self.environment, OPEN_SVPFLOW_SUBTITLE=movie.requested_subtitle or "")
+
+        def command(destination):
+            return producer_command(self.runtime["mpv"], self.resources, plugin_directory(self.resources), settings,
+                                    movie.profile, address, movie.path, start, movie.audio, movie.subtitle,
+                                    movie.external_subtitles, attempt=self.sequence, watch_later=preferences,
+                                    upload_url=destination)
+
+        if ffmpeg:
+            with contextlib.suppress(OSError):
+                return MuxedPipeline(command(None), address, environment, movie.profile, report, ffmpeg, upload_url)
+        argv = command(upload_url)
+        if shared is not None:
+            return StreamPipeline(argv, address, environment, movie.profile, report, shared=shared)
         return StreamPipeline(argv, address, environment, movie.profile, report)
 
     def require_available(self):
@@ -269,20 +316,46 @@ class StreamSession:
         self.require_available()
         if movie is None:
             movie = replace(self.current.movie)
+        output = self.prepare_output(start, movie, ask_id)
+        if self.current is None:
+            self.current = output
+        else:
+            self.candidate = output
+
+    def prepare_output(self, start, movie, ask_id, shared=None):
         self.sequence += 1
         generation = f"g{self.sequence}"
         directory = self.directory / f"resume-{self.sequence}"
         preferences = self.resume.prepare(movie, start, directory, self.current, self.completed_movie)
         try:
-            pipeline = self.start_producer(generation, movie, start, preferences)
+            pipeline = self.start_producer(generation, movie, start, preferences, shared)
         except (OSError, ValueError, RuntimeError):
             self.server.retain(self.current.generation if self.current else None, self.viewer_generation)
             raise
-        output = StreamOutput(movie, pipeline, generation, start, ask_id)
-        if self.current is None:
-            self.current = output
+        return StreamOutput(movie, pipeline, generation, start, ask_id)
+
+    def retry_with_aac(self, output):
+        movie = replace(output.movie, transcode_audio=True)
+        start = output.start
+        if output is self.current and self.phase is PlaybackPhase.PLAYING:
+            start = self.position
+        shared = None
+        if isinstance(output.pipeline, MuxedPipeline) and output.pipeline.track_report.is_file():
+            shared, output.pipeline.shared = output.pipeline.shared, None
+        try:
+            output.close(self.server)
+            replacement = self.prepare_output(start, movie, output.ask_id, shared)
+        except (OSError, RuntimeError, ValueError):
+            if shared is not None:
+                shared.close()
+            raise
+        if output is self.current:
+            self.current = replacement
+            self.phase = PlaybackPhase.BUFFERING
         else:
-            self.candidate = output
+            replacement.retry_urls = output.urls
+            self.candidate = replacement
+        self.server.retain(self.current.generation, self.viewer_generation, replacement.generation)
 
     def open_on_kodi(self, output):
         output.confirm()
@@ -290,7 +363,12 @@ class StreamSession:
             self.save_watch_later(self.completed_movie())
             output.saved_position = self.current.movie.viewer_position
         urls = self.server.publish(output.generation)
-        self.kodi.open(urls[0])
+        try:
+            self.kodi.open(urls[0])
+        except RuntimeError as error:
+            if output.copying:
+                raise AudioUnavailable(str(error)) from error
+            raise
         output.urls = urls
         output.viewer_deadline = time.monotonic() + KODI_START_TIMEOUT
 
@@ -309,25 +387,29 @@ class StreamSession:
         self.next_refresh = 0
         self.deadline = output.viewer_deadline
 
-    def playback_offset(self, urls, deadline):
-        player = self.kodi.player_for(urls, deadline=deadline)
+    def playback_offset(self, output, deadline):
+        player = self.kodi.player_for(output.urls, deadline=deadline)
         if player is None:
+            output.missing_audio_since = None
             return None
-        offset = self.kodi.playback(player, deadline=deadline)
+        offset = self.kodi.playback(player, deadline=deadline, require_audio=output.copying)
         switching = self.candidate is not None and bool(self.candidate.urls)
-        if switching and not self.kodi.player_matches(player, urls, deadline=deadline):
+        if switching and not self.kodi.player_matches(player, output.urls, deadline=deadline):
             return None
+        output.check_audio(offset)
         return offset
 
     def probe_candidate(self, output):
         now = time.monotonic()
         if now >= output.viewer_deadline:
-            raise RuntimeError(KODI_START_ERROR)
+            output.start_timeout()
         if now < output.next_probe:
             return None
         output.next_probe = now + 0.4
         try:
-            return self.playback_offset(output.urls, min(output.next_probe, output.viewer_deadline))
+            return self.playback_offset(output, min(output.next_probe, output.viewer_deadline))
+        except AudioUnavailable:
+            raise
         except RuntimeError:
             return None
 
@@ -369,10 +451,19 @@ class StreamSession:
                 self.save_watch_later(self.completed_movie())
             self.activate(output, stopping=stopping)
         except (OSError, RuntimeError, ValueError) as error:
+            if isinstance(error, AudioUnavailable) and not stopping:
+                try:
+                    self.retry_with_aac(output)
+                    return True
+                except (OSError, RuntimeError, ValueError) as failure:
+                    error = failure
             self.candidate = None
             output.close(self.server)
             self.server.retain(self.current.generation, self.viewer_generation)
-            if output.urls:
+            if output.retry_urls:
+                with contextlib.suppress(RuntimeError):
+                    self.stop_matching_player(output.retry_urls)
+            if output.urls or output.retry_urls:
                 self.restore_viewer()
             self.report_candidate_error(error)
             return False
@@ -397,6 +488,13 @@ class StreamSession:
             return
         if self.paused:
             return
+        try:
+            self.poll_current()
+        except AudioUnavailable:
+            if self.candidate is None:
+                self.retry_with_aac(self.current)
+
+    def poll_current(self):
         playable = self.current.playable(self.server)
         if self.phase is PlaybackPhase.BUFFERING:
             if playable:
@@ -412,7 +510,7 @@ class StreamSession:
         if self.refresh_playback() is False:
             self.handle_missing_viewer()
         if self.phase is PlaybackPhase.OPENING and time.monotonic() > self.deadline:
-            raise RuntimeError(KODI_START_ERROR)
+            self.current.start_timeout()
 
     def refresh_playback(self, force=False):
         if self.phase not in (PlaybackPhase.OPENING, PlaybackPhase.PLAYING) or not self.urls:
@@ -421,7 +519,11 @@ class StreamSession:
             return
         self.next_refresh = time.monotonic() + 0.4
         try:
-            offset = self.playback_offset(self.urls, self.next_refresh)
+            offset = self.playback_offset(self.current, self.next_refresh)
+        except AudioUnavailable:
+            if force or self.candidate is not None:
+                return
+            raise
         except RuntimeError as error:
             if self.phase is PlaybackPhase.PLAYING and not (self.candidate and self.candidate.urls):
                 self.handle_kodi_error(error)
@@ -430,6 +532,8 @@ class StreamSession:
         if offset is not None:
             self.record_playback(offset)
             return True
+        if self.current.missing_audio_since is not None:
+            return
         if self.phase is PlaybackPhase.PLAYING and self.candidate is None:
             if self.missing_since is None:
                 self.missing_since = time.monotonic()
@@ -518,10 +622,15 @@ class StreamSession:
     def replace_movies(self, files, *, ask_id=None):
         self.open_pipeline(None, StreamMovie.from_files(files), ask_id=ask_id)
 
-    def stop_viewer(self):
-        urls = self.urls + (self.candidate.urls if self.candidate else ())
+    def stop_matching_player(self, urls):
         if urls and (player := self.kodi.player_for(urls)) is not None:
             self.kodi.stop(player)
+
+    def stop_viewer(self):
+        urls = self.urls
+        if self.candidate:
+            urls += self.candidate.urls + self.candidate.retry_urls
+        self.stop_matching_player(urls)
         self.urls = ()
 
     def release_sleep_assertion(self):
