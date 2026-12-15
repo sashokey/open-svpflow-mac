@@ -158,6 +158,19 @@ final class SourceCheck: SyntaxVisitor {
         return .visitChildren
     }
 
+    override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+        let name = node.declName.baseName.text
+        let key = node.parent?.as(FunctionCallExprSyntax.self)?.arguments.first?.label?.text
+        switch (name, key) {
+        case ("jsonObject", _), ("propertyList", _), ("unarchiveTopLevelObjectWithData", _),
+             ("dictionaryRepresentation", _), ("object", "forKey"), ("dictionary", "forKey"),
+             ("array", "forKey"), ("value", "forKey"), ("value", "forKeyPath"):
+            reject("\(file): inferred Any from \(name) in \(declaration(containing: node))")
+        default:
+            return .visitChildren
+        }
+    }
+
     override func visit(_ node: UnsafeExprSyntax) -> SyntaxVisitorContinueKind {
         record(node.trimmedDescription, node)
         return .visitChildren

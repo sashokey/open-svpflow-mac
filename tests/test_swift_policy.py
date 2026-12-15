@@ -120,6 +120,22 @@ class SwiftPolicyTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertRegex(result.stdout, rf"error: .*probe-{name}\b")
 
+    def test_inferred_foundation_erasure_requires_typed_decoding(self) -> None:
+        file = self.package / CORE
+        file.write_text("import Foundation\nfunc checked(_ data: Data) throws -> [String] {\n"
+                        "    try JSONDecoder().decode([String].self, from: data)\n}\n")
+        result = self.swift("build")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for expression in (
+            "try JSONSerialization.jsonObject(with: data)",
+            "try Foundation.PropertyListSerialization.propertyList(from: data, format: nil)",
+            'UserDefaults.standard.object(forKey: "payload")',
+        ):
+            with self.subTest(expression=expression):
+                file.write_text("import Foundation\nfunc probe(_ data: Data) throws {\n"
+                                f"    let value = {expression}\n    _ = value\n}}\n")
+                self.assert_rejected(self.swift("build"), CORE, "Any")
+
     def test_build_tool_plugin_cannot_introduce_warnings(self) -> None:
         plugin = self.package / PLUGIN
         with plugin.open("a") as source:
