@@ -31,8 +31,8 @@ mod tests {\
     fn neon_4x4_costs_accept_unaligned_rows() {\
         let shape = Shape::new(4, 4);\
         let (width, height) = (shape.width, shape.height);\
-        let sad = luma_kernel(shape, false);\
-        let satd = luma_kernel(shape, true);\
+        let absolute_cost = @{crates/svpflow1/src/analyse/field.rs:262:20:45};\
+        let transformed_cost = @{crates/svpflow1/src/analyse/field.rs:255:20:39}true);\
         let mut state = 73u32;\
         let mut next = || {\
             state ^= state << 13;\
@@ -50,12 +50,12 @@ mod tests {\
                 let reference = &mut reference[15 - offset..];\
                 let check = |src: &[u8], reference: &[u8]| {\
                     assert_eq!(\
-                        sad(src, reference, pitch),\
+        @{crates/svpflow-core/src/smooth_options.rs:202:0:24}_cost@{crates/svpflow1/src/analyse/metric.rs:81:39:62},\
                         @{crates/svpflow1/src/analyse/metric.rs:260:4:38}width, height),\
                         "SAD pitch {pitch}, offset {offset}"\
                     );\
                     assert_eq!(\
-                        satd(src, reference, pitch),\
+            @{crates/svpflow2/src/hdr.rs:17:0:21}ed_cost@{crates/svpflow1/src/analyse/metric.rs:81:39:62},\
                         satd_scalar(src, width, reference, pitch, width, height),\
                         "SATD pitch {pitch}, offset {offset}"\
                     );\

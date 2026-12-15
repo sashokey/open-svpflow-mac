@@ -94,6 +94,7 @@ $a\
 #[cfg(test)]\
 mod tests {\
     use super::{cubic_row, vertical_cubic};\
+@{crates/svpflow-core/src/metadata.rs:528:0:13}num::TryFromIntError;\
 \
     @{crates/svpflow1/src/analyse/metric.rs:1}\
         @{crates/svpflow1/src/super_build.rs:741}\
@@ -105,26 +106,27 @@ mod tests {\
         pub(super) static HORIZONTAL_NEON_PIXELS: std::cell::Cell<usize@{crates/svpflow-capi/src/host.rs:441:39:72}0) };\
     }\
 \
-    fn cubic_reference(samples: [u8; 6]) -> u8 {\
+    fn cubic_reference(samples: [u8; 6@{crates/svpflow-core/src/params.rs:1:24:37}u8, TryFromIntError> {\
         let sum: u32 = samples\
             @{crates/svpflow2/src/gpu.rs:2059}\
             .zip([1, @{crates/svpflow1/src/super_build.rs:494:14:15}, @{crates/svpflow1/src/super_build.rs:495:14:16}, @{crates/svpflow1/src/super_build.rs:495:14:16}, @{crates/svpflow1/src/super_build.rs:494:14:15}, 1])\
             .map(|(sample, weight)| u32::from(sample) * weight)\
             @{crates/svpflow1/src/analyse/metric.rs:677}\
-        (@{crates/svpflow1/src/super_build.rs:497:18:28} / 32) as u8\
+@{crates/svpflow-core/src/smooth_options.rs:833:4:25}@{crates/svpflow1/src/super_build.rs:497:18:28} / 32)\
     }\
 \
     #[test]\
-    fn cubic_vertical_filters_complete_groups_and_tail() {\
+    fn cubic_@{crates/svpflow1/src/super_build.rs:361:12:27}s_complete_groups_and_tail(@{crates/svpflow-core/src/smooth_options.rs:240:64:80}TryFromIntError> {\
         for width in [0, 7, 8, 9, 15, 16, 18, 31, 32, 33] {\
-            let rows: [Vec<u8>; 6] = std::array::from_fn(|row| {\
-                (0..width)\
-                    .map(|x| ((x * 23 + row * 47 + x * row * 29) % 256) as u8)\
-                    @{crates/svpflow1/src/super_build.rs:77}\
-            });\
-            let expected: Vec<_> = (0..width)\
+@{crates/svpflow2/src/blend.rs:570:0:26}[Vec<u8>@{crates/svpflow1/src/super_build.rs:1824:28:56}_@{crates/svpflow2/src/core.rs:191:44:65}width));\
+@{crates/svpflow2/src/blend.rs:467:0:22}pixels@{crates/svpflow1/src/super_build.rs:1880:23:57}\
+                @{crates/svpflow-core/src/layer.rs:257}\
+                    pixels.push(@{crates/svpflow-core/src/renderer.rs:1936:4:18}x * 23 + row * 47 + x * row * 29) % 256)?);\
+                }\
+            }\
+    @{crates/svpflow-core/src/smooth.rs:202:0:23}(0..width)\
                 .map(|x| cubic_reference(rows.each_ref().map(|row| row[x])))\
-                @{crates/svpflow2/src/gpu/blend.rs:1275}\
+@{crates/svpflow-core/src/smooth_engine.rs:751:0:27}Result<Vec<_>, _>>()?;\
             let mut out = vec![0xa5; width + 2];\
             vertical_cubic(&mut out[1..=width], rows.each_ref().map(Vec::as_slice));\
             assert_eq!(&out[1..=width], expected, "width {width}");\
@@ -140,24 +142,27 @@ mod tests {\
                 "vertical NEON coverage at width {width}"\
             );\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 \
     #[test]\
-    fn cubic_horizontal_preserves_boundaries_and_tail() {\
+    fn cubic_horizontal_preserves_boundaries_and_tail(@{crates/svpflow-core/src/smooth_options.rs:240:64:80}TryFromIntError> {\
         for width in [8, 10, 11, 12, 18, 19, 20, 34, 35, 36] {\
-            let src: Vec<_> = (0..2 * width)\
-                .map(|x| ((x * 61 + (x % 7) * 31) % 256) as u8)\
-                @{crates/svpflow2/src/gpu/blend.rs:1275}\
-            let average =\
-                |x: usize| (u16::from(src[2 * x]) + u16::from(src[2 * x + 1])).div_ceil(2) as u8;\
-            let expected: Vec<_> = (0..width)\
+@{crates/svpflow-core/src/smooth.rs:3216:0:22}(0..2 * width)\
+    @{crates/svpflow-core/src/layer.rs:109:0:21}@{crates/svpflow-core/src/renderer.rs:1936:4:18}x * 61 + (x % 7) * 31) % 256))\
+@{crates/svpflow-core/src/smooth_engine.rs:751:0:27}Result<Vec<_>, _>>()?;\
+    @{crates/svpflow-core/src/smooth_engine.rs:204:0:22}|x: usize| {\
+@{crates/svpflow-core/src/smooth.rs:4334:4:31}@{crates/svpflow1/src/super_build.rs:564:16:31} * x@{crates/svpflow1/src/super_build.rs:564:31:50}@{crates/svpflow1/src/super_build.rs:747:46:58}\
+    @{crates/svpflow-core/src/smooth_options.rs:833:0:25}pair@{crates/svpflow2/src/nvof.rs:652:53:66}\
+            };\
+    @{crates/svpflow-core/src/smooth.rs:202:0:23}(0..width)\
                 .map(|x| match x {\
                     0 => average(0),\
                     x if x + 1 == width => average(x),\
-                    1 => cubic_reference([average(0), src[1], src[2], src[3], src[4], src[5]]),\
-                    _ => cubic_reference(src[2 * x - 2..2 * x + 4].try_into().unwrap()),\
+                    1 => cubic_reference([average(0)?@{crates/svpflow1/src/analyse/gpu.rs:2150:21:45}, @{crates/svpflow1/src/analyse/gpu.rs:2151:15:29}]),\
+                    _ => cubic_referenc@{crates/svpflow1/src/analyse/mod.rs:602:7:30}tap| src[2 * x - 2 + tap])),\
                 })\
-                @{crates/svpflow2/src/gpu/blend.rs:1275}\
+@{crates/svpflow-core/src/smooth_engine.rs:751:0:27}Result<Vec<_>, _>>()?;\
             let mut out = vec![0xa5; width + 2];\
             cubic_row(&src, &mut out[1..=width]);\
             assert_eq!(&out[1..=width], expected, "width {width}");\
@@ -173,5 +178,6 @@ mod tests {\
                 "horizontal NEON coverage at width {width}"\
             );\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 }
