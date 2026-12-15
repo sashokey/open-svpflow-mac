@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -130,6 +131,21 @@ class ApplicationTests(unittest.TestCase):
         code, result = self.call("status", {})
         self.assertEqual(code, 0)
         self.assertEqual(result["status"], "idle")
+        self.assertFalse((self.root / "state" / "session.json").exists())
+
+    def test_status_poll_does_not_load_the_settings_schema(self) -> None:
+        player = self.root / "player"
+        player.mkdir()
+        for module in ("application.py", "session.py"):
+            shutil.copyfile(ROOT / "player" / module, player / module)
+        result = subprocess.run(
+            [sys.executable, "-B", "-Werror", player / "application.py", "status",
+             "--state-dir", self.root / "state", "--bundle-root", self.root],
+            input="{}", capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        response: object = json.loads(result.stdout)
+        self.assertTrue(session.require_object(response) == {"ok": True, "status": "idle"})
         self.assertFalse((self.root / "state" / "session.json").exists())
 
     def test_unrecognized_request_fields_are_rejected(self) -> None:

@@ -7,7 +7,6 @@ from pathlib import Path
 import sys
 
 import session
-from settings_api import InvalidSetting
 
 
 def request_input() -> dict[str, object]:
@@ -69,6 +68,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
         state_dir = session.private_directory(options.state_dir)
         result = dispatch(options.command, request_input(), state_dir, options.bundle_root.resolve())
     except (OSError, ValueError, RuntimeError, TimeoutError, ImportError) as error:
+        from settings_api import InvalidSetting
+
         result = {"ok": False, "status": "error", "message": str(error)[:4096]}
         if isinstance(error, InvalidSetting):
             result["field"] = error.field
