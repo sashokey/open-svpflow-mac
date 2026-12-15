@@ -1,12 +1,14 @@
 235i\
             wide_search@{crates/svpflow1/src/analyse/params.rs:235:21:45}
 235d
-482i\
-        let bad_range @{crates/svpflow1/src/analyse/params.rs:364:25:62}bad", "range"], -24);\
-        let bad_range =\
-            i32::try_from(bad_range).map_err(|_| "SVAnalyse: invalid wide search range")?;
+267i\
+fn wide_search_range(int: impl FnOnce(&[&str], i64) -> i64) -> Result<i32, String> {\
+    let bad_range @{crates/svpflow1/src/analyse/params.rs:364:25:62}bad", "range"], -24);\
+    i32::try_from(bad_range).map_err(|_| "SVAnalyse: invalid wide search range".to_owned())\
+}\
+
 499i\
-@{crates/svpflow1/src/analyse/params.rs:235:0:21},
+@{crates/svpflow1/src/analyse/params.rs:235:0:22} wide_search_range(int)?,
 499d
 $a\
 \

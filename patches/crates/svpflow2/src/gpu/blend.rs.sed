@@ -4,6 +4,16 @@
 9d
 85i\
 \
+impl Pending {\
+    fn retain_submitted_frames(&mut self, slots: Vec<FuseSlot>) {\
+        @{crates/svpflow2/src/gpu/blend.rs:674}\
+            @{crates/svpflow2/src/gpu/blend.rs:675}\
+                self@{crates/svpflow2/src/gpu/blend.rs:676:23:52}\
+            }\
+        }\
+    }\
+}\
+\
 @{crates/svpflow-core/src/smooth.rs:2149:8:20}ype BlendUploads = (\
    @{crates/svpflow2/src/gpu/blend.rs:90:11:33}\
    @{crates/svpflow2/src/gpu/blend.rs:91:11:28}\
@@ -42,6 +52,9 @@
             @{crates/svpflow2/src/gpu/blend.rs:680}\
         @{crates/svpflow1/src/analyse/mod.rs:583}
 672,673d
+674i\
+        pending.retain_submitted_frames(slots);
+674,678d
 679i\
         submitted?;\
         @{crates/svpflow2/src/gpu/blend.rs:673}

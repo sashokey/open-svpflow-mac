@@ -9,6 +9,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
 class RustPolicyTests(unittest.TestCase):
+    def test_warnings_cannot_grow_or_move_their_end_to_changed_code(self) -> None:
+        from check_rust import Diagnostic, diagnostic, new_diagnostics
+
+        def warning(count: int, end: int, column: int = 2) -> Diagnostic:
+            event: dict[str, object] = {
+                "target": {"name": "engine"},
+                "message": {
+                    "level": "warning",
+                    "code": {"code": "clippy::too_many_arguments"},
+                    "message": f"too many arguments ({count}/7)",
+                    "spans": [{"file_name": "lib.rs", "line_start": 3, "column_start": 1,
+                               "line_end": end, "column_end": column, "is_primary": True}],
+                },
+            }
+            issue = diagnostic(event)
+            assert issue is not None
+            return issue
+
+        mapping = {"lib.rs": {3: 3, 10: 9}}
+        original = warning(10, 9)
+        self.assertFalse(new_diagnostics([original], [warning(9, 10)], mapping))
+        self.assertFalse(new_diagnostics([original], [warning(10, 10)], mapping))
+        for issue in (warning(11, 10), warning(10, 11), warning(10, 10, 3), warning(9, 11)):
+            with self.subTest(issue=issue):
+                self.assertTrue(new_diagnostics([original], [issue], mapping) == [issue])
+        self.assertEqual(len(new_diagnostics([original], [warning(9, 10), warning(9, 10)], mapping)), 1)
+
     def test_changing_only_the_body_of_an_unsafe_block_requires_review(self) -> None:
         import hashlib
         from check_rust import check_insertions, unchanged_lines

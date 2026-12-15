@@ -21,13 +21,12 @@ const CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST: ClInt = -14;\
 126i\
     host_buffers: HostBufferPool,\
     deferred_buffer@{crates/svpflow2/src/gpu.rs:123:14:38}DeferredBuffers>>,
-129i\
-}\
+140i\
 \
 struct DeferredBuffers {\
     @{crates/svpflow2/src/gpu.rs:144}\
-    data: Box<(HostBuffers, Option<@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>)>,
-140i\
+    data: Box<(HostBuffers, Option<@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>)>,\
+}\
 \
 struct DeviceQueues {\
     @{crates/svpflow2/src/gpu.rs:100}\
@@ -393,18 +392,12 @@ impl Drop for HostTransfers<'_> {\
 }\
 
 763i\
-        if self.queue_failed() {\
-            @{crates/svpflow2/src/gpu.rs:823}\
-        }
+        self.require_queue()?;
 804s~^(.{43}).{5}(.{8})$~\1try\2~
 829i\
-        if self.queue_failed() {\
-            @{crates/svpflow2/src/gpu.rs:823}\
-        }
+        self.require_queue()?;
 840i\
-            if self.queue_failed() {\
-                @{crates/svpflow2/src/gpu.rs:823}\
-            }
+            self.require_queue()?;
 973i\
         let queue = resources.queue;\
         let mut writes = HostTransfers::new(self, queue);
@@ -442,6 +435,10 @@ impl Drop for HostTransfers<'_> {\
             queue_failed: self.queue_failed(),
 1148i\
         self.queue_failed() || @{crates/svpflow2/src/gpu.rs:1148:8:68}\
+    }\
+\
+    fn require_queue(&self) -> Option<()> {\
+        (!self.queue_failed()).then_some(())\
     }\
 \
     fn queue_failed(&self) -> bool {\

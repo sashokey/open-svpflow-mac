@@ -54,7 +54,7 @@ REVIEWED_SOURCES = {
     ),
     RENDER: (
         (RENDER, "crates/svpflow2/src/gpu/render.rs"),
-        "89e0b48d61f44167701574f7d4d483b61cca111f64114cb8757271533a4bfc82",
+        "d2393c8fb40028932b336a0e2d979cbe8e4df060bc3ed3727b87cc8a3436845d",
     ),
 }
 type Access = tuple[tuple[int, int], ...]

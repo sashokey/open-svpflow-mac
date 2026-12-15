@@ -44,7 +44,7 @@
     "reason": "Timing copies run while both input frames and the writable destination are held by the frame callback. The copy keeps no frame pointers."
   },
   "crates/svpflow2/src/filter.rs": {
-    "sha256": "ebfc15121b2f32d0c5ff36717337a491cb18c749f62b3837585a9703f59e1930",
+    "sha256": "4aa56997126f7fb2824fd9097e3f3f76471713e6b3056293a6fc794e57944afa",
     "reason": "Validation uses the active filter creation API and output map. Static error strings live through the call and each failure path releases its acquired nodes exactly once."
   },
   "crates/svpflow2/src/frame.rs": {
@@ -56,11 +56,11 @@
     "reason": "Overlays and timing use live inputs and the exclusive output before handing it back to the host. The next frame is read only across an interval boundary."
   },
   "crates/svpflow2/src/gpu.rs": {
-    "sha256": "bf074eb601df0e3ed4953b2d68a6d83eaac8a120420dde2f12b8bcc4472912c2",
+    "sha256": "84ddcfe5c962eb6ae72987200bd848e2247327e4c5b7ac6396a83ca997561a8a",
     "reason": "OpenCL symbols and resources belong to the live context. Partial queue creation releases initialized handles. Uploads stay owned until the events or queue finish, with retained storage on failed synchronization. Event counts are checked before narrowing."
   },
   "crates/svpflow2/src/gpu/blend.rs": {
-    "sha256": "6a3e5743c5ea715446b9dc50f41a3d2792c82fe6412baaf4f5c0ec3027615750",
+    "sha256": "40da3f92c219d8ba180db89032c7dbd5a9f251f7b66f03a610c1174535a6943b",
     "reason": "The render unit owns its queue through submission. A failed drain defers both blend and host buffers so no asynchronous read outlives its backing allocation."
   },
   "crates/svpflow2/src/gpu/render.rs": {

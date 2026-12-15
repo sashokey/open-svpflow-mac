@@ -26,6 +26,15 @@ class Location:
     file: str
     line: int
     column: int
+    end_line: int | None = None
+    end_column: int | None = None
+
+    def original(self, mapping: "LineMap") -> "Location":
+        lines = mapping.get(self.file)
+        if lines is None:
+            return self
+        end = None if self.end_line is None else lines.get(self.end_line, 0)
+        return Location(self.file, lines.get(self.line, 0), self.column, end, self.end_column)
 
 
 @dataclass(frozen=True)
@@ -50,7 +59,8 @@ def locations(message: dict[str, object]) -> tuple[Location, ...]:
             continue
         while True:
             result.append(Location(text(span.get("file_name"), "file"), positive(span.get("line_start")),
-                                   positive(span.get("column_start"))))
+                                   positive(span.get("column_start")), positive(span.get("line_end")),
+                                   positive(span.get("column_end"))))
             if span.get("expansion") is None:
                 break
             span = fields(fields(span["expansion"], "expansion").get("span"), "macro call")
@@ -71,8 +81,6 @@ def diagnostic(event: dict[str, object]) -> Diagnostic | None:
         raise ValueError(f"Unclassified Cargo warning: {message.get('rendered')}")
     code = text(fields(message.get("code"), "code").get("code"), "lint")
     detail = text(message.get("message"), "message")
-    if code in ("clippy::too_many_lines", "clippy::too_many_arguments"):
-        detail = re.sub(r"\(\d+/", "(/", detail)
     return Diagnostic(target, code, detail, locations(message))
 
 
@@ -121,15 +129,35 @@ def unchanged_lines(before: dict[str, bytes], after: dict[str, bytes]) -> LineMa
             if name.endswith(".rs") and before.get(name) != content}
 
 
+def reduced_count(previous: Diagnostic, current: Diagnostic) -> bool:
+    if current.code not in ("clippy::too_many_lines", "clippy::too_many_arguments"):
+        return False
+    if (previous.target, previous.code, previous.locations) != (current.target, current.code, current.locations):
+        return False
+    pattern = r"(?<=\()\d+(?=/\d+\))"
+    old = re.search(pattern, previous.message)
+    new = re.search(pattern, current.message)
+    if old is None or new is None:
+        return False
+    return (previous.message[:old.start()] == current.message[:new.start()]
+            and previous.message[old.end():] == current.message[new.end():]
+            and int(new.group()) < int(old.group()))
+
+
 def new_diagnostics(before: Sequence[Diagnostic], after: Sequence[Diagnostic], mapping: LineMap) -> list[Diagnostic]:
     remaining = Counter(before)
     result = []
     for issue in after:
-        positions = tuple(Location(p.file, mapping[p.file].get(p.line, 0), p.column)
-                          if p.file in mapping else p for p in issue.locations)
+        positions = tuple(p.original(mapping) for p in issue.locations)
         original = Diagnostic(issue.target, issue.code, issue.message, positions)
         if remaining[original]:
             remaining[original] -= 1
+        elif original.code in ("clippy::too_many_lines", "clippy::too_many_arguments"):
+            match = next((p for p, count in remaining.items() if count and reduced_count(p, original)), None)
+            if match is None:
+                result.append(issue)
+            else:
+                remaining[match] -= 1
         else:
             result.append(issue)
     return result

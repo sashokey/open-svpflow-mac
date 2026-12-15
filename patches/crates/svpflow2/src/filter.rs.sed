@@ -37,8 +37,25 @@ unsafe fn check_options(\
     @{crates/svpflow2/src/filter.rs:187}
 183,228d
 259,272d
+331i\
+#[cfg(debug_assertions)]\
+fn report_renderer(wanted: bool, gpu: Option<&crate::gpu::GpuContext>) {\
+    match gpu {\
+        @{crates/svpflow2/src/filter.rs:403}\
+        @{crates/svpflow2/src/filter.rs:404}\
+            @{crates/svpflow2/src/filter.rs:405}\
+            @{crates/svpflow2/src/filter.rs:406}\
+                @{crates/svpflow2/src/filter.rs:407}\
+            @{crates/svpflow2/src/filter.rs:408}\
+        @{crates/svpflow2/src/filter.rs:409}\
+        @{crates/svpflow2/src/filter.rs:410}\
+    }\
+}\
+
 402i\
-    #[cfg(debug_assertions)]
+    #[cfg(debug_assertions)]\
+    report_renderer(wanted, gpu.as_ref());
+402,411d
 436i\
         luma_table: std::sync::OnceLock::new(),
 441i\
