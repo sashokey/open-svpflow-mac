@@ -8,7 +8,8 @@ import sys
 import tempfile
 
 
-def write_video(path, chroma="420jpeg", aspect="1:1", width=320, height=192, full_range=False, rate="24:1"):
+def write_video(path: Path, chroma: str = "420jpeg", aspect: str = "1:1", width: int = 320, height: int = 192,
+                full_range: bool = False, rate: str = "24:1") -> None:
     with path.open("wb") as stream:
         stream.write(("YUV4MPEG2 W" + str(width) + " H" + str(height) + " F" + rate + " Ip A" + aspect + " C" + chroma + (" XCOLORRANGE=FULL" if full_range else "") + "\n").encode("ascii"))
         for index in range(16):
@@ -21,7 +22,7 @@ def write_video(path, chroma="420jpeg", aspect="1:1", width=320, height=192, ful
             stream.write(bytes([128]) * (((width + 1) // 2) * height * 2 if chroma == "422" else ((width + 1) // 2) * ((height + 1) // 2) * 2))
 
 
-def write_tagged_rgb(path):
+def write_tagged_rgb(path: Path) -> None:
     result = subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
         "color=c=red:s=320x192:r=24:d=1,format=rgb24,setparams=range=full:color_primaries=bt2020:color_trc=smpte2084:colorspace=gbr",
@@ -32,7 +33,7 @@ def write_tagged_rgb(path):
         raise SystemExit("Unable to create RGB integration fixture: " + result.stderr)
 
 
-def build_command(package, movie, refresh=None):
+def build_command(package: Path, movie: Path, refresh: float | None = None) -> list[str]:
     command = [
         sys.executable, str(package / "player" / "launch.py"),
     ]
@@ -50,10 +51,14 @@ def build_command(package, movie, refresh=None):
     ]
 
 
-def main():
+class Options(argparse.Namespace):
+    package: Path
+
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=Options())
     viewport_environment = dict(os.environ, OPEN_SVPFLOW_TEST_COMPAT=str(args.package.resolve() / "player" / "compat.lua"))
     viewport_environment.pop("OPEN_SVPFLOW_GRAPH_DIR", None)
     viewport_environment.pop("OPEN_SVPFLOW_SESSION", None)
@@ -110,7 +115,7 @@ def main():
                 (scripts / "user.lua").write_text('mp.msg.info("OSVP_USER_SCRIPT=" .. mp.get_property("volume"))\n')
                 command.remove("--mpv-option=--no-config")
                 command.remove("--mpv-option=--load-scripts=no")
-            process = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            process: subprocess.Popen[str] = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
             try:
                 output, _ = process.communicate(timeout=10 if chroma == "filter-loss" else 90)
             except subprocess.TimeoutExpired:
@@ -121,23 +126,24 @@ def main():
                 output, _ = process.communicate(timeout=5)
                 print(output)
                 raise SystemExit("External mpv interpolation smoke timed out")
+            exit_code = process.wait()
             print(output, flush=True)
             if "No PTS after filter" in output:
                 raise SystemExit("mpv rejected the frame duration at " + str(target) + " FPS")
             if chroma == "filter-loss":
-                if process.returncode != 2 or "Open SVPflow: The interpolation filter failed or was disabled" not in output:
+                if exit_code != 2 or "Open SVPflow: The interpolation filter failed or was disabled" not in output:
                     raise SystemExit("External mpv did not stop after the interpolation filter was removed")
                 continue
             if refresh in (0, 24):
                 reason = ("Display refresh rate is unavailable." if refresh == 0 else
                           "The target frame rate must be higher than the video's frame rate.")
-                if process.returncode != 2 or "Open SVPflow: " + reason not in output or "OSVP_TARGET_FPS=" in output:
+                if exit_code != 2 or "Open SVPflow: " + reason not in output or "OSVP_TARGET_FPS=" in output:
                     raise SystemExit("External mpv did not stop with the expected interpolation error")
                 continue
             if chroma == "config" and "OSVP_USER_SCRIPT=37" not in output:
                 raise SystemExit("External mpv did not preserve user configuration and script loading")
-            rates = re.findall(r"OSVP_TARGET_FPS=(\d+(?:\.\d+)?)", output)
-            if process.returncode != 0 or "OSVP_SMOKE=" + str(width) + "x" + str(height) not in output or float(target) not in map(float, rates):
+            rates = [match.group(1) for match in re.finditer(r"OSVP_TARGET_FPS=(\d+(?:\.\d+)?)", output)]
+            if exit_code != 0 or "OSVP_SMOKE=" + str(width) + "x" + str(height) not in output or float(target) not in map(float, rates):
                 raise SystemExit("External mpv interpolation smoke failed at " + str(target) + " FPS")
             expected_format = "yuv420p16" if chroma == "full" else "yuv420p" if chroma in ("420jpeg", "window") and width % 2 == height % 2 == 0 else "yuv444p"
             if "FORMAT=" + expected_format + ";" not in output:

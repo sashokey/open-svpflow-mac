@@ -12,88 +12,122 @@ class VideoInfo(ctypes.Structure):
         ("fps_num", ctypes.c_int64), ("fps_den", ctypes.c_int64), ("num_frames", ctypes.c_int32),
     ]
 
+    def __init__(self, pixel_format: int, width: int, height: int, numerator: int, denominator: int, frames: int) -> None:
+        super().__init__(pixel_format, width, height, numerator, denominator, frames)
+
 
 ReadFrame = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32,
                             ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_ssize_t))
 
 
-def check_sparse_access(api, context):
-    reads = []
+def check_sparse_access(api: ctypes.CDLL, context: int) -> None:
+    reads: list[int] = []
 
-    @ReadFrame
-    def read(_, index, planes, strides):
+    def read(_: int | None, index: int, planes: ctypes._Pointer[ctypes.c_void_p],
+             strides: ctypes._Pointer[ctypes.c_ssize_t]) -> int:
         reads.append(index)
         if index == 3:
             return 1
         for plane, height in enumerate((16, 8, 8)):
-            ctypes.memset(planes[plane], index, strides[plane] * height)
+            address: object = planes[plane]
+            stride: object = strides[plane]
+            width = 16 if plane == 0 else 8
+            if not isinstance(address, int) or not address or not isinstance(stride, int) or stride < width:
+                return 1
+            for row in range(height):
+                ctypes.memset(address + row * stride, index, width)
         return 0
 
     info = VideoInfo(0, 16, 16, 24, 1, 101)
-    source = api.osvp_source(context, ctypes.byref(info), read, None, None)
-    assert source, api.osvp_error()
+    callback = ReadFrame(read)
+    source: object = api.osvp_source(context, ctypes.byref(info), callback, None, None)
+    assert isinstance(source, int) and source, last_error(api)
     try:
         api.osvp_clip_set_end(source, 100)
-        frame = api.osvp_get_frame(source, 100)
-        assert frame, (api.osvp_error(), reads)
+        frame: object = api.osvp_get_frame(source, 100)
+        assert isinstance(frame, int) and frame, (last_error(api), reads)
         try:
             assert reads == [100], reads
-            assert api.osvp_frame_data(frame, 0)[0] == 100
+            plane: object = api.osvp_frame_data(frame, 0)
+            if not isinstance(plane, ctypes.POINTER(ctypes.c_uint8)) or not plane:
+                raise AssertionError("Missing luma plane")
+            pixel: object = plane[0]
+            assert pixel == 100
         finally:
             api.osvp_frame_free(frame)
         api.osvp_clip_set_end(source, 3)
-        assert not api.osvp_get_frame(source, 3)
-        assert api.osvp_error_callback() == 1
+        failed: object = api.osvp_get_frame(source, 3)
+        error: object = api.osvp_error_callback()
+        assert failed is None
+        assert error == 1
     finally:
         api.osvp_clip_free(source)
 
 
-def load_api(directory):
+def last_error(api: ctypes.CDLL) -> bytes:
+    message: object = api.osvp_error()
+    if not isinstance(message, bytes):
+        raise ValueError("Invalid error response")
+    return message
+
+
+def load_api(directory: Path) -> ctypes.CDLL:
     api = ctypes.CDLL(str(directory / "libopen_svpflow.dylib"))
     api.osvp_create.argtypes = [ctypes.c_char_p]
     api.osvp_create.restype = ctypes.c_void_p
     api.osvp_destroy.argtypes = [ctypes.c_void_p]
     api.osvp_destroy.restype = None
+    api.osvp_error.argtypes = []
     api.osvp_error.restype = ctypes.c_char_p
-    api.osvp_mask_create.argtypes = [ctypes.POINTER(ctypes.c_uint8), ctypes.c_int32, ctypes.c_int32]
+    api.osvp_error_callback.argtypes = []
+    api.osvp_error_callback.restype = ctypes.c_int32
+    byte_pointer = ctypes.POINTER(ctypes.c_uint8)
+    api.osvp_mask_create.argtypes = [byte_pointer, ctypes.c_int32, ctypes.c_int32]
     api.osvp_mask_create.restype = ctypes.c_int64
     api.osvp_mask_free.argtypes = [ctypes.c_int64]
     api.osvp_mask_free.restype = None
     ptr = ctypes.c_void_p
-    api.osvp_source.argtypes = [ptr, ctypes.POINTER(VideoInfo), ReadFrame, ptr, ptr]
+    info_pointer = ctypes.POINTER(VideoInfo)
+    api.osvp_source.argtypes = [ptr, info_pointer, ReadFrame, ptr, ptr]
     api.osvp_source.restype = ptr
     api.osvp_clip_set_end.argtypes = [ptr, ctypes.c_int32]
     api.osvp_clip_set_end.restype = None
     api.osvp_get_frame.argtypes = [ptr, ctypes.c_int32]
     api.osvp_get_frame.restype = ptr
     api.osvp_frame_data.argtypes = [ptr, ctypes.c_int32]
-    api.osvp_frame_data.restype = ctypes.POINTER(ctypes.c_uint8)
+    api.osvp_frame_data.restype = byte_pointer
     for release in (api.osvp_clip_free, api.osvp_frame_free):
         release.argtypes = [ptr]
         release.restype = None
     return api
 
 
-def main():
+class Options(argparse.Namespace):
+    plugin_dir: Path
+
+
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--plugin-dir", type=Path, required=True)
-    directory = parser.parse_args().plugin_dir.resolve()
+    directory = parser.parse_args(namespace=Options()).plugin_dir.resolve()
     api = load_api(directory)
     pixels = (ctypes.c_uint8 * 4)(0, 0, 255, 255)
     with tempfile.TemporaryDirectory() as folder:
         shutil.copyfile(directory / "libsvpflow2_vs.dylib", Path(folder) / "libsvpflow1_vs.dylib")
-        if api.osvp_create(os.fsencode(folder)) or b"libsvpflow2_vs" not in api.osvp_error():
+        invalid: object = api.osvp_create(os.fsencode(folder))
+        if invalid is not None or b"libsvpflow2_vs" not in last_error(api):
             raise AssertionError("Expected the missing second plugin to prevent initialization")
-        if api.osvp_mask_create(pixels, 2, 2):
+        rejected: object = api.osvp_mask_create(pixels, 2, 2)
+        if rejected != 0:
             raise AssertionError("Partial initialization exposed the mask callback")
     for _ in range(2):
-        context = api.osvp_create(os.fsencode(directory))
-        if not context:
-            raise AssertionError(api.osvp_error())
+        context: object = api.osvp_create(os.fsencode(directory))
+        if not isinstance(context, int) or not context:
+            raise AssertionError(last_error(api))
         try:
-            mask = api.osvp_mask_create(pixels, 2, 2)
-            if not mask:
-                raise AssertionError(api.osvp_error())
+            mask: object = api.osvp_mask_create(pixels, 2, 2)
+            if not isinstance(mask, int) or not mask:
+                raise AssertionError(last_error(api))
             api.osvp_mask_free(mask)
             check_sparse_access(api, context)
         finally:
