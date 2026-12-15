@@ -45,6 +45,11 @@ import Testing
     return nil
 }
 
+@Test func diagnosticPreservesLiteralFormatMarkers() {
+    let message = "A readable local movie file is required: 100% %@.mov"
+    #expect(AppDiagnostic(message) == message)
+}
+
 @Test func numericInputKeepsIntermediateTextOutOfSettingsAndUsesLocalDecimals() throws {
     let width = try SettingDescriptor(.object([
         "path": .string("interpolation.mv_coarsewidth"), "label": .string("Width"), "kind": .string("integer"),

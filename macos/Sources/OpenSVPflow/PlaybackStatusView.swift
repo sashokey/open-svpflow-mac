@@ -88,7 +88,7 @@ struct PlaybackStatusView: View {
     private var interpolationSummary: String {
         guard let status else { return "" }
         let mode = status.interpolation == true ? AppText("Interpolation On") : nil
-        let target = status.targetFPS.map { String(format: AppText("Target: %@ FPS"), decimal($0)) }
+        let target = status.targetFPS.map { String(localized: "Target: \(decimal($0)) FPS", bundle: .main) }
         return [mode, target].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -124,7 +124,7 @@ struct PlaybackStatusView: View {
                                 LabeledContent(AppText("Audio/Video Offset"), value: decimal(offset) + " ms")
                             }
                             if let seconds = status.windowSeconds {
-                                Text(String(format: AppText("Recent Playback: %@ s"), integer(seconds)))
+                                Text("Recent Playback: \(integer(seconds)) s", bundle: .main)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

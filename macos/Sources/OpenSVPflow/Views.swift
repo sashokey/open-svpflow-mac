@@ -362,7 +362,7 @@ struct SettingRow: View {
                 if field.path == PlaybackModeSetting.fastLevel.rawValue && value == PlaybackModeSetting.custom {
                     Text(AppText("Custom")).tag(value).disabled(true)
                 } else if !field.options.contains(where: { $0.value == value }) {
-                    Text(String(format: AppText("Custom (%@)"), value.text)).tag(value)
+                    Text("Custom (\(value.text))", bundle: .main).tag(value)
                 }
             }
             .buttonSizing(.flexible)
