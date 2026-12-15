@@ -1,0 +1,73 @@
+1683i\
+        vget_low_s16, vld1_u8@{crates/svpflow1/src/analyse/metric.rs:1683:60:93} @{crates/svpflow1/src/analyse/metric.rs:1684:8:32}\
+        @{crates/svpflow1/src/analyse/metric.rs:1684:33:98} @{crates/svpflow2/src/reference.rs:1679}\
+        vset_lane_u32, vsetq_lane@{crates/svpflow1/src/analyse/metric.rs:1685:24:74}
+1683,1685d
+1719i\
+                let load_block = |base: *const u8, pitch: usize| {\
+                    let load_row = |row| base.add(row * pitch).cast::<u32>().read_unaligned();\
+                    let lanes = vdupq_n_u32(load_row(0));\
+                    let lanes = vsetq_lane_u32::<1>(load_row(1), lanes);\
+                    let lanes = vsetq_lane_u32::<2>(load_row(2), lanes);\
+                    let lanes = vsetq_lane_u32::<3>(load_row(3), lanes);\
+                    vreinterpretq_u8_u32(lanes)\
+                };\
+                @{crates/svpflow1/src/analyse/metric.rs:1729:16:53}load_block(s, sp), load_block(r, rp))));
+1719,1732d
+1806i\
+                        let load_row = |base: *const u8, pitch: usize| {\
+                            let row = base.add((ty + k) * pitch).cast::<u32>().read_unaligned();\
+                            vreinterpret_u8_u32(vset_lane_u32::<0>(row, zero))\
+                        };\
+                        @{crates/svpflow1/src/analyse/metric.rs:1814:24:55}load_row(s, sp), load_row(r, rp)))
+1806,1814d
+$a\
+\
+#[cfg(all(test, target_arch = "aarch64"))]\
+mod tests {\
+    use super::{Shape, luma_kernel, sad_scalar, satd_scalar};\
+\
+    #[test]\
+    fn neon_4x4_costs_accept_unaligned_rows() {\
+        let shape = Shape::new(4, 4);\
+        let (width, height) = (shape.width, shape.height);\
+        let sad = luma_kernel(shape, false);\
+        let satd = luma_kernel(shape, true);\
+        let mut state = 73u32;\
+        let mut next = || {\
+            state ^= state << 13;\
+            state ^= state >> 17;\
+            state ^= state << 5;\
+            (state >> 24) as u8\
+        };\
+        for pitch in [0, width - 1, width, width + 1, width + 13, 1920] {\
+            for offset in 0..16 {\
+                let mut src: Vec<u8> = (0..shape.area() + offset).map(|_| next()).collect();\
+                let mut reference: Vec<u8> = (0..shape.span(pitch) + 15 - offset)\
+                    .map(|_| next())\
+                    @{crates/svpflow2/src/gpu/blend.rs:1275}\
+                let src = &mut src[offset..];\
+                let reference = &mut reference[15 - offset..];\
+                let check = |src: &[u8], reference: &[u8]| {\
+                    assert_eq!(\
+                        sad(src, reference, pitch),\
+                        @{crates/svpflow1/src/analyse/metric.rs:260:4:38}width, height),\
+                        "SAD pitch {pitch}, offset {offset}"\
+                    );\
+                    assert_eq!(\
+                        satd(src, reference, pitch),\
+                        satd_scalar(src, width, reference, pitch, width, height),\
+                        "SATD pitch {pitch}, offset {offset}"\
+                    );\
+                };\
+                check(src, reference);\
+                src.fill(0);\
+                reference.fill(u8::MAX);\
+                check(src, reference);\
+                src.fill(u8::MAX);\
+                reference.fill(0);\
+                check(src, reference);\
+            }\
+        }\
+    }\
+}
