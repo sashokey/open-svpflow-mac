@@ -266,7 +266,20 @@
       "magick": "7.1.2-37",
       "mpv": "0.42.0",
       "ffmpeg": "9.1",
-      "vapoursynth": "82"
+      "vapoursynth": "82",
+      "lua-language-server": "3.19.4",
+      "shellcheck": "0.12.0",
+      "mypy": "2.4.1",
+      "mypy-extensions": "1.2.0",
+      "typing-extensions": "4.16.0",
+      "pathspec": "1.1.1",
+      "librt": "0.17.0",
+      "@typescript/typescript-darwin-arm64": "7.0.2",
+      "@types/node": "26.6.12",
+      "undici-types": "8.9.0",
+      "clippy": "1.100.1",
+      "ast-serialize": "0.13.1",
+      "clippy_driver": "0.1.100"
     },
     "distribution": {
       "cargo": {
@@ -280,6 +293,58 @@
       "rust-std": {
         "url": "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-apple-darwin.tar.xz",
         "sha256": "8095a1b29a4ea8cc9233515a47aacc7708c2ff79a5b9b914242ce4dff1627b84"
+      },
+      "lua-language-server": {
+        "url": "https://github.com/LuaLS/lua-language-server/releases/download/3.19.4/lua-language-server-3.19.4-darwin-arm64.tar.gz",
+        "sha256": "989887857042ee424e0685f2c75cf0081e4e939a56ffcbac4b4a393988066993"
+      },
+      "shellcheck": {
+        "url": "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.gz",
+        "sha256": "c014f7e5f766d68c9ce6f2cd322f8c2b7e531dc7ad7f008b30ec76b6d606a307"
+      },
+      "mypy": {
+        "url": "https://files.pythonhosted.org/packages/57/5b/e44a2edb0b25a9f1429de770e1d0238af23302671dd40c77ac5efeb0c559/mypy-2.4.1-cp315-cp315-macosx_11_0_arm64.whl",
+        "sha256": "db599d03e7d60d15f2e0a11665c18bc52a88699fcab990fdf8cecd5be8ac801c"
+      },
+      "mypy-extensions": {
+        "url": "https://files.pythonhosted.org/packages/b5/99/7b1adac7e97ce7bbda34792dc6e9b2f5cc5cffd1875883f78a818b2a2687/mypy_extensions-1.2.0-py3-none-any.whl",
+        "sha256": "993e7a20aa5671eb41a7132cf555af30062da99729601601b9a8382b11cae768"
+      },
+      "typing-extensions": {
+        "url": "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl",
+        "sha256": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8"
+      },
+      "pathspec": {
+        "url": "https://files.pythonhosted.org/packages/f1/d9/7fb5aa316bc299258e68c73ba3bddbc499654a07f151cba08f6153988714/pathspec-1.1.1-py3-none-any.whl",
+        "sha256": "a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189"
+      },
+      "librt": {
+        "url": "https://files.pythonhosted.org/packages/33/39/1e915df6856286080328d5bb59f6212ca898177e6703d51f9bcdfc33d4cc/librt-0.17.0-cp315-cp315-macosx_11_0_arm64.whl",
+        "sha256": "b00337cf863338beb677f1ee84eb5d1e7c2b9e6ff3e1737951731bde24d95997"
+      },
+      "@typescript/typescript-darwin-arm64": {
+        "url": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.0.2.tgz",
+        "sha256": "902e2fe1cf0799198ef902c6b8c310a450fef629a6baba41d45641ef75c04ebd"
+      },
+      "@types/node": {
+        "url": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz",
+        "sha256": "6f95258fb2191ed1bd8b5c4e5408e90493e21d33458e14223328612bb2dd7cc2"
+      },
+      "undici-types": {
+        "url": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
+        "sha256": "3a587851ccbf1021b20eac8a38eb819d7e2a1ab77aa477cb24cae5473a3e78c6"
+      },
+      "clippy": {
+        "url": "https://static.rust-lang.org/dist/2026-11-27/clippy-1.100.1-aarch64-apple-darwin.tar.xz",
+        "sha256": "0eb73a6b5b7c6cbf44da39f0da017b23442a500b4ba565ea880af48df10bde82"
+      },
+      "node": {
+        "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.xz",
+        "sha256": "af6202f5370a3a5209e85dc543758dfd9f44c8726626a236730cd603a67a8559"
+      },
+      "ast-serialize": {
+        "url": "https://files.pythonhosted.org/packages/23/c4/a8a2ca21e3943555b48221f8fba546877a7ad39efaf6505506524967d7c4/ast_serialize-0.13.1-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
+        "sha256": "68f8829d114dab6c9db4a8bbb8d0e342958faee1b5e15a29022678df639960f8"
       }
     },
     "python": "635ed205310195dfe5d70eea5dce52c138e315fab289c90b1f61f7e79072308e",
@@ -312,7 +377,10 @@
     "rust_material": "626556344c12679d7cab2c1aa2ce80de01937b62c2c88c62f0650a469be18799",
     "sdk": "56721a6f790025fdab9108855ee9163b43048220c2eaa9151c413fb918e3f4d9",
     "platform_tools": "c7cf88fed30583e474135eea1fd6931cbb902bf3aa74d55ff1b3c8107530cff8",
-    "apple_tools": "ebf9abdc22b0bee08c1e7233ff687ed8d094f7526241ed73ce8e8bbb22fb707f"
+    "apple_tools": "ebf9abdc22b0bee08c1e7233ff687ed8d094f7526241ed73ce8e8bbb22fb707f",
+    "cargo_clippy": "89f22e83b7530e161335f56c324c58f923a94cec3bda4b55526bb8d1a4ccd104",
+    "clippy_driver": "47a64d7aebc87cabc5b0547d7eb84a8e201120a37cf405e24b6682637a314127",
+    "checks": "41d47ed63bc6cf1cf28697af2c656061067a8cd2ac306ffdbdd6ef2638669c9a"
   },
   "registry": {
     "cfg-if-1.0.4": {

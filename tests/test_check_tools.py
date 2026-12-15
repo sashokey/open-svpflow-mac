@@ -1,0 +1,118 @@
+import hashlib
+import io
+import os
+from pathlib import Path
+import stat
+import sys
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+
+class ToolTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.cache = self.root / "cache"
+
+    def test_build_can_prepare_missing_rust_from_local_archives(self) -> None:
+        from toolchain import locate_rust
+
+        downloads = self.root / "archives"
+        downloads.mkdir()
+        archives = {}
+        for component in ("cargo", "rustc", "rust-std"):
+            file = downloads / (component + ".tar.xz")
+            folder = "rust-std-aarch64-apple-darwin" if component == "rust-std" else component
+            with tarfile.open(file, "w:xz") as archive:
+                item = tarfile.TarInfo(f"{component}/{folder}/bin/{component}")
+                item.mode = 0o755
+                item.size = 3
+                archive.addfile(item, io.BytesIO(b"abc"))
+            archives[component] = {"url": "https://example.invalid/" + file.name,
+                                   "sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
+        digest = hashlib.sha256(b"abc").hexdigest()
+        with patch.dict(os.environ, PATH=str(self.root)):
+            rust = locate_rust(self.root, downloads, digest, archives)
+        self.assertEqual((rust / "bin/rustc").read_bytes(), b"abc")
+        self.assertTrue(os.access(rust / "bin/cargo", os.X_OK))
+
+    def test_verified_existing_rust_is_reused_and_substitution_is_rejected(self) -> None:
+        from toolchain import locate_rust
+
+        binary = self.root / "bin/rustc"
+        binary.parent.mkdir()
+        binary.write_bytes(b"rust")
+        binary.chmod(0o755)
+        digest = hashlib.sha256(b"rust").hexdigest()
+        with patch.dict(os.environ, PATH=str(binary.parent)):
+            self.assertEqual(locate_rust(self.root, self.cache, digest, {}), self.root)
+            binary.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                locate_rust(self.root, self.cache, digest, {})
+
+    def test_download_and_cache_both_require_the_pin(self) -> None:
+        from check_tools import cached_archive
+
+        url = "https://example.invalid/check.tar.gz"
+        digest = hashlib.sha256(b"archive").hexdigest()
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            cached_archive(self.cache, url, digest, lambda _: b"bad")
+        file = cached_archive(self.cache, url, digest, lambda _: b"archive")
+        self.assertEqual(cached_archive(self.cache, url, digest, lambda _: b"bad"), file)
+        file.write_bytes(b"other")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            cached_archive(self.cache, url, digest, lambda _: b"archive")
+        with self.assertRaises(ValueError):
+            cached_archive(self.cache, "http://example.invalid/test", digest, lambda _: b"archive")
+
+    def test_tar_rejects_bad_entries_even_outside_selected_prefix(self) -> None:
+        from check_tools import unpack
+
+        for name, kind in (("../escape", tarfile.REGTYPE), ("/absolute", tarfile.REGTYPE),
+                           ("link", tarfile.SYMTYPE), ("hard", tarfile.LNKTYPE), ("file", tarfile.REGTYPE)):
+            file = self.root / "input.tar"
+            with tarfile.open(file, "w") as archive:
+                archive.addfile(tarfile.TarInfo("file"))
+                item = tarfile.TarInfo(name)
+                item.type = kind
+                archive.addfile(item)
+            with self.subTest(entry=name), self.assertRaises(ValueError):
+                unpack(file, self.root / "out", "selected/")
+        self.assertFalse((self.root / "escape").exists())
+
+    def test_wheel_rejects_escape_and_links(self) -> None:
+        from check_tools import unpack
+
+        file = self.root / "input.whl"
+        for name, mode in (("../escape", stat.S_IFREG), ("link", stat.S_IFLNK)):
+            with zipfile.ZipFile(file, "w") as wheel:
+                item = zipfile.ZipInfo(name)
+                item.external_attr = mode << 16
+                wheel.writestr(item, "content")
+            with self.subTest(entry=name), self.assertRaises(ValueError):
+                unpack(file, self.root / "out")
+        self.assertFalse((self.root / "escape").exists())
+
+    def test_reuse_rejects_modified_installed_analyzer(self) -> None:
+        import toolchain
+
+        checks = self.root / "checks"
+        checks.mkdir()
+        module = checks / "checker.py"
+        module.write_bytes(b"original")
+        digest = toolchain.tree_digest(checks)
+        module.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            toolchain.verify_checks(self.root, digest)
+
+    def test_wrong_version_fails_even_with_a_valid_executable(self) -> None:
+        from check_tools import check_version
+
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_version(["/bin/echo", "tool 1.12.30"], "1.12.3", {})

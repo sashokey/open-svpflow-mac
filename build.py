@@ -79,7 +79,7 @@ def main():
     lock = json.loads((ROOT / "dependencies.lock").read_text())
     tools = Toolchain(lock["tools"], work, args.verify)
     tree = engine.materialize(ROOT, lock, work, cache)
-    tools.prepare()
+    tools.prepare(cache)
     engine.verified_tree(tree, lock["outputs"])
     registry.fetch(tree, tools)
     tools.check_rust()

@@ -4,6 +4,9 @@ from pathlib import Path
 import shutil
 import sys
 
+from build_types import Archive, ToolPins
+from check_tools import check_version, install_node, obtain, prepare_tools, unpack
+
 
 DEVELOPER = Path("/Applications/Xcode.app/Contents/Developer")
 PLATFORM = DEVELOPER / "Platforms/MacOSX.platform/Developer"
@@ -42,6 +45,10 @@ def check_digest(path, expected):
         raise ValueError(f"SHA-256 mismatch for {path}")
 
 
+def verify_checks(work: Path, digest: str) -> None:
+    check_digest(work / "checks", digest)
+
+
 def executable(name, expected):
     candidate = shutil.which(str(name))
     if not candidate:
@@ -49,6 +56,18 @@ def executable(name, expected):
     path = Path(candidate).resolve(strict=True)
     check_digest(path, expected)
     return path
+
+
+def locate_rust(work: Path, cache: Path, digest: str, archives: dict[str, Archive]) -> Path:
+    if shutil.which("rustc"):
+        return executable("rustc", digest).parent.parent
+    root = work / "rust"
+    root.mkdir(mode=0o700)
+    for package in ("rustc", "cargo", "rust-std"):
+        file = obtain(cache, archives[package])
+        folder = package + "-" + RUST_TARGET if package == "rust-std" else package
+        unpack(file, root, file.name.removesuffix(".tar.xz") + "/" + folder + "/")
+    return executable(root / "bin/rustc", digest).parent.parent
 
 
 def rust_files(root):
@@ -86,19 +105,14 @@ def build_environment(work, rust):
 
 
 class Toolchain:
-    def __init__(self, pins, work, verify):
+    def __init__(self, pins: ToolPins, work: Path, verify: bool) -> None:
         self.pins = pins
         self.work = work
-        self.rust = executable("rustc", pins["rustc"]).parent.parent
-        self.cargo = self.rust / "bin/cargo"
-        self.env = build_environment(work, self.rust)
-        self.check_rust()
         self.check_apple()
         check_digest(Path(sys.executable).resolve(), pins["python"])
         for path, digest in pins["executables"].items():
             executable(path, digest)
         if verify:
-            self.node = executable("node", pins["node"])
             for path, digest in pins["test_binaries"].items():
                 executable(path, digest)
 
@@ -109,10 +123,25 @@ class Toolchain:
     def check_rust(self):
         for name, path in rust_files(self.rust).items():
             check_digest(path, self.pins[name])
+        check_digest(self.checks.clippy, self.pins["clippy_driver"])
+        check_digest(self.checks.clippy.with_name("cargo-clippy"), self.pins["cargo_clippy"])
         for directory in (self.work, *self.work.parents):
             if any((directory / ".cargo" / name).exists() for name in ("config", "config.toml")):
                 raise ValueError(f"Unexpected enclosing Cargo configuration in {directory}")
 
-    def prepare(self):
+    def prepare(self, cache: Path) -> None:
         for directory in ("home", "tmp", "cargo"):
             (self.work / directory).mkdir(mode=0o700)
+        pins = self.pins
+        self.rust = locate_rust(self.work, cache, pins["rustc"], pins["distribution"])
+        self.cargo = self.rust / "bin/cargo"
+        self.env = build_environment(self.work, self.rust)
+        self.checks = prepare_tools(self.work, cache, pins)
+        verify_checks(self.work, pins["checks"])
+        self.check_rust()
+        node = shutil.which("node") or install_node(obtain(cache, pins["distribution"]["node"]), self.work / "node")
+        self.node = executable(node, pins["node"])
+        for name, tool in (("rust", self.rust / "bin/rustc"), ("cargo", self.cargo), ("node", self.node)):
+            check_version([str(tool), "--version"], pins["versions"][name], self.env)
+        self.checks.verify_versions(self.env, pins["versions"])
+        verify_checks(self.work, pins["checks"])
