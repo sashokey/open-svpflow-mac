@@ -15,6 +15,19 @@ CHECKER = "Tools/CheckSwift.swift"
 APPROVED = "final class Approved: @unchecked Sendable"
 
 
+class RuntimePolicyTests(unittest.TestCase):
+    def test_pipe_io_passes_memory_safety_check(self) -> None:
+        core = PACKAGE / "Sources/OpenSVPflowCore"
+        with tempfile.TemporaryDirectory() as cache:
+            result = subprocess.run(
+                ["/usr/bin/xcrun", "swiftc", "-typecheck", "-parse-as-library", "-swift-version", "6",
+                 "-strict-memory-safety", "-strict-concurrency=complete", "-warnings-as-errors",
+                 "-module-cache-path", cache, core / "Runtime.swift", core / "JSONValue.swift"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120
+            )
+        self.assertEqual(result.returncode, 0, result.stdout)
+
+
 class SwiftPolicyTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()

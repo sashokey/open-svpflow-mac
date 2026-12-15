@@ -43,6 +43,7 @@ final class ProcessCancellation: Sendable {
 }
 
 private struct ProcessPipes {
+    static let chunkSize = 32_768
     private let input = Pipe()
     let output = Pipe()
     let diagnostics = Pipe()
@@ -63,9 +64,10 @@ private struct ProcessPipes {
     mutating func writeAvailable(_ data: Data) throws -> Bool {
         guard !inputClosed else { return false }
         guard inputOffset < data.count else { closeInput(); return true }
-        let count = data.withUnsafeBytes { bytes in
-            Darwin.write(input.fileHandleForWriting.fileDescriptor, bytes.baseAddress?.advanced(by: inputOffset),
-                         min(bytes.count - inputOffset, 32_768))
+        let chunk = data.bytes.extracting(droppingFirst: inputOffset).extracting(first: Self.chunkSize)
+        let descriptor = input.fileHandleForWriting.fileDescriptor
+        let count = chunk.withUnsafeBytes { bytes in
+            unsafe Darwin.write(descriptor, bytes.baseAddress, bytes.count)
         }
         if count < 0 {
             switch errno {
@@ -74,19 +76,22 @@ private struct ProcessPipes {
             default: throw Self.ioError()
             }
         }
+        guard count <= chunk.byteCount else { throw POSIXError(.EIO) }
         inputOffset += count
         if inputOffset == data.count { closeInput() }
         return count > 0
     }
 
     static func readAvailable(_ pipe: Pipe, buffer: inout [UInt8], into data: inout Data, remaining: Int) throws -> Bool {
+        let descriptor = pipe.fileHandleForReading.fileDescriptor
         let count = buffer.withUnsafeMutableBytes { bytes in
-            Darwin.read(pipe.fileHandleForReading.fileDescriptor, bytes.baseAddress, bytes.count)
+            unsafe Darwin.read(descriptor, bytes.baseAddress, bytes.count)
         }
         if count < 0 {
             if errno == EAGAIN || errno == EINTR { return false }
             throw ioError()
         }
+        guard count <= buffer.count else { throw POSIXError(.EIO) }
         guard count <= remaining else { throw ProcessFailure.outputLimit }
         data.append(contentsOf: buffer.prefix(count))
         return count > 0
@@ -152,7 +157,7 @@ public enum BoundedProcess {
         let deadline = ProcessInfo.processInfo.systemUptime + timeout
         var output = Data()
         var diagnostics = Data()
-        var buffer = [UInt8](repeating: 0, count: 32_768)
+        var buffer = [UInt8](repeating: 0, count: ProcessPipes.chunkSize)
         while true {
             if cancellation.isCancelled { throw CancellationError() }
             if ProcessInfo.processInfo.systemUptime >= deadline { throw ProcessFailure.timeout }

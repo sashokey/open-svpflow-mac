@@ -3,6 +3,36 @@ import Foundation
 import Testing
 @testable import OpenSVPflowCore
 
+@Test(arguments: [0, 1, 32_767, 32_768, 32_769, 65_537])
+func slicedInputRoundTripsAcrossPipeBoundaries(size: Int) async throws {
+    let bytes = Data((0..<(size + 8)).map { UInt8(truncatingIfNeeded: $0) })
+    let input = bytes[5..<(5 + size)]
+    let result = try await BoundedProcess.run(executable: URL(fileURLWithPath: "/bin/cat"),
+                                              arguments: [], input: input, timeout: 5)
+    #expect(result.output == input)
+    #expect(result.exitCode == 0)
+    #expect(result.diagnostics.isEmpty)
+}
+
+@Test(arguments: [0, 1])
+func combinedLimitIncludesTheLastByte(extra: Int) async throws {
+    let program = """
+    import sys
+    sys.stdout.buffer.write(b'x' * 2097151)
+    sys.stderr.buffer.write(b'y' * (1 + int(sys.argv[1])))
+    """
+    do {
+        let result = try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                                                  arguments: ["-c", program, String(extra)], input: Data(), timeout: 8)
+        #expect(extra == 0)
+        #expect(result.exitCode == 0)
+        #expect(result.output.count == 2_097_151)
+        #expect(result.diagnostics == Data([121]))
+    } catch ProcessFailure.outputLimit {
+        #expect(extra == 1)
+    }
+}
+
 @Test func subprocessReturnsJSONWithoutLaunchingShell() async throws {
     let result = try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/printf"), arguments: ["%s", "{\"ok\":true,\"message\":\"A film's path\"}"], input: Data(), timeout: 2)
     let json = try JSONValue.parse(result.output)
