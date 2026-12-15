@@ -3,6 +3,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -22,6 +24,38 @@ class BuildInputs(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+
+    def test_build_rejects_warnings_before_importing_project_modules(self):
+        shutil.copyfile(ROOT / "build.py", self.root / "build.py")
+        shutil.copytree(ROOT / "scripts", self.root / "scripts")
+        with (self.root / "scripts/build_app.py").open("a") as source:
+            source.write('\nimport warnings\nwarnings.warn("build probe", DeprecationWarning)\n')
+        result = subprocess.run(
+            [sys.executable, "-B", "build.py", "--help"], cwd=self.root,
+            env={"PATH": os.defpath}, capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("DeprecationWarning: build probe", result.stderr)
+
+    def test_verification_rejects_warnings_in_python_tests_and_their_children(self):
+        from toolchain import build_environment
+
+        env = build_environment(self.root, self.root / "rust")
+        probe = self.root / "test_probe.py"
+        probe.write_text("""
+import unittest
+import warnings
+
+class Probe(unittest.TestCase):
+    def test_warning(self):
+        warnings.warn("verification probe", DeprecationWarning)
+""")
+        for args in (["-m", "unittest", "discover"], ["-c", 'import warnings; warnings.warn("verification probe", DeprecationWarning)']):
+            with self.subTest(args=args):
+                result = subprocess.run([sys.executable, "-B", *args], cwd=self.root, env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("DeprecationWarning: verification probe", result.stderr)
 
     def test_locked_compiler_rejects_replaced_binary_and_search_path(self):
         from toolchain import executable

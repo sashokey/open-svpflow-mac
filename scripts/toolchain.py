@@ -79,6 +79,7 @@ def build_environment(work, rust):
         "RUSTDOC": str(rust / "bin/rustdoc"),
         "DYLD_FALLBACK_LIBRARY_PATH": str(rust / "lib"),
         "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONWARNINGS": "error",
         "HOMEBREW_NO_AUTO_UPDATE": "1",
         "HOMEBREW_NO_ANALYTICS": "1",
     }

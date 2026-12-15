@@ -4,6 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import warnings
+
+if __name__ == "__main__":
+    warnings.simplefilter("error")
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
@@ -43,10 +47,10 @@ def verify_release(tree, lock, tools, app, temp, cache):
         subprocess.run(command, cwd=work, env=env, check=True)
 
     def test(name, *args):
-        run(python, "-B", tests / name, *args)
+        run(python, "-B", "-Werror", tests / name, *args)
 
     test("verify_application.py", "--package", app)
-    run(sys.executable, "-B", tests / "check_patch_workflow.py", cache / (lock["commit"] + ".tar.gz"))
+    run(sys.executable, "-B", "-Werror", tests / "check_patch_workflow.py", cache / (lock["commit"] + ".tar.gz"))
     engine.verified_tree(tree, lock["outputs"])
     tools.check_rust()
     registry.verify_registry(tree, lock, work / "cargo")
@@ -54,7 +58,7 @@ def verify_release(tree, lock, tools, app, temp, cache):
                    cwd=tree, env=engine.cargo_environment(tree, tools), check=True)
     run(tools.node, "--test", tests / "webgpu.test.mjs")
     test("check_launcher.py", app)
-    run(python, "-B", "-m", "unittest", "discover", "-s", tests)
+    run(python, "-B", "-Werror", "-m", "unittest", "discover", "-s", tests)
     test("smoke_capi.py", "--plugin-dir", libraries)
     test("smoke_plugins.py", "--plugin-dir", app / "Contents/Frameworks")
     test("smoke_application.py", "--package", app)
