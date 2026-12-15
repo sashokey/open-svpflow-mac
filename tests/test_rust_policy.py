@@ -1,0 +1,110 @@
+from pathlib import Path
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+
+class RustPolicyTests(unittest.TestCase):
+    def test_changing_only_the_body_of_an_unsafe_block_requires_review(self) -> None:
+        import hashlib
+        from check_rust import check_insertions
+
+        review = {"sha256": hashlib.sha256(b"unsafe {").hexdigest(), "reason": "one verified byte"}
+        after = {"lib.rs": b"unsafe {\n    write(ptr, 256);\n}"}
+        with self.assertRaisesRegex(ValueError, "review required"):
+            check_insertions(after, {"lib.rs": {}}, {"lib.rs": review})
+
+    def test_only_reviewed_atomic_calls_can_target_the_pinned_compiler(self) -> None:
+        import check_rust
+        from check_rust import Diagnostic, Location
+
+        location = Location("crates/svpflow2/src/gpu.rs", 1, 44)
+        issue = Diagnostic("svpflow2_vs", "clippy::incompatible_msrv", "unreviewed call", (location,))
+        self.assertFalse(check_rust.reviewed_atomic(issue, {location.file: b"another_call()"}))
+
+    def test_inserted_unsafe_or_dynamic_type_needs_review(self) -> None:
+        import check_rust
+
+        for line in (b"unsafe { transfer(data) }", b"type Lost = Box<dyn std::any::Any>;",
+                     b"#[allow(clippy::unwrap_used)]", b"#[expect(unused)]",
+                     b"#[cfg_attr(test, allow(unused))]"):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_rust.check_insertions({"lib.rs": line}, {"lib.rs": {}}, {})
+
+    def test_missing_or_unexpected_feature_sets_are_fatal(self) -> None:
+        from check_rust import diagnostics, expected_features
+
+        with self.assertRaisesRegex(ValueError, "target"):
+            diagnostics(b'{"reason":"build-finished","success":true}', expected_features(()))
+
+    def test_forced_lint_reports_real_unwrap_even_behind_an_allow(self) -> None:
+        from check_rust import clippy_arguments, diagnostics
+
+        cargo = Path(os.environ["RUSTC"]).with_name("cargo")
+        clippy = Path(os.environ["OPEN_SVPFLOW_CHECKS"]) / "clippy/bin"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "src").mkdir()
+            (root / "Cargo.toml").write_text('[package]\nname="probe"\nversion="1.0.0"\nedition="2024"\n')
+            (root / "src/lib.rs").write_text(
+                "#![allow(clippy::unwrap_used)]\npub fn value(x: Option<i32>) -> i32 { x.unwrap() }\n"
+            )
+            env = dict(os.environ, PATH=f"{clippy}:{cargo.parent}:/usr/bin:/bin", CARGO=str(cargo),
+                       DYLD_FALLBACK_LIBRARY_PATH=str(cargo.parent.parent / "lib"))
+            subprocess.run([cargo, "generate-lockfile", "--offline"], cwd=root, env=env, check=True)
+            for release in (False, True):
+                result = subprocess.run([cargo, *clippy_arguments(release, ())], cwd=root, env=env,
+                                        capture_output=True, timeout=60, check=True)
+                codes = {issue.code for issue in diagnostics(result.stdout)}
+                self.assertIn("clippy::unwrap_used", codes)
+
+    def test_existing_warning_moves_but_inserted_duplicate_fails(self) -> None:
+        from check_rust import Diagnostic, Location, new_diagnostics
+
+        old = Diagnostic("engine", "clippy::unwrap_used", "unwrap", (Location("lib.rs", 5, 6),))
+        moved = Diagnostic("engine", old.code, old.message, (Location("lib.rs", 7, 6),))
+        added = Diagnostic("engine", old.code, old.message, (Location("lib.rs", 6, 6),))
+        mapping = {"lib.rs": {7: 5}}
+        self.assertFalse(new_diagnostics([old], [moved], mapping))
+        self.assertEqual(new_diagnostics([old], [added, moved], mapping).pop(), added)
+        self.assertEqual(len(new_diagnostics([old], [moved, moved], mapping)), 1)
+
+    def test_new_warning_on_unchanged_line_and_changed_macro_call_fail(self) -> None:
+        from check_rust import Diagnostic, Location, new_diagnostics
+
+        anchor = Location("mod.rs", 4, 5)
+        old = Diagnostic("engine", "unsafe", "first", (anchor,))
+        added = Diagnostic("engine", "unsafe", "second", (anchor,))
+        expanded = Diagnostic("engine", "unsafe", "first", (anchor, Location("lib.rs", 8, 3)))
+        problems = new_diagnostics([old], [added, expanded], {"mod.rs": {4: 4}, "lib.rs": {}})
+        self.assertEqual(len(problems), 2)
+
+    def test_bad_or_incomplete_cargo_reports_are_fatal(self) -> None:
+        from check_rust import diagnostics
+
+        for report in (b"", b"invalid", b'{"reason":"build-finished","success":false}',
+                       b'{"reason":"compiler-message","message":{"level":"error"}}',
+                       b'{"reason":"compiler-message","message":{"level":"warning","spans":[]}}'):
+            with self.subTest(report=report), self.assertRaises(ValueError):
+                diagnostics(report)
+
+    def test_all_targets_and_lint_flags_are_effective(self) -> None:
+        from check_rust import clippy_arguments
+
+        for release in (False, True):
+            args = clippy_arguments(release, ())
+            self.assertEqual("--release" in args, release)
+            for flag in ("--workspace", "--all-targets", "--no-deps", "--locked", "--offline", "--message-format=json"):
+                self.assertIn(flag, args)
+            for lint in ("clippy::all", "clippy::pedantic", "clippy::unwrap_used", "clippy::expect_used",
+                         "unsafe-op-in-unsafe-fn"):
+                self.assertIn(lint, args)
+                self.assertEqual(args[args.index(lint) - 1], "--force-warn")
+
+
+if __name__ == "__main__":
+    unittest.main()

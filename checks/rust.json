@@ -1,0 +1,50 @@
+{
+  "crates/svpflow-host/src/avs.rs": {
+    "sha256": "c9adb57889286f282ea896a42849b2481e5d292d8de151ff3d9bbdadd2a871d3",
+    "reason": "The host owns the live map and NUL-terminated property key for the synchronous delete callback. Only local argument maps are edited directly."
+  },
+  "crates/svpflow-host/src/vs3.rs": {
+    "sha256": "f4b1949cc262a4058df0e3896ef6c2d09e9d5fd8d41fb38cea547ece6ff8e432",
+    "reason": "The property deletion pointer has the system calling convention, map and key parameters required by the host ABI."
+  },
+  "crates/svpflow-capi/src/host.rs": {
+    "sha256": "7e59bca1651c824d4f667315947199f81e4e956c1173760b842c9f09ac565535",
+    "reason": "The host retains loaded libraries for all stored symbols. Both libraries load before registration. The callback mutates the live output map only while the host lends it and the C key."
+  },
+  "crates/svpflow1/src/super_build.rs": {
+    "sha256": "4847fd7aac4fe5449cc97e270e55a918b29909a48618197097bd532ed913d2d7",
+    "reason": "NEON reads six rows sliced to output width. Horizontal taps start two samples before twice the index and the furthest 16-byte load ends at most at twice the width. Each store covers eight complete lanes."
+  },
+  "crates/svpflow2/src/core.rs": {
+    "sha256": "1e52f465194211a198a1216c2d81e0210fc4dc0366b565e861970a1daa94b135",
+    "reason": "Timing copies run while both input frames and the writable destination are held by the frame callback. The copy keeps no frame pointers."
+  },
+  "crates/svpflow2/src/filter.rs": {
+    "sha256": "ebfc15121b2f32d0c5ff36717337a491cb18c749f62b3837585a9703f59e1930",
+    "reason": "Validation uses the active filter creation API and output map. Static error strings live through the call and each failure path releases its acquired nodes exactly once."
+  },
+  "crates/svpflow2/src/frame.rs": {
+    "sha256": "3036c6d34f039f9499ee800c85853aa0013efcd83414e818c5e88cebc67b3f2e",
+    "reason": "Host property functions are resolved from the active ABI table. Reads use live frame handles, writes require a writable map, optional callbacks are tested and property names are NUL-terminated."
+  },
+  "crates/svpflow2/src/reference.rs": {
+    "sha256": "9c3e661045df464f4fe93a90de70bf29f210ea03f8de463a6970c5d6968d1110",
+    "reason": "Overlays and timing use live inputs and the exclusive output before handing it back to the host. The next frame is read only across an interval boundary."
+  },
+  "crates/svpflow2/src/gpu.rs": {
+    "sha256": "afb6176e66aee4a3a6f30a841075c622f64aafd216a6cd5afabb87b9abc1c2d4",
+    "reason": "OpenCL symbols and resources belong to the live context. Partial queue creation releases initialized handles. Uploads stay owned until the events or queue finish, with retained storage on failed synchronization. Event counts are checked before narrowing."
+  },
+  "crates/svpflow2/src/gpu/blend.rs": {
+    "sha256": "6a3e5743c5ea715446b9dc50f41a3d2792c82fe6412baaf4f5c0ec3027615750",
+    "reason": "The render unit owns its queue through submission. A failed drain defers both blend and host buffers so no asynchronous read outlives its backing allocation."
+  },
+  "crates/svpflow2/src/gpu/render.rs": {
+    "sha256": "7e26626bb5aa09333973bd16f925999b95f5cf5c9cca1ea565e1813016aab380",
+    "reason": "OpenCL readback checks the sum of three plane lengths against the addressable size before offsetting the pin. The transfer guard waits before the slices or pin are released. Completed events are released once."
+  },
+  "crates/svpflow2/src/gpu/render_tests.rs": {
+    "sha256": "f6be5df4446126229010cc0ccf6511692dea3f44eafba021a1181a2c9537f0d9",
+    "reason": "Test callbacks use the OpenCL ABI. Synthetic handles are identifiers only. The caller supplies NUL-terminated names, writable error and event slots, and a destination sized to the requested byte count."
+  }
+}

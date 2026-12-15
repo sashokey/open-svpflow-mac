@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_app import build_executable, generate_icons, sign_bundle
 from build_types import BuildLock, read_lock
 from check_python import check_python
+from check_rust import check_rust
 import engine
 import notices
 import registry
@@ -92,6 +93,8 @@ def main() -> None:
     registry.fetch(tree, tools)
     tools.check_rust()
     tools.check_apple()
+    registry.verify_registry(tree, lock, work / "cargo")
+    check_rust(work / "source", tree, tools, lock)
     registry.verify_registry(tree, lock, work / "cargo")
     records = engine.compile_engine(tree, lock, work / "target", tools)
     app = build_launcher(tree, lock, records, tools)
