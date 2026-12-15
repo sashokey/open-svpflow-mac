@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Literal, TypedDict, Union
 
 if not TYPE_CHECKING and __package__:
     from . import svp_engine as engine
@@ -84,7 +84,7 @@ class Document(_Preserved):
     preferences: Preferences
 
 
-Settings = Interpolation | engine.LegacySettings
+Settings = Union[Interpolation, engine.LegacySettings]
 
 
 MAX_DOCUMENT_SIZE = 131072
@@ -547,7 +547,7 @@ class Description(TypedDict):
     limitations: list[str]
 
 
-Choices = Iterable[tuple[str | int, str]]
+Choices = Iterable[tuple[Union[str, int], str]]
 
 
 def describe_settings() -> Description:

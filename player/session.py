@@ -20,8 +20,11 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Protocol, TypeGuard
+from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from typing import TypeGuard
 
 
 MAX_MESSAGE = 262144

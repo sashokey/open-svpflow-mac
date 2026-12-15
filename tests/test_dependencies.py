@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +15,17 @@ import dependencies
 
 
 class DependencyTests(unittest.TestCase):
+    def test_setup_without_the_playback_interpreter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            resources = Path(directory) / "Open SVPflow.app/Contents/Resources"
+            shutil.copytree(root / "player", resources / "player")
+            result = subprocess.run(
+                ["/usr/bin/python3", "-B", "-I", "-S", root / "tests/fixtures/first_run.py", resources],
+                capture_output=True, text=True, timeout=15
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "Install Dependencies")
+
     def setUp(self) -> None:
         self.assertEqual(Path(dependencies.__file__).resolve(), root / "player/dependencies.py")
 

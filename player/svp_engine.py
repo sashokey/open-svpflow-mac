@@ -5,13 +5,16 @@ import copy
 from fractions import Fraction
 import json
 import math
-from typing import Literal, SupportsFloat, SupportsIndex, TypeGuard, TypedDict, TypeVar
+from typing import TYPE_CHECKING, Literal, SupportsFloat, SupportsIndex, TypedDict, TypeVar, Union
+
+if TYPE_CHECKING:
+    from typing import TypeGuard
 
 
 Record = dict[str, object]
 NativeOptions = dict[str, Record]
 T = TypeVar("T")
-FrameCount = int | Literal["auto"]
+FrameCount = Union[int, Literal["auto"]]
 
 
 class ArtifactsMasking(TypedDict):
