@@ -279,9 +279,14 @@
       "undici-types": "8.9.0",
       "clippy": "1.100.1",
       "ast-serialize": "0.13.1",
-      "clippy_driver": "0.1.100"
+      "clippy_driver": "0.1.100",
+      "webgpu": "0.6.2"
     },
     "distribution": {
+      "webgpu": {
+        "url": "https://registry.npmjs.org/webgpu/-/webgpu-0.6.2.tgz",
+        "sha256": "77a6be6513b9f7c2e94425620ce603efb38cdc5d0393e1b31a1b0c8479330ffd"
+      },
       "cargo": {
         "url": "https://static.rust-lang.org/dist/2026-11-27/cargo-1.100.1-aarch64-apple-darwin.tar.xz",
         "sha256": "cac3f5071773bce283547d7077c6503762d416f30eaf6cfdb0fca7664bd1887f"
@@ -380,7 +385,7 @@
     "apple_tools": "ebf9abdc22b0bee08c1e7233ff687ed8d094f7526241ed73ce8e8bbb22fb707f",
     "cargo_clippy": "89f22e83b7530e161335f56c324c58f923a94cec3bda4b55526bb8d1a4ccd104",
     "clippy_driver": "47a64d7aebc87cabc5b0547d7eb84a8e201120a37cf405e24b6682637a314127",
-    "checks": "41d47ed63bc6cf1cf28697af2c656061067a8cd2ac306ffdbdd6ef2638669c9a"
+    "checks": "911878776fd219d21ddf90c2d3f4a7148e195cf05dbfaffb32f97b71842b5838"
   },
   "registry": {
     "cfg-if-1.0.4": {

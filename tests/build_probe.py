@@ -18,6 +18,7 @@ import registry
 class LocalTools:
     def __init__(self, pins: object, work: Path, verify: bool) -> None:
         self.checks = CheckTools.at(Path(os.environ["OPEN_SVPFLOW_CHECKS"]))
+        self.node = Path(os.environ["OPEN_SVPFLOW_NODE"])
 
     def prepare(self, cache: Path) -> None:
         pass

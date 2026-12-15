@@ -18,6 +18,7 @@ from check_lua import check_lua
 from check_python import check_python
 from check_rust import check_rust
 from check_scripts import check_scripts
+from check_wgsl import check_wgsl
 import engine
 import notices
 import registry
@@ -51,7 +52,8 @@ def verify_release(tree: Path, lock: BuildLock, tools: Toolchain, app: Path, tem
     libraries = target / "release"
     python = Path("/opt/homebrew/opt/vapoursynth/libexec/bin/python")
     env = dict(tools.env, TMPDIR=temp, OPEN_SVPFLOW_PLUGINS=str(libraries),
-               OPEN_SVPFLOW_ENGINE=str(tree), OPEN_SVPFLOW_CHECKS=str(work / "checks"))
+               OPEN_SVPFLOW_ENGINE=str(tree), OPEN_SVPFLOW_CHECKS=str(work / "checks"),
+               OPEN_SVPFLOW_NODE=str(tools.node))
 
     def run(*command: str | Path) -> None:
         subprocess.run(command, cwd=work, env=env, check=True)
@@ -96,6 +98,7 @@ def main() -> None:
     source = work / "source"
     engine.verified_tree(source, lock["inputs"])
     engine.verified_tree(tree, lock["outputs"])
+    check_wgsl(source, tree, tools.node, tools.checks.wgsl)
     registry.fetch(tree, tools)
     tools.check_rust()
     tools.check_apple()

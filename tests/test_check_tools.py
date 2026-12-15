@@ -14,6 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
 class ToolTests(unittest.TestCase):
+    def test_shader_tool_version_and_extracted_files_must_match(self) -> None:
+        import check_tools
+
+        archive = self.root / "webgpu.tgz"
+        with tarfile.open(archive, "w:gz") as package:
+            for name in ("package.json", "dist/darwin-universal/dawn.node", "build/postinstall.js"):
+                item = tarfile.TarInfo("package/" + name)
+                data = b'{"name":"webgpu","version":"0.0.0"}'
+                item.size = len(data)
+                package.addfile(item, io.BytesIO(data))
+        target = self.root / "wgsl"
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_tools.install_shader_checker(archive, target, "0.6.2")
+        self.assertFalse((target / "build/postinstall.js").exists())
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

@@ -10,7 +10,7 @@ import tarfile
 from urllib.parse import urlsplit
 import zipfile
 
-from build_types import Archive, ToolPins
+from build_types import Archive, ToolPins, json_fields
 from engine import download
 
 
@@ -62,7 +62,7 @@ def unpack_wheel(file: Path, root: Path) -> None:
                 write_component(path, wheel.read(entry), mode)
 
 
-def unpack(file: Path, root: Path, prefix: str = "") -> None:
+def unpack(file: Path, root: Path, prefix: str = "", *, members: set[str] | None = None) -> None:
     if file.suffix == ".whl":
         unpack_wheel(file, root)
         return
@@ -77,13 +77,25 @@ def unpack(file: Path, root: Path, prefix: str = "") -> None:
             if not item.name.startswith(prefix):
                 continue
             name = item.name.removeprefix(prefix)
-            if name == "manifest.in":
+            if name == "manifest.in" or (members is not None and name not in members):
                 continue
             stream = archive.extractfile(item)
             if stream is None:
                 raise ValueError(f"Missing tool archive data: {name}")
             with stream:
                 write_component(destination(root, name, set()), stream.read(), item.mode)
+
+
+DAWN = "dist/darwin-universal/dawn.node"
+
+
+def install_shader_checker(file: Path, root: Path, version: str) -> None:
+    unpack(file, root, "package/", members={"package.json", DAWN})
+    manifest = json_fields((root / "package.json").read_bytes())
+    if manifest.get("name") != "webgpu" or manifest.get("version") != version:
+        raise ValueError("Unexpected WebGPU checker version")
+    if not (root / DAWN).is_file():
+        raise ValueError("Missing WebGPU checker")
 
 
 def install_node(file: Path, root: Path) -> Path:
@@ -118,11 +130,12 @@ class CheckTools:
     lua: Path
     typescript: Path
     shellcheck: Path
+    wgsl: Path
 
     @classmethod
     def at(cls, root: Path) -> "CheckTools":
         return cls(root / "python", root / "clippy/bin/clippy-driver", root / "lua/bin/lua-language-server",
-                   root / "ts/lib/tsc", root / "shell/shellcheck")
+                   root / "ts/lib/tsc", root / "shell/shellcheck", root / "wgsl" / DAWN)
 
     def mypy_environment(self, env: dict[str, str]) -> dict[str, str]:
         return dict(env, PYTHONPATH=str(self.python), PYTHONNOUSERSITE="1")
@@ -151,4 +164,5 @@ def prepare_tools(work: Path, cache: Path, pins: ToolPins) -> CheckTools:
     modules = root / "ts/node_modules"
     unpack(obtain(cache, archives["@types/node"]), modules / "@types/node", "node/")
     unpack(obtain(cache, archives["undici-types"]), modules / "undici-types", "package/")
+    install_shader_checker(obtain(cache, archives["webgpu"]), root / "wgsl", pins["versions"]["webgpu"])
     return CheckTools.at(root)
