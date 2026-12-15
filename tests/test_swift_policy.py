@@ -36,6 +36,7 @@ class SwiftPolicyTests(unittest.TestCase):
         self.package = self.root / "macos"
         shutil.copytree(PACKAGE, self.package, ignore=shutil.ignore_patterns(
             ".build", ".swiftpm", "Sources", "Tests", "Localizations"))
+        (self.package / "SwiftExceptions.json").write_text("[]")
         for path in (CORE, "Sources/OpenSVPflow/main.swift", "Tests/OpenSVPflowCoreTests/Fixture.swift", UI_TEST):
             source = self.package / path
             source.parent.mkdir(parents=True)
@@ -53,6 +54,53 @@ class SwiftPolicyTests(unittest.TestCase):
         self.assertIn("error: Swift policy:", result.stdout)
         for detail in details:
             self.assertIn(detail, result.stdout)
+
+    def test_memory_safety_in_all_configurations(self) -> None:
+        for configuration in ("debug", "release"):
+            result = self.swift("build", "--build-tests", "-c", configuration, "-v")
+            self.assertEqual(result.returncode, 0, result.stdout)
+            lines = result.stdout.replace("\\=", "=").splitlines()
+            required = ("-swift-version 6", "-strict-memory-safety", "-strict-concurrency=complete", "-warnings-as-errors")
+            for name in ("OpenSVPflow", "OpenSVPflowCore", "OpenSVPflowCoreTests", "OpenSVPflowUITests"):
+                with self.subTest(target=name, configuration=configuration):
+                    commands = [line for line in lines
+                                if f"-module-name {name} " in line and "/swiftc " in line]
+                    self.assertTrue(commands, name)
+                    for line in commands:
+                        for flag in required:
+                            self.assertIn(flag, line)
+            command = next(line for line in lines if "xcrun swift " in line and CHECKER in line)
+            for flag in required:
+                self.assertIn(flag, command)
+
+    def test_memory_safety_probes(self) -> None:
+        for path in (CORE, "Sources/OpenSVPflow/main.swift", "Tests/OpenSVPflowCoreTests/Fixture.swift",
+                     UI_TEST, PLUGIN, CHECKER, "Package.swift"):
+            file = self.package / path
+            original = file.read_text()
+            with self.subTest(path=path):
+                file.write_text(original + "\nfunc probe(_ p: UnsafePointer<Int>) -> Int { p.pointee }\n")
+                try:
+                    result = self.swift("build", "--build-tests")
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("StrictMemorySafety", result.stdout)
+                finally:
+                    file.write_text(original)
+
+    def test_rejects_erasure_and_unreviewed_unsafe_but_accepts_existentials(self) -> None:
+        file = self.package / CORE
+        file.write_text('func accept(_ e: any Error) -> String { "Any unsafe" }\n')
+        result = self.swift("build")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for source, reason in (
+            ("typealias Hidden = [String: Any]", "Any"),
+            ("func probe() { unsafe print(0) }", "unsafe"),
+            ("@unsafe func probe() {}", "@unsafe"),
+            ("@safe func probe() {}", "@safe"),
+        ):
+            with self.subTest(source=source):
+                file.write_text("#if false\n" + source + "\n#endif\n")
+                self.assert_rejected(self.swift("build"), CORE, reason)
 
     def test_warnings_fail_in_every_target(self):
         for folder in ("Sources", "Tests"):
@@ -123,7 +171,8 @@ exec /usr/bin/xcrun "$@"
         baseline = self.swift("build")
         self.assertEqual(baseline.returncode, 0, baseline.stdout)
         for flags in (["-no-warnings-as-errors"], ["-suppress-warnings"], ["-swift-version", "5"],
-                      ["-Wwarning", "DeprecatedDeclaration"]):
+                      ["-Wwarning", "DeprecatedDeclaration"], ["-strict-concurrency=minimal"],
+                      ["-strict-memory-safety:migrate"]):
             with self.subTest(flags=flags):
                 result = self.swift("build", *(item for flag in flags for item in ("-Xswiftc", flag)))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -148,6 +197,9 @@ exec /usr/bin/xcrun "$@"
         for mutation in (
             "package.swiftLanguageModes = [.v5]",
             target + ".swiftSettings = []",
+            target + ".swiftSettings = [.treatAllWarnings(as: .error)]",
+            target + ".swiftSettings = [.treatAllWarnings(as: .error), .strictMemorySafety(.when(configuration: .debug))]",
+            target + '.swiftSettings?.append(.unsafeFlags(["-strict-concurrency=targeted"]))',
             target + ".swiftSettings?.append(.swiftLanguageMode(.v5))",
             target + ".swiftSettings?.append(.treatAllWarnings(as: .warning))",
             target + '.swiftSettings?.append(.treatWarning("DeprecatedDeclaration", as: .warning))',

@@ -21,7 +21,8 @@ struct SwiftPolicy: BuildToolPlugin {
         return [.buildCommand(
             displayName: "Checking Swift policy",
             executable: xcrun,
-            arguments: ["swift", "-swift-version", "6", "-warnings-as-errors", "-I", host, "-L", host,
+            arguments: ["swift", "-swift-version", "6", "-strict-memory-safety", "-strict-concurrency=complete",
+                        "-warnings-as-errors", "-I", host, "-L", host,
                         "-module-cache-path", work.appending(path: "Modules").path,
                         script.path, root.path, output.path, pluginAPI, plugin.path] + sources.map(\.path),
             inputFiles: inputs + [root.appending(path: "Package.swift"), root.appending(path: "SwiftExceptions.json")],

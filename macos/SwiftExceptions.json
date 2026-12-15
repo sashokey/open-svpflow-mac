@@ -1,1 +1,20 @@
-[]
+[
+  {
+    "file": "Sources/OpenSVPflowCore/JSONValue.swift",
+    "declaration": "public enum JSONValue: Codable, Hashable, Sendable / public var text: String",
+    "kind": "unsafe String(format: \"%.0f\", value)",
+    "reason": "The fixed format consumes exactly one Double. Decimal format styles round integral doubles beyond Int128 and lose digits."
+  },
+  {
+    "file": "Sources/OpenSVPflowCore/Runtime.swift",
+    "declaration": "private struct ProcessPipes / mutating func writeAvailable(_ data: Data) throws -> Bool / let count = chunk.withUnsafeBytes",
+    "kind": "unsafe Darwin.write(descriptor, bytes.baseAddress, bytes.count)",
+    "reason": "Synchronous nonblocking write borrows only the checked slice of Data for this call. The pointer and length come from that same slice."
+  },
+  {
+    "file": "Sources/OpenSVPflowCore/Runtime.swift",
+    "declaration": "private struct ProcessPipes / static func readAvailable(_ pipe: Pipe, buffer: inout [UInt8], into data: inout Data, remaining: Int) throws -> Bool / let count = buffer.withUnsafeMutableBytes",
+    "kind": "unsafe Darwin.read(descriptor, bytes.baseAddress, bytes.count)",
+    "reason": "Synchronous nonblocking read has exclusive access to initialized UInt8 storage, limited by its byte count. Only the verified prefix is appended."
+  }
+]

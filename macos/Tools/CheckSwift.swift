@@ -13,36 +13,65 @@ func checkCompilerFlags(_ flags: [String], origin: String) {
             (flag.hasPrefix("-swift-version=") && flag != "-swift-version=6") {
             reject("\(origin): Swift 6 is required")
         }
-        if flag == "-suppress-warnings" || flag == "-no-warnings-as-errors" || flag.hasPrefix("-Wwarning") {
+        if flag.hasPrefix("-strict-concurrency") && flag != "-strict-concurrency=complete" {
+            reject("\(origin): complete concurrency checking is required")
+        }
+        if flag == "-suppress-warnings" || flag == "-no-warnings-as-errors" || flag.hasPrefix("-Wwarning")
+            || flag.hasPrefix("-strict-memory-safety:") || flag.hasPrefix("-disable-") || flag == "-Ounchecked"
+            || flag.hasPrefix("@") || flag == "-Xfrontend" {
             reject("\(origin): disallowed compiler flag \(flag)")
         }
     }
 }
 
-func checkTarget(_ target: [String: Any]) {
-    let name = target["name"] as? String ?? "unknown"
-    let origin = "Package.swift: \(name)"
-    let settings = target["settings"] as? [[String: Any]] ?? []
+struct Manifest: Decodable {
+    let swiftLanguageVersions: [String]
+    let targets: [Target]
+
+    struct Target: Decodable {
+        let name: String
+        let type: String
+        let settings: [Setting]
+    }
+
+    struct Setting: Decodable {
+        struct Condition: Decodable {}
+        enum Kind: Decodable {
+            case strictMemorySafety
+            case treatAllWarnings(String)
+            case treatWarning(String, String)
+            case swiftLanguageMode(String)
+            case unsafeFlags([String])
+            case define(String)
+        }
+        let tool: String
+        let kind: Kind
+        let condition: Condition?
+    }
+}
+
+func checkTarget(_ target: Manifest.Target) {
+    let origin = "Package.swift: \(target.name)"
     var enforcesWarnings = false
-    for setting in settings where setting["tool"] as? String == "swift" {
-        guard let kind = setting["kind"] as? [String: [String: Any]] else {
-            reject("\(origin): invalid Swift setting")
-        }
-        if let all = kind["treatAllWarnings"] {
-            guard all["_0"] as? String == "error" else { reject("\(origin): warnings downgraded") }
-            if setting["condition"] == nil { enforcesWarnings = true }
-        }
-        if let group = kind["treatWarning"], group["_1"] as? String != "error" {
-            reject("\(origin): warning group downgraded")
-        }
-        if let mode = kind["swiftLanguageMode"], mode["_0"] as? String != "6" {
-            reject("\(origin): Swift 6 is required")
-        }
-        if let unsafe = kind["unsafeFlags"] {
-            guard let flags = unsafe["_0"] as? [String] else { reject("\(origin): invalid compiler flags") }
+    var enforcesMemorySafety = false
+    for setting in target.settings where setting.tool == "swift" {
+        switch setting.kind {
+        case .strictMemorySafety:
+            if setting.condition == nil { enforcesMemorySafety = true }
+        case .treatAllWarnings(let level):
+            guard level == "error" else { reject("\(origin): warnings downgraded") }
+            if setting.condition == nil { enforcesWarnings = true }
+        case .treatWarning(_, let level):
+            guard level == "error" else { reject("\(origin): warning group downgraded") }
+        case .swiftLanguageMode(let mode):
+            guard mode == "6" else { reject("\(origin): Swift 6 is required") }
+        case .unsafeFlags(let flags):
             checkCompilerFlags(flags, origin: origin)
+        case .define:
+            break
         }
     }
+    guard enforcesMemorySafety else { reject("\(origin): strict memory safety is required unconditionally") }
     guard enforcesWarnings else { reject("\(origin): all warnings must be errors unconditionally") }
 }
 
@@ -65,12 +94,11 @@ func checkManifest(root: URL, work: URL) throws {
                           "--security-path", work.appending(path: "Security").path,
                           "--config-path", work.appending(path: "Config").path,
                           "--scratch-path", work.appending(path: "Manifest").path, "dump-package"])
-    guard let package = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-          let targets = package["targets"] as? [[String: Any]],
-          package["swiftLanguageVersions"] as? [String] == ["6"] else {
+    guard let package = try? JSONDecoder().decode(Manifest.self, from: data),
+          package.swiftLanguageVersions == ["6"] else {
         reject("Package.swift must select Swift 6")
     }
-    for target in targets where target["type"] as? String != "plugin" {
+    for target in package.targets where target.type != "plugin" {
         checkTarget(target)
     }
 }
@@ -105,6 +133,8 @@ final class SourceCheck: SyntaxVisitor {
 
     override func visit(_ node: AttributeSyntax) -> SyntaxVisitorContinueKind {
         switch node.attributeName.trimmedDescription {
+        case "unsafe", "safe":
+            reject("\(file): disallowed \(node.trimmedDescription) in \(declaration(containing: node))")
         case "unchecked":
             record("@unchecked Sendable", node)
         case "preconcurrency":
@@ -118,6 +148,18 @@ final class SourceCheck: SyntaxVisitor {
         default:
             break
         }
+        return .visitChildren
+    }
+
+    override func visit(_ token: TokenSyntax) -> SyntaxVisitorContinueKind {
+        if token.tokenKind == .keyword(.Any) {
+            reject("\(file): type erasure through Any in \(declaration(containing: token))")
+        }
+        return .visitChildren
+    }
+
+    override func visit(_ node: UnsafeExprSyntax) -> SyntaxVisitorContinueKind {
+        record(node.trimmedDescription, node)
         return .visitChildren
     }
 
@@ -163,11 +205,15 @@ do {
     let flags = ProcessInfo.processInfo.environment["OTHER_SWIFT_FLAGS"] ?? ""
     checkCompilerFlags(flags.split(whereSeparator: \.isWhitespace).map(String.init), origin: "OTHER_SWIFT_FLAGS")
     try checkManifest(root: root, work: work)
-    _ = try xcrun(["swiftc", "-typecheck", "-parse-as-library", "-swift-version", "6", "-warnings-as-errors",
-                   "-package-description-version", "6.2.0", "-I", pluginAPI,
-                   "-module-cache-path", work.appending(path: "Modules").path, plugin])
+    let flagsForTools = ["swiftc", "-typecheck", "-swift-version", "6", "-warnings-as-errors",
+                         "-strict-concurrency=complete", "-strict-memory-safety",
+                         "-package-description-version", "6.2.0", "-module-cache-path", work.appending(path: "Modules").path]
+    let manifestAPI = URL(fileURLWithPath: pluginAPI).deletingLastPathComponent().appending(path: "ManifestAPI")
+    let manifest = root.appending(path: "Package.swift").path
+    _ = try xcrun(flagsForTools + ["-I", manifestAPI.path, manifest])
+    _ = try xcrun(flagsForTools + ["-parse-as-library", "-I", pluginAPI, plugin])
     let checker = CommandLine.arguments[0]
-    try checkSources(root: root, paths: [checker] + CommandLine.arguments.dropFirst(4))
+    try checkSources(root: root, paths: [manifest, checker] + CommandLine.arguments.dropFirst(4))
     try "#if swift(<6.0)\n#error(\"Swift policy requires Swift 6\")\n#endif\n"
         .write(to: output, atomically: true, encoding: .utf8)
 } catch {

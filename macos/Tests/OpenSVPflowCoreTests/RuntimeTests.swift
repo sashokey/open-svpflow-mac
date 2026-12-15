@@ -94,12 +94,12 @@ func combinedLimitIncludesTheLastByte(extra: Int) async throws {
     #expect(!ProcessCancellation().isCancelled)
 }
 
-@Test func alreadyCancelledTaskStopsBeforeProcessLaunch() async {
-    let task = Task {
-        withUnsafeCurrentTask { $0?.cancel() }
-        return try await BoundedProcess.run(executable: URL(fileURLWithPath: "/missing-executable"),
-                                            arguments: [], input: Data(), timeout: 2)
+@Test @MainActor func alreadyCancelledTaskStopsBeforeProcessLaunch() async {
+    let task = Task { @MainActor in
+        try await BoundedProcess.run(executable: URL(fileURLWithPath: "/missing-executable"),
+                                     arguments: [], input: Data(), timeout: 2)
     }
+    task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
 }
 

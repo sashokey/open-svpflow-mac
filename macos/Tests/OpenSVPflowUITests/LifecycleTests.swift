@@ -220,12 +220,8 @@ import Testing
     fixture.model.document = try #require(try await fixture.client.call("settings-get")["document"])
     fixture.model.edit("preferences.after_start", value: .string("keep_open"))
     try #require(await fixture.model.flushSettings())
-    let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: settings)) as? [String: Any]
-    let interpolation = saved?["interpolation"] as? [String: Any]
-    let native = interpolation?["native"] as? [String: Any]
-    let smooth = native?["smooth"] as? [String: Any]
-    let debug = smooth?["debug"] as? [String: Int64]
-    #expect(debug?["flags"] == Int64.max)
+    let saved = try JSONValue.parse(Data(contentsOf: settings))
+    #expect(saved.value(at: "interpolation.native.smooth.debug.flags") == .integer(Int64.max))
 }
 
 @Test @MainActor func cancelReachesPlayerAfterARejectedSave() async throws {
