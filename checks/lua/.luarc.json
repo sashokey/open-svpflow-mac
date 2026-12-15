@@ -1,0 +1,31 @@
+{
+  "runtime.version": "LuaJIT",
+  "runtime.path": ["?.lua"],
+  "runtime.pathStrict": true,
+  "workspace.useGitIgnore": false,
+  "workspace.checkThirdParty": false,
+  "type.castNumberToInteger": false,
+  "type.weakUnionCheck": false,
+  "type.weakNilCheck": false,
+  "type.checkTableShape": true,
+  "type.inferParamType": true,
+  "diagnostics.neededFileStatus": {
+    "global-element": "Any!",
+    "no-unknown": "Any!",
+    "undefined-global": "Any!",
+    "undefined-field": "Any!",
+    "need-check-nil": "Any!",
+    "param-type-mismatch": "Any!",
+    "assign-type-mismatch": "Any!",
+    "return-type-mismatch": "Any!"
+  },
+  "diagnostics.severity": {
+    "lowercase-global": "Error!",
+    "undefined-global": "Error!",
+    "undefined-field": "Error!",
+    "no-unknown": "Error!",
+    "unused-local": "Warning!",
+    "unused-function": "Warning!",
+    "unreachable-code": "Warning!"
+  }
+}

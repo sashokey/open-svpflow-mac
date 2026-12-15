@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from build_app import build_executable, generate_icons, sign_bundle
 from build_types import BuildLock, read_lock
+from check_lua import check_lua
 from check_python import check_python
 from check_rust import check_rust
 import engine
@@ -89,6 +90,7 @@ def main() -> None:
     tree = engine.materialize(ROOT, lock, work, cache)
     tools.prepare(cache)
     check_python(ROOT, tools.checks)
+    check_lua(ROOT, tools.checks)
     engine.verified_tree(tree, lock["outputs"])
     registry.fetch(tree, tools)
     tools.check_rust()

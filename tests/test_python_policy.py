@@ -108,32 +108,10 @@ class PythonPolicyTests(unittest.TestCase):
         self.assertNotIn("invalid_setting", result.stderr)
 
     def test_build_stops_on_python_diagnostics_with_or_without_verification(self) -> None:
-        import build
-        import engine
-        import registry
+        from build_probe import assert_rejected
 
-        shutil.copyfile(ROOT / "dependencies.lock", self.root / "dependencies.lock")
         (self.root / "probe.py").write_text("fps: int = 'bad'\n")
-
-        class LocalTools:
-            def __init__(self, pins: object, work: Path, verify: bool) -> None:
-                self.checks = self
-                self.python = self_checks / "python"
-
-            def prepare(self, cache: Path) -> None:
-                pass
-
-        def unexpected(*args: object) -> None:
-            self.fail("Build continued despite the Python diagnostic")
-
-        self_checks = self.checks
-        for mode in ([], ["--verify"]):
-            args = ["build.py", str(self.root.parent / "output"), *mode]
-            with (self.subTest(mode=mode), patch.object(sys, "argv", args), patch.object(build, "ROOT", self.root),
-                  patch.object(build, "Toolchain", LocalTools), patch.object(engine, "materialize", return_value=self.root),
-                  patch.object(registry, "fetch", unexpected),
-                  self.assertRaisesRegex(ValueError, "Python type checking failed")):
-                build.main()
+        assert_rejected(self, self.root, "Python type checking failed")
 
 
 if __name__ == "__main__":

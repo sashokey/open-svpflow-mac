@@ -2,18 +2,68 @@ local mp = require "mp"
 local utils = require "mp.utils"
 local property = "user-data/open-svpflow/"
 local maximum_document_size = 131072
-local buffer_options = {{"buffered_frames", "buffered-frames", 9999}, {"concurrent_frames", "concurrent-frames", 99}}
-local queue_modes = {append = true, replace = true, ask = true}
-local presentation_modes = {quit_app = true, menu_bar = true, keep_open = true}
+local maximum_media_files = 4096
+local buffer_options = {
+    {key = "buffered_frames", parameter = "buffered-frames", maximum = 9999},
+    {key = "concurrent_frames", parameter = "concurrent-frames", maximum = 99},
+}
 
+---@class PlaybackConfig
+---@field state string
+---@field runtime string
+---@field identity string
+---@field quality string
+---@field graph string
+---@field plugins string
+---@field normalizer string
+---@field defaults JsonObject
+---@field application? string
+
+---@class PlaybackSession
+---@field fail fun(message: string)
+
+---@alias PlaybackAction "auto"|"append"|"replace"|"cancel"
+---@alias PlaybackPresentation "quit_app"|"menu_bar"|"keep_open"
+---@alias PlaybackQueueMode "append"|"replace"|"ask"
+
+---@class PlaybackSettings
+---@field raw string
+---@field document JsonObject
+---@field after_start PlaybackPresentation
+---@field new_files PlaybackQueueMode
+
+---@class PlaybackSnapshot
+---@field ok true
+---@field status "idle"|"started"|"queued"|"ask"
+---@field after_start PlaybackPresentation
+---@field playback? PlaybackStats
+---@field files? string[]
+---@field ask_id? string
+---@field stale_ask? boolean
+
+---@class PlaybackError
+---@field ok false
+---@field status "error"
+---@field message string
+---@field failure_id? string
+---@field after_start? PlaybackPresentation
+---@field file_title? string
+---@field rate_error? boolean
+
+---@param value JsonValue
+---@return number?
 local function finite(value)
     if type(value) == "number" and value > -math.huge and value < math.huge then return value end
+    return nil
 end
 
+---@param value string?
+---@return string
 local function video_title(value)
     if type(value) ~= "string" then return "" end
     if value:find("://", 1, true) then value = value:match("^[^?#]+") or "" end
-    local title = (value:match("[^/]+$") or ""):gsub("%c", ""):match("^%s*(.-)%s*$")
+    local name = value:match("[^/]+$") or ""
+    local title = name:gsub("%c", ""):match("^%s*(.-)%s*$") or ""
     local length = math.min(#title, 512)
     while length > 0 and length < #title do
         local next_byte = title:byte(length + 1)
@@ -23,25 +73,58 @@ local function video_title(value)
     return title:sub(1, length)
 end
 
-local function read_json(path)
+---@param value JsonValue
+---@return JsonObject?
+local function object(value)
+    if type(value) ~= "table" then return nil end
+    local metadata = getmetatable(value)
+    if metadata and metadata.type == "ARRAY" then return nil end
+    for key in pairs(value) do
+        if type(key) ~= "string" then return nil end
+    end
+    return value
+end
+
+---@param file file*
+---@return string?
+local function read_and_close(file)
+    local raw = file:read(maximum_document_size + 1)
+    file:close()
+    if type(raw) ~= "string" or #raw > maximum_document_size then return nil end
+    return raw
+end
+
+---@param path string
+---@return string?
+local function read_document(path)
     local info = utils.file_info(path)
     if not info or not info.is_file then return nil end
     local file = io.open(path, "rb")
     if not file then return nil end
-    local raw = file:read(maximum_document_size + 1)
-    file:close()
-    if not raw or #raw > maximum_document_size then return nil end
-    return utils.parse_json(raw)
+    return read_and_close(file)
 end
 
-local function write_json(path, value)
+---@param path string
+---@return JsonObject?
+local function read_json(path)
+    local raw = read_document(path)
+    if not raw then return nil end
+    return object(utils.parse_json(raw))
+end
+
+---@param path string
+---@param raw string
+---@return boolean
+local function write_document(path, raw)
     local file = io.open(path, "wb")
     if not file then return false end
-    local wrote = file:write(utils.format_json(value))
+    local wrote = file:write(raw)
     local closed = file:close()
-    return wrote and closed
+    return wrote ~= nil and closed == true
 end
 
+---@param runtime string
+---@param attempt integer
 local function remove_session_files(runtime, attempt)
     local configuration = runtime .. "/configuration"
     os.remove(configuration .. "/mpv")
@@ -57,105 +140,188 @@ local function remove_session_files(runtime, attempt)
     os.remove(bundle .. "/Contents")
     os.remove(bundle)
     local marker = runtime .. "/owner.json"
-    local owner = read_json(marker)
-    os.remove(marker)
+    local owner = read_document(marker)
+    if owner then os.remove(marker) end
     if os.remove(runtime) then return true end
-    if owner then write_json(marker, owner) end
+    if owner then write_document(marker, owner) end
     return false
 end
 
-local function with_defaults(value, defaults)
-    local result = {}
-    for key, base in pairs(defaults) do result[key] = base end
-    for key, item in pairs(value) do
-        if type(item) == "table" and type(result[key]) == "table" then
-            result[key] = with_defaults(item, result[key])
-        else
-            result[key] = item
-        end
+---@param key string|integer
+---@param value JsonValue
+---@param base JsonValue
+---@param root? boolean
+---@return JsonValue
+local function control_value(key, value, base, root)
+    if value == nil then value = base end
+    if root and (key == "buffered_frames" or key == "concurrent_frames" or key == "mv_refine")
+        and type(value) == "string" and value:match("^%d+$") then
+        return tonumber(value)
     end
-    return result
+    return value
 end
 
-local function normalized_controls(value, defaults)
-    local result = with_defaults(value, defaults)
-    result.schema = nil
-    for _, key in ipairs({"buffered_frames", "concurrent_frames", "mv_refine"}) do
-        if type(result[key]) == "string" and result[key]:match("^%d+$") then result[key] = tonumber(result[key]) end
+---@param left JsonValue
+---@param right JsonValue
+---@param defaults? JsonValue
+---@param root? boolean
+---@return boolean
+local function same_values(left, right, defaults, root)
+    if left == right then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    local fallback = object(defaults) or {}
+    ---@param key string|integer
+    local function matches(key)
+        if root and key == "schema" then return true end
+        ---@type JsonValue
+        local base = fallback[key]
+        return same_values(control_value(key, left[key], base, root),
+                             control_value(key, right[key], base, root), base, false)
     end
-    return result
-end
-
-local function same_values(left, right)
-    if type(left) ~= "table" or type(right) ~= "table" then return left == right end
-    for key, value in pairs(left) do
-        if not same_values(value, right[key]) then return false end
+    for key in pairs(left) do
+        if not matches(key) then return false end
     end
     for key in pairs(right) do
-        if left[key] == nil then return false end
+        if left[key] == nil and not matches(key) then return false end
     end
     return true
 end
 
+---@param document JsonObject
+---@param defaults JsonObject
+---@return JsonObject
 local function playback_buffers(document, defaults)
     if document.schema ~= 2 then return document end
-    local fields = type(document.interpolation) == "table" and document.interpolation or {}
-    local legacy = document.legacy
-    if type(legacy) == "table" and type(legacy.controls) == "table" and type(legacy.settings) == "table"
-        and same_values(normalized_controls(fields, defaults), normalized_controls(legacy.controls, defaults)) then
-        return legacy.settings
+    local fields = object(document.interpolation) or {}
+    local legacy = object(document.legacy)
+    if not legacy then return fields end
+    local controls, settings = object(legacy.controls), object(legacy.settings)
+    if controls and settings and same_values(fields, controls, defaults, true) then
+        return settings
     end
     return fields
 end
 
-return function(config, viewport_active)
-    local quality = assert(loadfile(config.quality))().new()
-    local active, played, failed = false, false, false
-    local attempt, loading_entry = 0, nil
-    local start_request, last_drop, playback
-    local pending_asks, ask_sequence = {}, 0
+---@param value JsonValue
+---@return string[]?
+local function media_files(value)
+    if type(value) ~= "table" then return nil end
+    local metadata = getmetatable(value)
+    if metadata and metadata.type == "MAP" then return nil end
+    local count, length = 0, #value
+    if length > maximum_media_files then return nil end
+    ---@type string[]
+    local files = {}
+    for index, path in pairs(value) do
+        if type(index) ~= "number" or index < 1 or index > length then return nil end
+        if type(path) ~= "string" or path == "" or path:find("[%z\1-\31]") then return nil end
+        files[index] = path
+        count = count + 1
+    end
+    if count ~= length then return nil end
+    return files
+end
+
+---@param raw string
+---@return boolean
+local function has_null_or_nul(raw)
+    if raw:find("\0", 1, true) then return true end
+    if raw:find("\\u0000", 1, true) and raw:gsub("\\\\", ""):find("\\u0000", 1, true) then return true end
+    if not raw:find("null", 1, true) then return false end
+    local tokens = raw:gsub("\\.", ""):gsub('"[^"]*"', "")
+    return tokens:find("null", 1, true) ~= nil
+end
+
+---@param path string
+---@return QualityHistory
+local function load_quality(path)
+    ---@module 'player.playback_quality'
+    local module = assert(loadfile(path))()
+    assert(type(module) == "table" and type(module.new) == "function", "Invalid playback quality module")
+    local history = module.new()
+    assert(type(history) == "table" and type(history.reset) == "function" and type(history.sample) == "function",
+        "Invalid playback quality history")
+    return history
+end
+
+---@param config PlaybackConfig
+---@param viewport_active fun(): boolean
+---@return PlaybackSession
+local function start_session(config, viewport_active)
+    local quality = load_quality(config.quality)
+    local played, failed = false, false
+    local attempt, ask_sequence = 0, 0
+    ---@type integer?
+    local loading_entry
+    ---@type {id: string?, entry: integer?}?
+    local start_request
+    ---@type number?
+    local last_drop
+    ---@type PlaybackStats?
+    local playback
+    ---@type {files: string[], id: string}[]
+    local pending_asks = {}
+    ---@type PlayerDrop[]
     local queued_drops = {}
+    ---@type fun(data: PlayerDrop)
     local apply_drop
+    ---@type PlaybackPresentation
     local after_start = "quit_app"
 
-    local function inspect_settings()
+    ---@return string?, string?
+    local function settings_source()
         local path = config.state .. "/settings.json"
         local info = utils.file_info(path)
         if info and not info.is_file then return nil, "Settings must be a regular file" end
         local file, err, errno = io.open(path, "rb")
         if not file then
-            if errno == 2 then return '{"schema":2}', {} end
-            return nil, err
+            if errno == 2 then return '{"schema":2}', nil end
+            return nil, err or "The saved interpolation settings could not be read."
         end
-        local raw = file:read(maximum_document_size + 1)
-        file:close()
-        if not raw or #raw > maximum_document_size then
-            return nil, "Settings document is too large or empty"
-        end
-        local document = utils.parse_json(raw)
-        if type(document) ~= "table" then return nil, "The saved interpolation settings could not be read." end
+        local raw = read_and_close(file)
+        if not raw then return nil, "Settings document is too large or empty" end
+        return raw, nil
+    end
+
+    ---@return PlaybackSettings?, string?
+    local function inspect_settings()
+        local raw, err = settings_source()
+        if not raw then return nil, err end
+        local document = object(utils.parse_json(raw))
+        if not document then return nil, "The saved interpolation settings could not be read." end
         if document.schema ~= nil and document.schema ~= 1 and document.schema ~= 2 then
             return nil, "Unsupported settings schema"
         end
-        local choices = document.preferences
-        if choices ~= nil then
-            if document.schema ~= 2 or type(choices) ~= "table" then return nil, "Unknown preferences settings" end
-            if choices.new_files ~= nil and not queue_modes[choices.new_files] then return nil, "Unsupported new-file behavior" end
-            if choices.after_start ~= nil and not presentation_modes[choices.after_start] then return nil, "Unsupported after-start behavior" end
-            for key in pairs(choices) do
-                if key ~= "new_files" and key ~= "after_start" then return nil, "Unknown preferences settings" end
-            end
+        ---@type PlaybackSettings
+        local settings = {raw = raw, document = document, after_start = "quit_app", new_files = "append"}
+        if document.preferences == nil then return settings, nil end
+        local choices = object(document.preferences)
+        if document.schema ~= 2 or not choices then return nil, "Unknown preferences settings" end
+        local mode, presentation = choices.new_files, choices.after_start
+        if mode == "append" or mode == "replace" or mode == "ask" then
+            settings.new_files = mode
+        elseif mode ~= nil then
+            return nil, "Unsupported new-file behavior"
         end
-        return raw, document
+        if presentation == "quit_app" or presentation == "menu_bar" or presentation == "keep_open" then
+            settings.after_start = presentation
+        elseif presentation ~= nil then
+            return nil, "Unsupported after-start behavior"
+        end
+        for key in pairs(choices) do
+            if key ~= "new_files" and key ~= "after_start" then return nil, "Unknown preferences settings" end
+        end
+        return settings, nil
     end
 
-    local function preferences(document)
-        return type(document.preferences) == "table" and document.preferences or {}
-    end
-
+    ---@param status? "idle"|"started"|"queued"
+    ---@return PlaybackSnapshot
     local function snapshot(status)
-        local result = {ok = true, status = status or (active and "started" or "idle"), after_start = after_start}
-        if active then result.playback = playback end
+        ---@type PlaybackSnapshot
+        local result = {
+            ok = true, status = status or (playback and "started" or "idle"),
+            after_start = after_start, playback = playback,
+        }
         local pending = pending_asks[1]
         if pending then result.status, result.files, result.ask_id = "ask", pending.files, pending.id end
         return result
@@ -165,6 +331,8 @@ return function(config, viewport_active)
         mp.set_property_native(property .. "status", snapshot())
     end
 
+    ---@param id string?
+    ---@param value PlaybackSnapshot|PlaybackError
     local function reply(id, value)
         if id then mp.set_property_native(property .. "reply", {id = id, result = value}) end
     end
@@ -182,52 +350,76 @@ return function(config, viewport_active)
         return read_json(config.runtime .. "/graph-" .. attempt .. ".json") or {}
     end
 
+    ---@param message string
     local function fail(message)
         if failed then return end
-        failed, active = true, false
+        failed, playback = true, nil
         local graph = report()
+        local detail = graph.message
+        if type(detail) == "string" then message = detail end
+        ---@type PlaybackError
         local failure = {
-            ok = false, status = "error", message = graph.message or message,
+            ok = false, status = "error", message = message,
             failure_id = config.identity .. "-" .. attempt, after_start = after_start,
             file_title = video_title(mp.get_property("path")), rate_error = graph.rate_error == true,
         }
         local temporary = config.state .. "/.error-" .. config.identity
-        if write_json(temporary, failure) then os.rename(temporary, config.state .. "/event.json") end
-        os.remove(temporary)
+        local raw = utils.format_json(failure)
+        if raw then
+            if write_document(temporary, raw) then os.rename(temporary, config.state .. "/event.json") end
+            os.remove(temporary)
+        end
         mp.set_property_native(property .. "status", failure)
         if start_request then reply(start_request.id, failure) end
         notify_launcher()
         mp.commandv("quit", 2)
     end
 
+    ---@param filters PlayerFilter[]?
     local function filter_active(filters)
-        for _, filter in ipairs(filters or {}) do
+        if type(filters) ~= "table" then return false end
+        for _, filter in ipairs(filters) do
+            if type(filter) ~= "table" then return false end
             if filter.label == "svp-interpolate" and filter.name == "vapoursynth" and filter.enabled ~= false then return true end
         end
         return false
     end
 
+    ---@return PlayerFilter[]?
+    local function other_filters()
+        local configured = mp.get_property_native("vf", {})
+        if type(configured) ~= "table" then return nil end
+        ---@type PlayerFilter[]
+        local filters = {}
+        for _, filter in ipairs(configured) do
+            if type(filter) ~= "table" then return nil end
+            if filter.label ~= "svp-input" and filter.label ~= "svp-interpolate" then filters[#filters + 1] = filter end
+        end
+        return filters
+    end
+
     local function configure_file()
         os.remove(config.runtime .. "/graph-" .. attempt .. ".json")
         attempt = attempt + 1
-        active, playback = false, nil
+        playback = nil
         quality:reset()
-        local raw, document = inspect_settings()
-        if not raw then fail(document); return end
-        after_start = preferences(document).after_start or "quit_app"
-        local settings = playback_buffers(document, config.defaults)
-        local params = {file = config.graph, ["user-data"] = utils.format_json({
-            schema = 2, plugins = config.plugins, document = raw, attempt = attempt,
-        })}
+        local settings, err = inspect_settings()
+        if not settings then fail(assert(err)); return end
+        after_start = settings.after_start
+        local buffers = playback_buffers(settings.document, config.defaults)
+        local payload = utils.format_json({
+            schema = 2, plugins = config.plugins, document = settings.raw, attempt = attempt,
+        })
+        local filters = other_filters()
+        if not payload or not filters then fail("The interpolation filter could not start."); return end
+        ---@type table<string, string>
+        local params = {file = config.graph, ["user-data"] = payload}
         for _, option in ipairs(buffer_options) do
-            local value = tonumber(settings[option[1]])
-            if value and value >= 1 and value <= option[3] and value % 1 == 0 then
-                params[option[2]] = tostring(value)
+            local field = buffers[option.key]
+            local value = type(field) == "string" and tonumber(field) or finite(field)
+            if value and value >= 1 and value <= option.maximum and value % 1 == 0 then
+                params[option.parameter] = tostring(value)
             end
-        end
-        local filters = {}
-        for _, filter in ipairs(mp.get_property_native("vf", {})) do
-            if filter.label ~= "svp-input" and filter.label ~= "svp-interpolate" then filters[#filters + 1] = filter end
         end
         filters[#filters + 1] = {label = "svp-input", name = "lavfi", enabled = true, params = {graph = config.normalizer}}
         filters[#filters + 1] = {label = "svp-interpolate", name = "vapoursynth", enabled = true, params = params}
@@ -236,12 +428,13 @@ return function(config, viewport_active)
         publish()
     end
 
-    local function sample()
-        if not active then return end
+    ---@param target number
+    local function sample_target(target)
         local drop = mp.get_property("options/framedrop", "no")
         local refresh = finite(mp.get_property_number("display-fps"))
         local filtered = finite(mp.get_property_number("estimated-vf-fps"))
         local paused = mp.get_property_bool("pause", false)
+        ---@type QualitySample
         local values = {
             paused = paused,
             seeking = mp.get_property_bool("seeking", false) or mp.get_property_bool("paused-for-cache", false),
@@ -250,27 +443,37 @@ return function(config, viewport_active)
         if drop:find("vo", 1, true) then values.output_drops = finite(mp.get_property_number("frame-drop-count")) end
         if drop:find("decoder", 1, true) then values.decoder_drops = finite(mp.get_property_number("decoder-frame-drop-count")) end
         if mp.get_property_bool("display-sync-active", false) then values.display_delays = finite(mp.get_property_number("vo-delayed-frame-count")) end
+        ---@class PlaybackStats: QualityResult
+        ---@field title string
+        ---@field interpolation boolean
+        ---@field target_fps number
+        ---@field paused boolean
+        ---@field display_limited boolean
         local current = quality:sample(values, mp.get_time())
         local title = video_title(mp.get_property("media-title"))
         current.title = title ~= "" and title or video_title(mp.get_property("path"))
-        current.interpolation, current.target_fps, current.paused = true, playback.target_fps, paused
+        current.interpolation, current.target_fps, current.paused = true, target, paused
         current.display_limited = refresh and refresh > 0 and filtered
             and filtered * mp.get_property_number("speed", 1) > refresh * 1.02 or false
         playback = current
         publish()
     end
 
+    local function sample()
+        if playback then sample_target(playback.target_fps) end
+    end
+
     local function opened()
         if failed or viewport_active() then return end
         if not filter_active(mp.get_property_native("vf")) then fail("The interpolation filter failed or was disabled"); return end
         local target = finite(report().target_fps)
-        if not target or target <= 0 or not mp.get_property_native("video-out-params") then
+        if not target or target <= 0 or type(mp.get_property_native("video-out-params")) ~= "table" then
             fail("The selected source did not produce an interpolated video frame.")
             return
         end
         if playback and playback.target_fps ~= target then quality:reset() end
-        active, played, playback = true, true, {target_fps = target}
-        sample()
+        played = true
+        sample_target(target)
         if start_request and (start_request.entry == nil or start_request.entry == loading_entry) then
             reply(start_request.id, snapshot("started"))
             start_request = nil
@@ -280,10 +483,15 @@ return function(config, viewport_active)
         end
     end
 
+    ---@param idle boolean?
     local function quit_if_idle(idle)
         if idle and played and not failed and not start_request and #pending_asks == 0 then mp.commandv("quit") end
     end
 
+    ---@param files string[]
+    ---@param action PlaybackAction
+    ---@param id? string
+    ---@param ask_id? string
     local function open_files(files, action, id, ask_id)
         local pending = pending_asks[1]
         if ask_id then
@@ -298,20 +506,20 @@ return function(config, viewport_active)
         if action == "cancel" then
             if pending then table.remove(pending_asks, 1) end
             publish()
-            reply(id, snapshot(active and "queued" or "idle"))
+            reply(id, snapshot(playback and "queued" or "idle"))
             quit_if_idle(mp.get_property_bool("idle-active", false))
             return
         end
         if failed then return end
         if #files == 0 then reply(id, {ok = false, status = "error", message = "Choose at least one movie"}); return end
-        local raw, document = inspect_settings()
-        if not raw then
-            if id then reply(id, {ok = false, status = "error", message = document}) else fail(document) end
+        local settings, reason = inspect_settings()
+        if not settings then
+            local message = assert(reason)
+            if id then reply(id, {ok = false, status = "error", message = message}) else fail(message) end
             return
         end
-        local choices = preferences(document)
-        after_start = choices.after_start or "quit_app"
-        local selected = action == "auto" and (choices.new_files or "append") or action
+        after_start = settings.after_start
+        local selected = action == "auto" and settings.new_files or action
         local has_playlist = mp.get_property_number("playlist-count", 0) > 0
         if has_playlist and selected == "ask" then
             ask_sequence = ask_sequence + 1
@@ -339,14 +547,19 @@ return function(config, viewport_active)
         publish()
     end
 
+    ---@param data PlayerDrop
     apply_drop = function(data)
         local extensions = mp.get_property_native("options/sub-auto-exts", {})
+        ---@type table<string, boolean>
         local subtitles = {}
         if type(extensions) == "string" then
-            for ext in extensions:gmatch("[^,]+") do subtitles[ext:lower()] = true end
-        else
-            for _, ext in ipairs(extensions) do subtitles[ext:lower()] = true end
+            for ext in extensions:gmatch("[^,]+") do subtitles[string.lower(ext)] = true end
+        elseif type(extensions) == "table" then
+            for _, ext in ipairs(extensions) do
+                if type(ext) == "string" then subtitles[string.lower(ext)] = true end
+            end
         end
+        ---@type string[]
         local videos = {}
         for _, path in ipairs(data.files) do
             local ext = path:match("%.([^./]+)$") or ""
@@ -364,8 +577,13 @@ return function(config, viewport_active)
         if #videos > 0 then open_files(videos, "auto") end
     end
 
+    ---@param data PlayerDrop?
     local function dropped(_, data)
-        if type(data) ~= "table" or not data.files or #data.files == 0 or data.time == last_drop then return end
+        if type(data) ~= "table" or not finite(data.time) or data.time == last_drop then return end
+        if type(data.files) ~= "table" or #data.files == 0 then return end
+        for _, path in ipairs(data.files) do
+            if type(path) ~= "string" then return end
+        end
         last_drop = data.time
         if not start_request then
             apply_drop(data)
@@ -377,10 +595,19 @@ return function(config, viewport_active)
     end
 
     mp.register_script_message("open-svpflow-open", function(raw)
-        local request = utils.parse_json(raw)
-        if type(request) == "table" and type(request.id) == "string" and type(request.files) == "table"
-            and (request.ask_id == nil or type(request.ask_id) == "string") then
-            open_files(request.files, request.action, request.id, request.ask_id)
+        if type(raw) ~= "string" then return end
+        local request = object(utils.parse_json(raw))
+        if not request or has_null_or_nul(raw) then return end
+        local id, action = request.id, request.action
+        if type(id) ~= "string" or id == "" then return end
+        local ask_id = request.ask_id
+        if ask_id ~= nil then
+            if type(ask_id) ~= "string" or ask_id == "" or action == "auto" then return end
+        end
+        local files = media_files(request.files)
+        if not files then return end
+        if action == "auto" or action == "append" or action == "replace" or action == "cancel" then
+            open_files(files, action, id, ask_id)
         end
     end)
     mp.add_hook("on_load", 50, configure_file)
@@ -393,10 +620,10 @@ return function(config, viewport_active)
     mp.register_event("end-file", function(event)
         if event.reason == "error" then
             fail("mpv could not decode or process the selected movie")
-        elseif event.reason == "eof" and not active then
+        elseif event.reason == "eof" and not playback then
             fail("The selected source did not produce an interpolated video frame.")
         end
-        active, playback = false, nil
+        playback = nil
         quality:reset()
         if not failed then publish() end
     end)
@@ -407,13 +634,15 @@ return function(config, viewport_active)
     end)
     mp.observe_property("idle-active", "bool", function(_, idle) quit_if_idle(idle) end)
     mp.observe_property("vf", "native", function(_, filters)
-        if active and not viewport_active() and not filter_active(filters) then fail("The interpolation filter failed or was disabled") end
+        if playback and not viewport_active() and not filter_active(filters) then fail("The interpolation filter failed or was disabled") end
     end)
     mp.observe_property("dropped-files", "native", dropped)
     mp.observe_property("pause", "bool", sample)
     mp.enable_messages("error")
     mp.register_event("log-message", function(event)
-        if event.prefix:find("vapoursynth", 1, true) then fail("The interpolation filter could not process this video.") end
+        if type(event.prefix) == "string" and event.prefix:find("vapoursynth", 1, true) then
+            fail("The interpolation filter could not process this video.")
+        end
     end)
     mp.add_periodic_timer(2, sample)
     mp.add_timeout(20, function()
@@ -423,3 +652,5 @@ return function(config, viewport_active)
     mp.set_property(property .. "identity", config.identity)
     return {fail = fail}
 end
+
+return start_session

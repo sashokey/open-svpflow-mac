@@ -16,7 +16,10 @@ mp.register_event("playback-restart", function()
     if not attempt then return end
     local data = read(directory .. "/graph-" .. attempt .. ".json")
     local report = data and json.parse_json(data)
-    if report and report.target_fps then
-        print("OSVP_TARGET_FPS=" .. report.target_fps)
+    if type(report) ~= "table" then return end
+    ---@type JsonValue
+    local rate = report.target_fps
+    if type(rate) == "number" and rate > 0 and rate < math.huge then
+        print("OSVP_TARGET_FPS=" .. rate)
     end
 end)

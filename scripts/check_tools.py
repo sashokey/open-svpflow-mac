@@ -119,6 +119,11 @@ class CheckTools:
     typescript: Path
     shellcheck: Path
 
+    @classmethod
+    def at(cls, root: Path) -> "CheckTools":
+        return cls(root / "python", root / "clippy/bin/clippy-driver", root / "lua/bin/lua-language-server",
+                   root / "ts/lib/tsc", root / "shell/shellcheck")
+
     def mypy_environment(self, env: dict[str, str]) -> dict[str, str]:
         return dict(env, PYTHONPATH=str(self.python), PYTHONNOUSERSITE="1")
 
@@ -146,5 +151,4 @@ def prepare_tools(work: Path, cache: Path, pins: ToolPins) -> CheckTools:
     modules = root / "ts/node_modules"
     unpack(obtain(cache, archives["@types/node"]), modules / "@types/node", "node/")
     unpack(obtain(cache, archives["undici-types"]), modules / "undici-types", "package/")
-    return CheckTools(python, root / "clippy/bin/clippy-driver", root / "lua/bin/lua-language-server",
-                      root / "ts/lib/tsc", root / "shell/shellcheck")
+    return CheckTools.at(root)

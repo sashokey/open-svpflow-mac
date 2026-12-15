@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,8 +69,8 @@ def main() -> None:
         "--script=" + str(Path(__file__).with_name("smoke_viewport.lua")),
     ], env=viewport_environment, check=True, timeout=10)
     with tempfile.TemporaryDirectory(prefix="open-svpflow-smoke-") as directory:
-        remove_filter = Path(directory) / "remove-filter.lua"
-        remove_filter.write_text('local mp = require "mp"\nmp.register_event("playback-restart", function()\n    mp.add_timeout(0.05, function() mp.commandv("vf", "remove", "@svp-interpolate") end)\nend)\n')
+        fixtures = Path(__file__).with_name("fixtures")
+        remove_filter = fixtures / "remove-filter.lua"
         cases = (
             (240.0024, "420jpeg", "1:1", 320, 192, "24000:1001"),
             (None, "420jpeg", "1:1", 320, 192, "24:1"),
@@ -112,7 +113,7 @@ def main() -> None:
                 scripts = xdg / "mpv" / "scripts"
                 scripts.mkdir(parents=True)
                 (xdg / "mpv" / "mpv.conf").write_text("volume=37\nautofit-larger=80%x70%\nvf=lavfi=[crop=319:191:0:0:exact=1]\n")
-                (scripts / "user.lua").write_text('mp.msg.info("OSVP_USER_SCRIPT=" .. mp.get_property("volume"))\n')
+                shutil.copyfile(fixtures / "user.lua", scripts / "user.lua")
                 command.remove("--mpv-option=--no-config")
                 command.remove("--mpv-option=--load-scripts=no")
             process: subprocess.Popen[str] = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
