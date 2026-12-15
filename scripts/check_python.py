@@ -34,16 +34,33 @@ def check_boundaries(path: Path) -> None:
             return qualified_name(expression.value) + "." + expression.attr
         return ""
 
+    decoder_types = {"json.JSONDecoder", "json.decoder.JSONDecoder"}
+    decoders: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call):
+            if qualified_name(node.value.func) in decoder_types:
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                decoders.update(qualified_name(target) for target in targets if qualified_name(target))
+
+    def dynamic_result(call: ast.Call) -> bool:
+        module, _, symbol = qualified_name(call.func).rpartition(".")
+        if module in ("json", "plistlib", "tomllib") and symbol in ("load", "loads"):
+            return True
+        if not isinstance(call.func, ast.Attribute) or call.func.attr not in ("decode", "raw_decode"):
+            return False
+        receiver = call.func.value
+        if isinstance(receiver, ast.Call):
+            return qualified_name(receiver.func) in decoder_types
+        return qualified_name(receiver) in decoders | decoder_types
+
     for node in ast.walk(tree):
         if isinstance(node, (ast.Name, ast.Attribute)):
             module, _, symbol = qualified_name(node).rpartition(".")
             if module in ("typing", "typing_extensions") and symbol in ("cast", "no_type_check", "no_type_check_decorator"):
                 raise ValueError(f"Type validation bypass in {path}:{node.lineno}")
-        if isinstance(node, ast.AnnAssign) and isinstance(node.value, ast.Call):
-            module, _, symbol = qualified_name(node.value.func).rpartition(".")
-            if module in ("json", "plistlib", "tomllib") and symbol in ("load", "loads"):
-                if qualified_name(node.annotation) != "object":
-                    raise ValueError(f"Decode into object before validation in {path}:{node.lineno}")
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and isinstance(node.value, ast.Call):
+            if dynamic_result(node.value) and not (isinstance(node, ast.AnnAssign) and qualified_name(node.annotation) == "object"):
+                raise ValueError(f"Decode into object before validation in {path}:{node.lineno}")
 
 
 def inputs(root: Path) -> Iterator[Path]:

@@ -77,6 +77,24 @@ class PythonPolicyTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("validation", result.stderr)
 
+    def test_decoded_values_cannot_take_a_declared_type_on_trust(self) -> None:
+        for path, code in (
+            ("tests/fixture.py", "x: int\nx = json.loads('[]')"),
+            ("graph.vpy", "x = json.loads('[]')  # type: int"),
+            ("player.py", "x: int = json.JSONDecoder().decode('[]')"),
+            ("tools.py", "decoder = json.JSONDecoder()\nx: int = decoder.decode('[]')"),
+            ("build.py", "from json import loads as parse\nx: int\nx = parse('[]')"),
+        ):
+            with self.subTest(path=path):
+                source = self.root / path
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("import json\n" + code + "\nprint(x + 1)\n")
+                result = self.check()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("validation", result.stderr)
+                self.assertIn(path, result.stderr)
+                source.write_text("value: object = 0\n")
+
     def test_removed_command_flags_or_relaxed_config_are_rejected(self) -> None:
         import check_python
 
