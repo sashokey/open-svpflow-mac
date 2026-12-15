@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
 import copy
 from fractions import Fraction
 import json
@@ -6,16 +9,86 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+from typing import TYPE_CHECKING, Literal, TypedDict
 
-
-if __package__:
+if not TYPE_CHECKING and __package__:
     from . import svp_engine as engine
 else:
     import svp_engine as engine
 
 
+class Controls(TypedDict):
+    fi_mode: int
+    fi_shader: int
+    fi_masking: int
+    fi_precision: int
+    mv_grid: int
+    mv_refine: int | Literal["legacy"]
+    mv_radius: int | Literal["legacy"]
+    mv_wide: int
+    mv_coarsewidth: int
+    fi_scene_changes: int
+    fi_duplicates: int
+    output_bits: int | Literal["auto", "source"]
+    limit_10bit: int
+    dither: str
+    backend: str
+    gpu_device: int
+    gpu_queues: int
+    processing_threads: int
+    buffered_frames: engine.FrameCount
+    concurrent_frames: engine.FrameCount
+    scene_adaptive: int
+    scene_blocks: int
+    scene_blocks13: int
+    scene_ignore: int
+    scene_zero: int
+    scene_m1: int
+    scene_m2: int
+    scene_threshold: int
+    scene_luma: float
+    mask_area_sharp: float
+    mask_area_blend: float
+    search_lambda: float
+    search_plevel: float
+    native: engine.NativeOptions
+
+
+class Preservation(TypedDict):
+    settings: engine.LegacySettings
+    controls: Controls
+
+
+class _Preserved(TypedDict, total=False):
+    legacy: Preservation
+
+
+class Interpolation(Controls, _Preserved):
+    schema: Literal[2]
+
+
+class Playback(TypedDict):
+    rate: str
+    fps: str
+
+
+class Preferences(TypedDict):
+    new_files: str
+    after_start: str
+
+
+class Document(_Preserved):
+    schema: Literal[2]
+    interpolation: Controls
+    playback: Playback
+    preferences: Preferences
+
+
+Settings = Interpolation | engine.LegacySettings
+
+
 MAX_DOCUMENT_SIZE = 131072
-INTERPOLATION_DEFAULTS = {
+INTERPOLATION_DEFAULTS: Controls = {
     "fi_mode": 4, "fi_shader": 23, "fi_masking": 0, "fi_precision": 2,
     "mv_grid": 12, "mv_refine": 0, "mv_radius": 2, "mv_wide": 1,
     "mv_coarsewidth": 1050, "fi_scene_changes": 1, "fi_duplicates": 0,
@@ -30,8 +103,8 @@ INTERPOLATION_DEFAULTS = {
     "native": {"super": {}, "analyse": {}, "smooth": {}},
 }
 GRID = {32: (32, 0), 28: (32, 1), 24: (32, 2), 16: (16, 0), 14: (16, 1), 12: (16, 2), 8: (8, 0), 7: (8, 1), 6: (8, 2)}
-PLAYBACK_DEFAULTS = {"rate": "monitor", "fps": "120"}
-PREFERENCE_DEFAULTS = {"new_files": "append", "after_start": "quit_app"}
+PLAYBACK_DEFAULTS: Playback = {"rate": "monitor", "fps": "120"}
+PREFERENCE_DEFAULTS: Preferences = {"new_files": "append", "after_start": "quit_app"}
 RATES = {"monitor": "auto", "monitor_half": "monitor/2", "monitor_third": "monitor/3", "source_2": "source*2", "source_2_5": "source*5/2", "source_3": "source*3", "source_4": "source*4", "source_5": "source*5"}
 LIMITATIONS = [
     "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior.",
@@ -42,66 +115,131 @@ LIMITATIONS = [
 ]
 
 
-def default_document():
+def default_document() -> Document:
     return {"schema": 2, "interpolation": copy.deepcopy(INTERPOLATION_DEFAULTS), "playback": copy.deepcopy(PLAYBACK_DEFAULTS), "preferences": copy.deepcopy(PREFERENCE_DEFAULTS)}
 
 
-def _one_of(value, choices, label):
-    engine.need(any(type(value) is type(item) and value == item for item in choices), "Unsupported " + label)
+def _numeric_text(value: object) -> object:
+    if type(value) is str and value.isascii() and value.isdigit():
+        return int(value)
+    return value
 
 
-def validate_interpolation(value):
-    engine.need(type(value) is dict, "Interpolation settings must be an object")
-    engine.need("schema" not in value or type(value["schema"]) is int and value["schema"] == 2, "Unsupported interpolation schema")
-    engine.need(set(value) <= set(INTERPOLATION_DEFAULTS) | {"schema", "legacy"}, "Unknown interpolation settings")
-    result = engine.merged(INTERPOLATION_DEFAULTS, {key: item for key, item in value.items() if key not in ("schema", "legacy")})
-    for key, choices in (("fi_mode", (1, 2, 3, 4, 5)), ("fi_shader", (*engine.NATIVE_ALGORITHMS, 10)), ("fi_precision", (0, 1, 2, 4)), ("mv_grid", GRID), ("mv_radius", (0, 1, 2, 3, "legacy")), ("mv_wide", (0, 1, 2, 3)), ("fi_scene_changes", (0, 1)), ("fi_duplicates", (0,)), ("output_bits", ("auto", "source", 8, 10, 16)), ("dither", engine.DITHER_TYPES), ("backend", ("gpu", "cpu"))):
-        _one_of(result[key], choices, key)
-    if type(result["mv_refine"]) is str and result["mv_refine"].isascii() and result["mv_refine"].isdigit():
-        result["mv_refine"] = int(result["mv_refine"])
-    if result["mv_refine"] != "legacy":
-        engine.bounded_int(result["mv_refine"], 0, engine.NATIVE_INT_MAX, "mv_refine")
-    for key in ("fi_masking", "mv_coarsewidth", "limit_10bit", "gpu_device", "scene_adaptive", "scene_blocks", "scene_blocks13", "scene_ignore", "scene_zero", "scene_m1", "scene_m2", "scene_threshold"):
-        engine.bounded_int(result[key], 0, engine.NATIVE_INT_MAX, key)
-    engine.bounded_int(result["gpu_queues"], 1, 8, "GPU queues")
-    engine.bounded_int(result["processing_threads"], 0, 99, "processing threads")
-    for key, maximum in (("buffered_frames", 9999), ("concurrent_frames", 99)):
-        if type(result[key]) is str and result[key].isascii() and result[key].isdigit():
-            result[key] = int(result[key])
-        if result[key] != "auto":
-            engine.bounded_int(result[key], 1, maximum, key)
-    for key, maximum in (("scene_luma", 5), ("mask_area_sharp", 100), ("mask_area_blend", 1), ("search_lambda", 1000), ("search_plevel", 100)):
-        item = result[key]
-        engine.need(type(item) in (int, float) and math.isfinite(item) and 0 <= item <= maximum, "Invalid " + key)
-    legacy_probe = dict(engine.DEFAULT_SETTINGS)
-    legacy_probe["native"] = result["native"]
-    engine.legacy_settings(legacy_probe)
-    if "legacy" in value:
-        legacy = value["legacy"]
-        engine.closed(legacy, ("settings", "controls"), "legacy settings")
-        result["legacy"] = {"settings": engine.legacy_settings(legacy["settings"]), "controls": validate_interpolation(legacy["controls"])}
-    result["schema"] = 2
-    return result
+def _depth(value: object) -> int | Literal["auto", "source"]:
+    if value == "auto":
+        return "auto"
+    if value == "source":
+        return "source"
+    return engine.choice(value, (8, 10, 16), "output_bits")
 
 
-def _migrate(value):
+def _controls(value: engine.Record) -> Controls:
+    fields = engine.merged(INTERPOLATION_DEFAULTS, {key: item for key, item in value.items() if key in INTERPOLATION_DEFAULTS})
+
+    def integer(key: str) -> int:
+        return engine.bounded_int(fields[key], 0, engine.NATIVE_INT_MAX, key)
+
+    def number(key: str, maximum: int) -> float:
+        item = fields[key]
+        if (type(item) is not int and type(item) is not float) or not 0 <= item <= maximum or not math.isfinite(item):
+            raise ValueError("Invalid " + key)
+        return item
+
+    refine = _numeric_text(fields["mv_refine"])
+    radius = fields["mv_radius"]
+    return {
+        "fi_mode": engine.choice(fields["fi_mode"], (1, 2, 3, 4, 5), "fi_mode"),
+        "fi_shader": engine.choice(fields["fi_shader"], (*engine.NATIVE_ALGORITHMS, 10), "fi_shader"),
+        "fi_masking": integer("fi_masking"),
+        "fi_precision": engine.choice(fields["fi_precision"], (0, 1, 2, 4), "fi_precision"),
+        "mv_grid": engine.choice(fields["mv_grid"], GRID, "mv_grid"),
+        "mv_refine": "legacy" if refine == "legacy" else engine.bounded_int(refine, 0, engine.NATIVE_INT_MAX, "mv_refine"),
+        "mv_radius": "legacy" if radius == "legacy" else engine.choice(radius, (0, 1, 2, 3), "mv_radius"),
+        "mv_wide": engine.choice(fields["mv_wide"], (0, 1, 2, 3), "mv_wide"),
+        "mv_coarsewidth": integer("mv_coarsewidth"),
+        "fi_scene_changes": engine.choice(fields["fi_scene_changes"], (0, 1), "fi_scene_changes"),
+        "fi_duplicates": engine.choice(fields["fi_duplicates"], (0,), "fi_duplicates"),
+        "output_bits": _depth(fields["output_bits"]),
+        "limit_10bit": integer("limit_10bit"),
+        "dither": engine.choice(fields["dither"], engine.DITHER_TYPES, "dither"),
+        "backend": engine.choice(fields["backend"], ("gpu", "cpu"), "backend"),
+        "gpu_device": integer("gpu_device"),
+        "gpu_queues": engine.bounded_int(fields["gpu_queues"], 1, 8, "GPU queues"),
+        "processing_threads": engine.bounded_int(fields["processing_threads"], 0, 99, "processing threads"),
+        "buffered_frames": engine.frame_count(_numeric_text(fields["buffered_frames"]), 9999, "buffered_frames"),
+        "concurrent_frames": engine.frame_count(_numeric_text(fields["concurrent_frames"]), 99, "concurrent_frames"),
+        "scene_adaptive": integer("scene_adaptive"),
+        "scene_blocks": integer("scene_blocks"),
+        "scene_blocks13": integer("scene_blocks13"),
+        "scene_ignore": integer("scene_ignore"),
+        "scene_zero": integer("scene_zero"),
+        "scene_m1": integer("scene_m1"),
+        "scene_m2": integer("scene_m2"),
+        "scene_threshold": integer("scene_threshold"),
+        "scene_luma": number("scene_luma", 5),
+        "mask_area_sharp": number("mask_area_sharp", 100),
+        "mask_area_blend": number("mask_area_blend", 1),
+        "search_lambda": number("search_lambda", 1000),
+        "search_plevel": number("search_plevel", 100),
+        "native": engine.legacy_settings({"native": fields["native"]})["native"],
+    }
+
+
+def _interpolation_fields(value: object) -> engine.Record:
+    fields = engine.record(value, "Interpolation settings must be an object")
+    engine.need("schema" not in fields or type(fields["schema"]) is int and fields["schema"] == 2, "Unsupported interpolation schema")
+    engine.need(set(fields) <= set(INTERPOLATION_DEFAULTS) | {"schema", "legacy"}, "Unknown interpolation settings")
+    return fields
+
+
+def validate_interpolation(value: object) -> Interpolation:
+    fields = _interpolation_fields(value)
+    controls = _controls(fields)
+    preserved: _Preserved = {}
+    if "legacy" in fields:
+        legacy = engine.closed(fields["legacy"], ("settings", "controls"), "legacy settings")
+        preserved["legacy"] = {"settings": engine.legacy_settings(legacy["settings"]), "controls": validate_interpolation(legacy["controls"])}
+    return {**controls, **preserved, "schema": 2}
+
+
+def _document_controls(value: object, message: str) -> Controls:
+    fields = _interpolation_fields(value)
+    engine.need("legacy" not in fields, message)
+    return _controls(fields)
+
+
+def _migrate(value: object) -> Document:
     legacy = engine.legacy_settings(value)
     document = default_document()
     controls = document["interpolation"]
-    controls.update(fi_mode={0: 5, 1: 3, 2: 1, 3: 4}[legacy["interpolation_mode"]], fi_shader=legacy["shader"], fi_masking=legacy["artifacts_masking"]["area"], fi_precision=legacy["motion_precision"], mv_wide=1 if legacy["wide_search"] else 0, mv_coarsewidth=legacy["coarse_width"], fi_scene_changes=0 if legacy["scene_changes"] == "blend" else 1, output_bits=legacy["output_bits"], dither=legacy["dither"], backend=legacy["backend"], gpu_device=legacy["gpu_device"], buffered_frames=legacy["buffered_frames"], concurrent_frames=legacy["concurrent_frames"])
+    controls["fi_mode"] = {0: 5, 1: 3, 2: 1, 3: 4}[legacy["interpolation_mode"]]
+    controls["fi_shader"] = legacy["shader"]
+    controls["fi_masking"] = legacy["artifacts_masking"]["area"]
+    controls["fi_precision"] = legacy["motion_precision"]
+    controls["mv_wide"] = 1 if legacy["wide_search"] else 0
+    controls["mv_coarsewidth"] = legacy["coarse_width"]
+    controls["fi_scene_changes"] = 0 if legacy["scene_changes"] == "blend" else 1
+    controls["output_bits"] = legacy["output_bits"]
+    controls["dither"] = legacy["dither"]
+    controls["backend"] = legacy["backend"]
+    controls["gpu_device"] = legacy["gpu_device"]
+    controls["buffered_frames"] = legacy["buffered_frames"]
+    controls["concurrent_frames"] = legacy["concurrent_frames"]
     for step, (block, overlap) in GRID.items():
         if (legacy["motion_grid"]["block"], legacy["motion_grid"]["overlap"]) == (block, overlap):
             controls["mv_grid"] = step
             break
     options = engine.legacy_options(legacy, Fraction(24), Fraction(120), 8)
-    stages = options["analyse"]["refine"]
+    stages = engine.refinements(options["analyse"]["refine"])
     controls["mv_refine"] = 0 if not stages else "legacy"
-    if len(stages) == 1 and set(stages[0]) <= {"thsad"} and stages[0].get("thsad", 200) > 0:
-        controls["mv_refine"] = stages[0].get("thsad", 200)
+    if len(stages) == 1 and set(stages[0]) <= {"thsad"}:
+        threshold = stages[0].get("thsad", 200)
+        if type(threshold) is int and threshold > 0:
+            controls["mv_refine"] = threshold
     controls["mv_radius"] = "legacy"
     for radius in range(4):
-        candidate = _raw_options(dict(controls, mv_radius=radius), Fraction(24), Fraction(120), legacy["backend"] == "gpu")
-        if _radius_fields(options["analyse"]["main"]["search"]) == _radius_fields(candidate["analyse"]["main"]["search"]):
+        candidate = _raw_options({**controls, "mv_radius": radius}, Fraction(24), Fraction(120), legacy["backend"] == "gpu")
+        if _radius_fields(options) == _radius_fields(candidate):
             controls["mv_radius"] = radius
             break
     document["legacy"] = {"settings": legacy, "controls": copy.deepcopy(controls)}
@@ -109,52 +247,59 @@ def _migrate(value):
 
 
 class InvalidSetting(ValueError):
-    def __init__(self, field, reason):
+    def __init__(self, field: str, reason: ValueError) -> None:
         super().__init__(str(reason))
         self.field = field
 
 
-def validate_fixed_rate(value):
+def validate_fixed_rate(value: object) -> str:
     try:
-        engine.need(type(value) is str, "Fixed FPS must be a rational string")
+        if type(value) is not str:
+            raise ValueError("Fixed FPS must be a rational string")
         engine.target_rate(value)
+        return value
     except ValueError as error:
         raise InvalidSetting("playback.fps", error) from error
 
 
-def normalize_document(value):
-    engine.need(type(value) is dict, "Settings document must be an object")
-    if value.get("schema", 1) == 1:
-        return _migrate(value)
-    engine.need(value.get("schema") == 2 and type(value.get("schema")) is int, "Unsupported settings schema")
-    engine.need(set(value) <= {"schema", "interpolation", "playback", "preferences", "legacy"}, "Unknown settings document fields")
-    result = default_document()
-    for section, defaults in (("playback", PLAYBACK_DEFAULTS), ("preferences", PREFERENCE_DEFAULTS)):
-        supplied = value.get(section, {})
-        legacy_keys = {"profile"} if section == "playback" else set()
-        engine.need(type(supplied) is dict and set(supplied) <= set(defaults) | legacy_keys, "Unknown " + section + " settings")
-        result[section].update({key: value for key, value in supplied.items() if key in defaults})
-    interpolation = validate_interpolation(value.get("interpolation", {}))
-    interpolation.pop("schema")
-    engine.need("legacy" not in interpolation, "Legacy preservation belongs to the document")
-    result["interpolation"] = interpolation
-    _one_of(result["playback"]["rate"], (*RATES, "fixed"), "frame rate mode")
-    validate_fixed_rate(result["playback"]["fps"])
-    _one_of(result["preferences"]["new_files"], ("append", "replace", "ask"), "new-file behavior")
-    _one_of(result["preferences"]["after_start"], ("quit_app", "menu_bar", "keep_open"), "after-start behavior")
-    if "legacy" in value:
-        legacy = value["legacy"]
-        engine.closed(legacy, ("settings", "controls"), "legacy preservation")
-        baseline = validate_interpolation(legacy["controls"])
-        baseline.pop("schema")
-        engine.need("legacy" not in baseline, "Nested legacy settings are unavailable")
+def _section(document: engine.Record, key: str, defaults: Mapping[str, object], *ignored: str) -> engine.Record:
+    message = "Unknown " + key + " settings"
+    supplied = engine.record(document.get(key, {}), message)
+    engine.need(set(supplied) <= set(defaults) | set(ignored), message)
+    return {name: supplied.get(name, default) for name, default in defaults.items()}
+
+
+def normalize_document(value: object) -> Document:
+    fields = engine.record(value, "Settings document must be an object")
+    if fields.get("schema", 1) == 1:
+        return _migrate(fields)
+    engine.need(fields.get("schema") == 2 and type(fields.get("schema")) is int, "Unsupported settings schema")
+    engine.need(set(fields) <= {"schema", "interpolation", "playback", "preferences", "legacy"}, "Unknown settings document fields")
+    playback = _section(fields, "playback", PLAYBACK_DEFAULTS, "profile")
+    preferences = _section(fields, "preferences", PREFERENCE_DEFAULTS)
+    controls = _document_controls(fields.get("interpolation", {}), "Legacy preservation belongs to the document")
+    result: Document = {
+        "schema": 2,
+        "interpolation": controls,
+        "playback": {
+            "rate": engine.choice(playback["rate"], (*RATES, "fixed"), "frame rate mode"),
+            "fps": validate_fixed_rate(playback["fps"]),
+        },
+        "preferences": {
+            "new_files": engine.choice(preferences["new_files"], ("append", "replace", "ask"), "new-file behavior"),
+            "after_start": engine.choice(preferences["after_start"], ("quit_app", "menu_bar", "keep_open"), "after-start behavior"),
+        },
+    }
+    if "legacy" in fields:
+        legacy = engine.closed(fields["legacy"], ("settings", "controls"), "legacy preservation")
+        baseline = _document_controls(legacy["controls"], "Nested legacy settings are unavailable")
         result["legacy"] = {"settings": engine.legacy_settings(legacy["settings"]), "controls": baseline}
-    engine.need("legacy" in result or all(result["interpolation"][key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
+    engine.need("legacy" in result or "legacy" not in (controls["mv_refine"], controls["mv_radius"]), "Legacy control values require preserved legacy settings")
     engine.need(len(json.dumps(result, allow_nan=False).encode("utf-8")) <= MAX_DOCUMENT_SIZE, "Settings document is too large")
     return result
 
 
-def load_document(path=None):
+def load_document(path: str | Path | None = None) -> Document:
     if path is None or not Path(path).exists():
         return default_document()
     descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -164,48 +309,51 @@ def load_document(path=None):
     return decode_document(raw)
 
 
-def decode_document(raw):
+def decode_document(raw: bytes) -> Document:
     engine.need(0 < len(raw) <= MAX_DOCUMENT_SIZE, "Settings document is too large or empty")
     return normalize_document(decode_saved_settings(raw))
 
 
-def decode_saved_settings(raw):
-    def pairs(items):
-        result = {}
+def decode_saved_settings(raw: bytes) -> object:
+    def pairs(items: list[tuple[str, object]]) -> engine.Record:
+        result: engine.Record = {}
         for key, item in items:
             engine.need(key not in result, "Duplicate settings key")
             result[key] = item
         return result
-    document = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
-    if type(document) is dict and document.get("schema") == 2:
+    document: object = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
+    if engine.is_record(document) and document.get("schema") == 2:
         document.pop("stream", None)
     _upgrade_retired_shaders(document)
     return document
 
 
-def _upgrade_retired_shaders(document):
-    def upgrade(section, key):
-        if type(section) is dict and type(section.get(key)) is int and 90 <= section[key] <= 100:
+def _upgrade_retired_shaders(document: object) -> None:
+    def upgrade(section: object, key: str) -> None:
+        if not engine.is_record(section):
+            return
+        shader = section.get(key)
+        if type(shader) is int and 90 <= shader <= 100:
             section[key] = INTERPOLATION_DEFAULTS["fi_shader"]
 
-    if type(document) is not dict:
+    if not engine.is_record(document):
         return
     legacy = document.get("legacy")
     if document.get("schema") == 2:
         profiles = [(document.get("interpolation", document), "fi_shader")]
     else:
         profiles = [(document, "shader")]
-    if type(legacy) is dict:
+    if engine.is_record(legacy):
         profiles.extend([(legacy.get("controls"), "fi_shader"), (legacy.get("settings"), "shader")])
     for profile, key in profiles:
-        if type(profile) is dict:
+        if engine.is_record(profile):
             upgrade(profile, key)
             native = profile.get("native")
-            if type(native) is dict:
+            if engine.is_record(native):
                 upgrade(native.get("smooth"), "algo")
 
 
-def save_document(path, document):
+def save_document(path: str | Path, document: object) -> Document:
     result = normalize_document(document)
     settings = playback_settings(result)
     depth = settings["output_bits"] if type(settings["output_bits"]) is int else 8
@@ -229,34 +377,34 @@ def save_document(path, document):
     return result
 
 
-def playback_settings(document):
+def playback_settings(document: object) -> Settings:
     value = normalize_document(document)
     if "legacy" in value and value["interpolation"] == value["legacy"]["controls"]:
         return copy.deepcopy(value["legacy"]["settings"])
-    settings = dict(value["interpolation"], schema=2)
+    settings: engine.Record = dict(value["interpolation"], schema=2)
     if "legacy" in value:
         settings["legacy"] = copy.deepcopy(value["legacy"])
     return validate_interpolation(settings)
 
 
-def rate_argument(document):
+def rate_argument(document: object) -> str:
     value = normalize_document(document)["playback"]
     return value["fps"] if value["rate"] == "fixed" else RATES[value["rate"]]
 
 
-def effective_precision(value):
+def effective_precision(value: Interpolation) -> int:
     native = value["native"]["super"]
     if "pel" in native:
-        return native["pel"]
+        return engine.choice(native["pel"], (1, 2, 4), "native motion precision")
     precision = max(1, value["fi_precision"])
     legacy = value.get("legacy")
     if legacy and precision == max(1, legacy["controls"]["fi_precision"]):
         original = legacy["settings"]
-        return original["native"]["super"].get("pel", original["motion_precision"])
+        return engine.choice(original["native"]["super"].get("pel", original["motion_precision"]), (1, 2, 4), "native motion precision")
     return precision
 
 
-def synthesis_bits(settings, width, height, source_bits, target, *, gpu=None):
+def synthesis_bits(settings: object, width: int, height: int, source_bits: int, target: Fraction, *, gpu: bool | None = None) -> int:
     value = validate_interpolation(settings)
     selected = value["output_bits"]
     if selected == "auto":
@@ -270,7 +418,7 @@ def synthesis_bits(settings, width, height, source_bits, target, *, gpu=None):
     return selected
 
 
-def _raw_options(value, source, target, gpu):
+def _raw_options(value: Controls, source: Fraction, target: Fraction, gpu: bool) -> engine.NativeOptions:
     pel = max(1, value["fi_precision"])
     step = value["mv_grid"]
     block, overlap = GRID[step]
@@ -281,51 +429,69 @@ def _raw_options(value, source, target, gpu):
     scene_mode = {1: 2, 2: 3, 3: 1, 4: 3, 5: 0}[value["fi_mode"]]
     if scene_mode == 2 and target / source < 2:
         scene_mode = 1
-    legacy = dict(engine.DEFAULT_SETTINGS)
-    legacy.update(interpolation_mode=scene_mode, shader=11 if value["fi_shader"] == 10 else value["fi_shader"], artifacts_masking={"cover": 80 if value["fi_shader"] >= 21 else 100, "area": value["fi_masking"]}, motion_precision=pel, motion_grid={"block": block, "overlap": overlap}, decrease_grid_step=1 if value["mv_refine"] else 0, coarse_width=value["mv_coarsewidth"] if value["mv_coarsewidth"] > 100 else 1050, scene_changes="blend" if value["fi_scene_changes"] == 0 else "nearest", backend="gpu" if gpu else "cpu", gpu_device=value["gpu_device"], native={"super": {}, "analyse": {}, "smooth": {}})
+    legacy = engine.DEFAULT_SETTINGS.copy()
+    legacy["interpolation_mode"] = scene_mode
+    legacy["shader"] = 11 if value["fi_shader"] == 10 else value["fi_shader"]
+    legacy["artifacts_masking"] = {"cover": 80 if value["fi_shader"] >= 21 else 100, "area": value["fi_masking"]}
+    legacy["motion_precision"] = pel
+    legacy["motion_grid"] = {"block": block, "overlap": overlap}
+    legacy["decrease_grid_step"] = 1 if value["mv_refine"] else 0
+    legacy["coarse_width"] = value["mv_coarsewidth"] if value["mv_coarsewidth"] > 100 else 1050
+    legacy["scene_changes"] = "blend" if value["fi_scene_changes"] == 0 else "nearest"
+    legacy["backend"] = "gpu" if gpu else "cpu"
+    legacy["gpu_device"] = value["gpu_device"]
+    legacy["native"] = {"super": {}, "analyse": {}, "smooth": {}}
     options = engine.legacy_options(legacy, source, target, 8, gpu=gpu)
     options["super"]["full"] = value["fi_precision"] >= 2
     analyse, smooth = options["analyse"], options["smooth"]
     analyse["exact"] = True
     analyse["vectors"] = 2 if value["fi_shader"] == 1 else 3
-    search = analyse["main"]["search"]
+    main = engine.section(analyse, "main")
+    search = engine.section(main, "search")
+    coarse = engine.section(search, "coarse")
     search.update(type=4 if value["fi_precision"] == 0 else 2, distance=0 if value["fi_precision"] == 0 else -2 * pel)
     radius = 2 if value["mv_radius"] == "legacy" else value["mv_radius"]
-    search["coarse"].update(type=2 if radius < 2 else 4, distance=(-6, -6, -8, -12)[radius], satd=radius != 0)
+    coarse.update(type=2 if radius < 2 else 4, distance=(-6, -6, -8, -12)[radius], satd=radius != 0)
     wide = value["mv_wide"]
-    search["coarse"]["bad"] = {"sad": 2000 if wide >= 2 else 1000, "range": (0, -24, 24, -24)[wide]}
-    analyse["main"]["penalty"] = {"lambda": value["search_lambda"], "plevel": value["search_plevel"]}
+    coarse["bad"] = {"sad": 2000 if wide >= 2 else 1000, "range": (0, -24, 24, -24)[wide]}
+    main["penalty"] = {"lambda": value["search_lambda"], "plevel": value["search_plevel"]}
     threshold = 200 if value["mv_refine"] == "legacy" else value["mv_refine"]
     analyse["refine"] = [{"thsad": threshold}] if threshold else []
     smooth["gpu_qn"] = value["gpu_queues"]
     smooth["block"] = value["fi_shader"] == 10 and not gpu
-    smooth["scene"]["adaptive"] = value["scene_adaptive"]
-    smooth["scene"]["luma"] = value["scene_luma"]
-    for field, key in (("blocks", "scene_blocks"), ("blocks13", "scene_blocks13"), ("ignore", "scene_ignore"), ("zero", "scene_zero"), ("m1", "scene_m1"), ("m2", "scene_m2"), ("scene", "scene_threshold")):
-        smooth["scene"]["limits"][field] = value[key]
+    scene = engine.section(smooth, "scene")
+    scene["adaptive"] = value["scene_adaptive"]
+    scene["luma"] = value["scene_luma"]
+    limits = engine.section(scene, "limits")
+    limits.update(blocks=value["scene_blocks"], blocks13=value["scene_blocks13"],
+                  ignore=value["scene_ignore"], zero=value["scene_zero"],
+                  m1=value["scene_m1"], m2=value["scene_m2"], scene=value["scene_threshold"])
     if value["fi_mode"] == 2:
-        smooth["scene"]["limits"].update(m1=0, m2=0)
-    smooth["mask"].update(area_sharp=value["mask_area_sharp"], area_blend=value["mask_area_blend"])
-    return engine.merged(options, value["native"])
+        limits.update(m1=0, m2=0)
+    engine.section(smooth, "mask").update(area_sharp=value["mask_area_sharp"], area_blend=value["mask_area_blend"])
+    return engine.merged_options(options, value["native"])
 
 
-def _radius_fields(search):
-    return {"type": search["type"], "distance": search["distance"], "coarse": {key: search["coarse"][key] for key in ("type", "distance", "satd")}}
+def _radius_fields(options: engine.NativeOptions) -> engine.Record:
+    search = engine.section(options["analyse"], "main", "search")
+    coarse = engine.section(search, "coarse")
+    return {"type": search["type"], "distance": search["distance"], "coarse": {key: coarse[key] for key in ("type", "distance", "satd")}}
 
 
-def _changed_options(before, after, base):
+def _changed_options(before: engine.Record, after: engine.Record, base: engine.Record) -> engine.Record:
     result = copy.deepcopy(base)
     for key, value in after.items():
         if key not in before or before[key] != value:
-            if type(value) is dict and type(before.get(key)) is dict and type(result.get(key)) is dict:
-                result[key] = _changed_options(before[key], value, result[key])
+            previous, original = before.get(key), result.get(key)
+            if engine.is_record(value) and engine.is_record(previous) and engine.is_record(original):
+                result[key] = _changed_options(previous, value, original)
             else:
                 result[key] = copy.deepcopy(value)
     return result
 
 
-def native_options(settings, source, target, bits, gpu=None):
-    if not isinstance(settings, dict) or settings.get("schema") != 2:
+def native_options(settings: object, source: object, target: object, bits: int, gpu: bool | None = None) -> engine.NativeOptions:
+    if not engine.is_record(settings) or settings.get("schema") != 2:
         return engine.legacy_options(settings, source, target, bits, gpu)
     value = validate_interpolation(settings)
     source, target = engine.source_rate(source), engine.target_rate(target)
@@ -333,35 +499,77 @@ def native_options(settings, source, target, bits, gpu=None):
     engine.need(bits in (8, 10, 16), "Unsupported synthesis depth")
     engine.need(gpu is None or type(gpu) is bool, "GPU override must be boolean")
     gpu = value["backend"] == "gpu" if gpu is None else gpu
-    engine.need("legacy" in value or all(value[key] != "legacy" for key in ("mv_refine", "mv_radius")), "Legacy control values require preserved legacy settings")
+    engine.need("legacy" in value or "legacy" not in (value["mv_refine"], value["mv_radius"]), "Legacy control values require preserved legacy settings")
     options = _raw_options(value, source, target, gpu)
     if "legacy" in value:
         legacy = value["legacy"]
         original = engine.legacy_options(legacy["settings"], source, target, 8, gpu=gpu)
         baseline = _raw_options(validate_interpolation(legacy["controls"]), source, target, gpu)
         current = options
-        options = _changed_options(baseline, current, original)
+        options = {key: _changed_options(baseline[key], current[key], original[key]) for key in original}
         if value["mv_refine"] == "legacy" or legacy["controls"]["mv_refine"] == "legacy":
             selected = original if value["mv_refine"] == "legacy" else current
             options["analyse"]["refine"] = copy.deepcopy(selected["analyse"]["refine"])
         if value["mv_radius"] == "legacy" or legacy["controls"]["mv_radius"] == "legacy":
             selected = original if value["mv_radius"] == "legacy" else current
-            search = options["analyse"]["main"]["search"]
-            options["analyse"]["main"]["search"] = engine.merged(search, _radius_fields(selected["analyse"]["main"]["search"]))
-        options = engine.merged(options, value["native"])
+            main = engine.section(options["analyse"], "main")
+            main["search"] = engine.merged(engine.section(main, "search"), _radius_fields(selected))
+        options = engine.merged_options(options, value["native"])
     engine.validate_engine_options(options, bits, gpu, target / source)
     return options
 
 
-def describe_settings():
-    fields = []
-    def field(path, label, kind, group="Interpolation", options=None, **extra):
-        item = {"path": path, "label": label, "kind": kind, "group": group, "supported": True}
+class Option(TypedDict):
+    value: str | int
+    label: str
+
+
+class _FieldDetails(TypedDict, total=False):
+    options: list[Option]
+    min: int
+    max: int
+    step: float
+    help: str
+
+
+class Field(_FieldDetails):
+    path: str
+    label: str
+    kind: str
+    group: str
+    supported: bool
+
+
+class Description(TypedDict):
+    schema: Literal[2]
+    defaults: Document
+    fields: list[Field]
+    limitations: list[str]
+
+
+Choices = Iterable[tuple[str | int, str]]
+
+
+def describe_settings() -> Description:
+    fields: list[Field] = []
+
+    def field(path: str, label: str, kind: str, group: str = "Interpolation", options: Choices | None = None,
+              *, supported: bool = True, min: int | None = None, max: int | None = None,
+              step: float | None = None, help: str | None = None) -> None:
+        item: Field = {"path": path, "label": label, "kind": kind, "group": group, "supported": supported}
         if options is not None:
             item["options"] = [{"value": value, "label": text} for value, text in options]
-        item.update(extra)
+        if min is not None:
+            item["min"] = min
+        if max is not None:
+            item["max"] = max
+        if step is not None:
+            item["step"] = step
+        if help is not None:
+            item["help"] = help
         fields.append(item)
-    choices = {
+
+    choices: dict[str, tuple[str, Choices]] = {
         "fi_mode": ("Frames interpolation mode", [(1, "2m — Minimum artifacts"), (2, "1.5m — Less artifacts"), (3, "1m — Average"), (4, "Adaptive"), (5, "Uniform — Maximum fluidity")]),
         "fi_shader": ("SVP shader", [(1, "1 — Fastest"), (2, "2 — Sharp"), (10, "10 — Blocks (CPU)"), (11, "11 — Simple Lite"), (13, "13 — Standard"), (21, "21 — Simple"), (22, "22 — Native 22"), (23, "23 — Complicated")]),
         "fi_precision": ("Motion vectors precision", [(0, "Fast pixel — Reduced super"), (1, "Pixel"), (2, "Half pixel"), (4, "Quarter pixel")]),
@@ -380,8 +588,9 @@ def describe_settings():
     field("interpolation.mv_coarsewidth", "Width of top coarse level", "integer", min=0, max=16384, step=1, help="Values up to 100 use the default 1050-pixel coarse width.")
     field("interpolation.fi_duplicates", "Duplicate frames removal", "choice", options=[(0, "Unavailable — Off")], supported=False, help=LIMITATIONS[1])
     labels = {"limit_10bit": "Automatic 10-bit limit", "gpu_device": "GPU device index", "gpu_queues": "GPU queues", "processing_threads": "Processing threads", "scene_adaptive": "Adaptive mode thresholds", "scene_blocks": "Scene block threshold", "scene_blocks13": "Scene block threshold 13", "scene_ignore": "Ignored scene blocks", "scene_zero": "Zero-vector scene threshold", "scene_m1": "Scene threshold m1", "scene_m2": "Scene threshold m2", "scene_threshold": "Scene change threshold", "scene_luma": "Scene luma", "mask_area_sharp": "Mask area sharpness", "mask_area_blend": "Mask area blend", "search_lambda": "Search coherence", "search_plevel": "Search coherence scaling"}
+    defaults: Mapping[str, object] = INTERPOLATION_DEFAULTS
     for key, label in labels.items():
-        integer = type(INTERPOLATION_DEFAULTS[key]) is int
+        integer = type(defaults[key]) is int
         maximum = 8 if key == "gpu_queues" else 99 if key == "processing_threads" else 1 if key == "mask_area_blend" else 5 if key == "scene_luma" else 100 if key in ("mask_area_sharp", "search_plevel") else 1000 if key == "search_lambda" else 100000
         field("interpolation." + key, label, "integer" if integer else "number", "Advanced",
               min=1 if key == "gpu_queues" else 0, max=maximum, step=1 if integer else 0.1,
