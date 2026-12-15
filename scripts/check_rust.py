@@ -110,15 +110,15 @@ def diagnostics(report: bytes, expected: Mapping[str, set[str]] | None = None) -
 type LineMap = dict[str, dict[int, int]]
 
 
+def line_mapping(before: bytes, after: bytes) -> dict[int, int]:
+    matcher = SequenceMatcher(None, before.splitlines(), after.splitlines(), autojunk=False)
+    return {right + k: left + k for left, right, count in matcher.get_matching_blocks()
+            for k in range(1, count + 1)}
+
+
 def unchanged_lines(before: dict[str, bytes], after: dict[str, bytes]) -> LineMap:
-    mapping: LineMap = {}
-    for name, content in after.items():
-        if not name.endswith(".rs") or before.get(name) == content:
-            continue
-        matcher = SequenceMatcher(None, before.get(name, b"").splitlines(), content.splitlines(), autojunk=False)
-        mapping[name] = {right + k: left + k for left, right, count in matcher.get_matching_blocks()
-                         for k in range(1, count + 1)}
-    return mapping
+    return {name: line_mapping(before.get(name, b""), content) for name, content in after.items()
+            if name.endswith(".rs") and before.get(name) != content}
 
 
 def new_diagnostics(before: Sequence[Diagnostic], after: Sequence[Diagnostic], mapping: LineMap) -> list[Diagnostic]:

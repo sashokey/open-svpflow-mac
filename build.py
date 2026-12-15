@@ -17,6 +17,7 @@ from build_types import BuildLock, read_lock
 from check_lua import check_lua
 from check_python import check_python
 from check_rust import check_rust
+from check_scripts import check_scripts
 import engine
 import notices
 import registry
@@ -91,6 +92,9 @@ def main() -> None:
     tools.prepare(cache)
     check_python(ROOT, tools.checks)
     check_lua(ROOT, tools.checks)
+    check_scripts(ROOT, tree, tools.checks)
+    source = work / "source"
+    engine.verified_tree(source, lock["inputs"])
     engine.verified_tree(tree, lock["outputs"])
     registry.fetch(tree, tools)
     tools.check_rust()
