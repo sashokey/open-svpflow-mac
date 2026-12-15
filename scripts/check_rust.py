@@ -142,7 +142,7 @@ def check_insertions(after: dict[str, bytes], mapping: LineMap, approvals: dict[
         for line in changed:
             if re.search(rb"\bAny\b|\b(?:allow|expect|unwrap)\s*\(", line):
                 raise ValueError(f"Rust type erasure, panic or suppression in {name}")
-        if not any(re.search(rb"\bunsafe\b", line) for line in changed):
+        if not re.search(rb"\bunsafe\b", after[name]):
             continue
         review = fields(approvals.get(name), "unsafe review for " + name)
         if not text(review.get("reason"), "reason").strip():

@@ -1,4 +1,28 @@
 {
+  "crates/svpflow-host/src/vs4.rs": {
+    "sha256": "351054f5e0edbda9a7a796af742308a1659b97adc7741b7dc4ab396f6d2d3b9d",
+    "reason": "The delete-key bridge passes a live map and NUL-terminated key through the host system ABI. Slot 440 is the aligned API 4 map deletion entry on the pinned 64-bit target."
+  },
+  "crates/svpflow-core/src/metadata.rs": {
+    "sha256": "718e2fac102d0d2c0100d95f29d59ea9590aec50dc663d069e8663b91142f6ff",
+    "reason": "The edited classifier iterates at most the available samples. Vector components are unpacked by value after checked slice reads. No new borrowed memory reaches SIMD code."
+  },
+  "crates/svpflow-core/src/smooth.rs": {
+    "sha256": "ce77760184f04d0111b3120bc04e7ca4af4482ac905910494c7cbf13f311da31",
+    "reason": "Vector extraction operates on complete eight-byte chunks. The luma classifier borrows its table during iteration and retains no references across calls."
+  },
+  "crates/svpflow1/src/analyse/field.rs": {
+    "sha256": "51e2f891423b620049d740e1eb99c2518f6ebbb5895e6994f0f3e836d4261dbe",
+    "reason": "The search borrows active source and reference buffers. Pruned candidates never advance a shared pointer. Each new position requests a checked luma span before calling a metric kernel."
+  },
+  "crates/svpflow1/src/analyse/gpu.rs": {
+    "sha256": "a15d6038b5bf6a6fb82eb38d7c1140ba061434794ef2eb99b40c129e661b6263",
+    "reason": "Recalculation validates the host slot count before kernel submission. The predictor plus radius-three search fits exactly fifty slots. The atomic update stores counts only."
+  },
+  "crates/svpflow1/src/analyse/metric.rs": {
+    "sha256": "743daaebf7992776e2615cdccc4f5076e4430b1c0bf368273b48dc79735c277c",
+    "reason": "Both NEON costs check source and reference spans while borrowing the slices. SAD reads four unaligned bytes in each of four rows. SATD reads four bytes at ty + k for k below four in complete four-row tiles. Neither closure retains a pointer."
+  },
   "crates/svpflow-host/src/avs.rs": {
     "sha256": "c9adb57889286f282ea896a42849b2481e5d292d8de151ff3d9bbdadd2a871d3",
     "reason": "The host owns the live map and NUL-terminated property key for the synchronous delete callback. Only local argument maps are edited directly."

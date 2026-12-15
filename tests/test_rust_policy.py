@@ -11,12 +11,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 class RustPolicyTests(unittest.TestCase):
     def test_changing_only_the_body_of_an_unsafe_block_requires_review(self) -> None:
         import hashlib
-        from check_rust import check_insertions
+        from check_rust import check_insertions, unchanged_lines
 
-        review = {"sha256": hashlib.sha256(b"unsafe {").hexdigest(), "reason": "one verified byte"}
+        before = {"lib.rs": b"unsafe {\n    write(ptr, 1);\n}"}
+        review = {"sha256": hashlib.sha256(before["lib.rs"]).hexdigest(), "reason": "one verified byte"}
         after = {"lib.rs": b"unsafe {\n    write(ptr, 256);\n}"}
+        mapping = unchanged_lines(before, after)
+        self.assertTrue(mapping["lib.rs"] == {1: 1, 3: 3})
+        with self.assertRaisesRegex(ValueError, "unsafe review"):
+            check_insertions(after, mapping, {})
         with self.assertRaisesRegex(ValueError, "review required"):
-            check_insertions(after, {"lib.rs": {}}, {"lib.rs": review})
+            check_insertions(after, mapping, {"lib.rs": review})
+        review["sha256"] = hashlib.sha256(after["lib.rs"]).hexdigest()
+        check_insertions(after, mapping, {"lib.rs": review})
 
     def test_only_reviewed_atomic_calls_can_target_the_pinned_compiler(self) -> None:
         import check_rust
