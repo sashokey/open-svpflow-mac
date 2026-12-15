@@ -366,14 +366,32 @@ class GraphTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare(clip, dither="invalid")
 
-    def test_legacy_mpv_bridge_full_range_is_scaled_correctly(self):
-        clip = self.source(vs.YUV420P8, color=[100, 128, 128])
-        clip = vs.core.std.SetFrameProps(clip, _ColorRange=0, _ColorSpace=1)
-        synthesis, _ = self.prepare(clip, output_bits=16)
-        with synthesis.get_frame(0) as frame:
-            self.assertEqual(frame[0][0, 0], 25700)
-            self.assertEqual(frame.props[RANGE_KEY], RANGE_FULL)
-            self.assertEqual(frame.props["_Matrix"], 1)
+    def test_legacy_mpv_bridge_preserves_range_and_matrix(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        prepare = self.graph["prepare_metadata"]
+        host = Mock(wraps=vs)
+        host.RANGE_FULL = vs.RANGE_FULL
+        host.RANGE_LIMITED = vs.RANGE_LIMITED
+        host.core.std.ModifyFrame.side_effect = lambda clip, clips, selector: selector(0, clips)
+        for legacy, expected in ((0, vs.RANGE_FULL), (1, vs.RANGE_LIMITED)):
+            with self.subTest(legacy=legacy), patch.dict(prepare.__globals__, {"vs": host}):
+                props = {"_ColorRange": legacy, "_ColorSpace": 1}
+                frame = SimpleNamespace(props=props, copy=lambda: SimpleNamespace(props=props.copy()))
+                converted = prepare(frame, None)
+                self.assertEqual(converted.props["_Range"], expected)
+                self.assertEqual(converted.props["_Matrix"], 1)
+
+    def test_mpv_bridge_scales_each_range_to_16_bits(self):
+        for color_range, expected in ((vs.RANGE_FULL, 25700), (vs.RANGE_LIMITED, 25600)):
+            with self.subTest(color_range=color_range):
+                clip = self.source(vs.YUV420P8, color=[100, 128, 128], _Range=color_range, _ColorSpace=1)
+                synthesis, _ = self.prepare(clip, output_bits=16)
+                with synthesis.get_frame(0) as frame:
+                    self.assertEqual(frame[0][0, 0], expected)
+                    self.assertEqual(frame.props["_Range"], color_range)
+                    self.assertEqual(frame.props["_Matrix"], 1)
 
     def test_yuv_422_and_444_inputs_are_converted_without_8_bit_chroma_downsampling(self):
         for format in (vs.YUV422P8, vs.YUV444P8):
