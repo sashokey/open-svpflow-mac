@@ -25,12 +25,13 @@ LOCALIZATIONS = ("en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-PT", "id", "
 APP_NAME = "Open SVPflow.app"
 
 
-def validate_version(version):
+def validate_version(version: str) -> None:
     if not re.fullmatch(r"1\.[1-9][0-9]*\.[1-9][0-9]*", version):
         raise ValueError("Invalid release version. Expected 1.R.B with positive R and B.")
 
 
-def assemble_bundle(source, library, executable, icons, output, version, materials):
+def assemble_bundle(source: str | Path, library: str | Path, executable: str | Path, icons: str | Path,
+                    output: str | Path, version: str, materials: dict[str, bytes]) -> Path:
     validate_version(version)
     files = [(Path(source) / name, "Resources/" + name) for name in PAYLOAD]
     files += [(Path(library) / name, "Frameworks/" + name) for name in PLUGINS]
@@ -94,7 +95,7 @@ def assemble_bundle(source, library, executable, icons, output, version, materia
     return app
 
 
-def archive_bundle(app, output, version):
+def archive_bundle(app: str | Path, output: str | Path, version: str) -> Path:
     validate_version(version)
     app = Path(app)
     if app.name != APP_NAME or app.is_symlink() or not app.is_dir():

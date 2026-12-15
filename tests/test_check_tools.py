@@ -21,11 +21,12 @@ class ToolTests(unittest.TestCase):
         self.cache = self.root / "cache"
 
     def test_build_can_prepare_missing_rust_from_local_archives(self) -> None:
+        from build_types import Archive
         from toolchain import locate_rust
 
         downloads = self.root / "archives"
         downloads.mkdir()
-        archives = {}
+        archives: dict[str, Archive] = {}
         for component in ("cargo", "rustc", "rust-std"):
             file = downloads / (component + ".tar.xz")
             folder = "rust-std-aarch64-apple-darwin" if component == "rust-std" else component

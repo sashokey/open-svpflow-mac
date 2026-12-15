@@ -1,23 +1,30 @@
-import hashlib
-import json
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import plistlib
 import re
 import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from build_types import fields, json_fields, read_lock, strings, text
 
 
-def command(*arguments):
+class Options(argparse.Namespace):
+    package: Path
+
+
+def command(*arguments: str) -> tuple[str, str]:
     result = subprocess.run(arguments, capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise RuntimeError(result.stderr or result.stdout)
     return result.stdout, result.stderr
 
 
-def verify_dependencies(resources, version):
-    root = Path(__file__).resolve().parents[1]
-    lock = json.loads((root / "dependencies.lock").read_text())
+def verify_dependencies(resources: Path, version: str) -> None:
+    lock = read_lock(ROOT / "dependencies.lock")
     folder = resources / "ThirdParty"
     for name in ("NOTICE", "LICENSE", "CRATES.txt"):
         assert not (resources / name).exists()
@@ -31,9 +38,10 @@ def verify_dependencies(resources, version):
     assert files == set(expected) | {record}, files ^ (set(expected) | {record})
     for name, sha in expected.items():
         assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == sha, name
-    changes = json.loads((folder / record).read_text())
+    changes = json_fields((folder / record).read_bytes())
     assert changes["commit"] == lock["commit"] and changes["repository"] == lock["repository"]
-    assert changes["version"] == version and changes["modified_by"] and changes["authors"]
+    assert changes["version"] == version and text(changes["modified_by"], "modified_by")
+    assert strings(changes["authors"], "authors")
     assert changes["added"] == {p: v for p, v in lock["outputs"].items() if p not in lock["inputs"]}
     assert changes["modified"] == {
         p: {"original": lock["inputs"][p], "result": v}
@@ -41,23 +49,25 @@ def verify_dependencies(resources, version):
     }
 
 
-def verify(app):
+def verify(app: str | Path) -> None:
     app = Path(app)
     assert app.name == "Open SVPflow.app"
     contents = app / "Contents"
-    metadata = plistlib.loads((contents / "Info.plist").read_bytes())
+    raw: object = plistlib.loads((contents / "Info.plist").read_bytes())
+    metadata = fields(raw, "Info.plist")
     assert metadata["LSMinimumSystemVersion"] == "26.0"
     assert metadata["CFBundleExecutable"] == "OpenSVPflow"
-    assert set(metadata["CFBundleLocalizations"]) == {"en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-PT", "id", "ur", "ru", "de", "ja"}
+    locales = strings(metadata["CFBundleLocalizations"], "CFBundleLocalizations")
+    assert set(locales) == {"en", "zh-Hans", "hi", "es", "ar", "fr", "bn", "pt-PT", "id", "ur", "ru", "de", "ja"}
     label = metadata["OpenSVPflowReleaseVersion"]
-    version = metadata["CFBundleShortVersionString"]
+    version = text(metadata["CFBundleShortVersionString"], "CFBundleShortVersionString")
     build = metadata["CFBundleVersion"]
     assert re.fullmatch(r"1\.[1-9][0-9]*\.[1-9][0-9]*", version), version
     assert version == build == label, (version, build, label)
-    expected_version = (Path(__file__).resolve().parents[1] / "macos/VERSION").read_text(encoding="utf-8").strip()
+    expected_version = (ROOT / "macos/VERSION").read_text(encoding="utf-8").strip()
     verify_dependencies(contents / "Resources", version)
     assert version == expected_version, "The bundle must match the version configured in macos/VERSION"
-    for locale in metadata["CFBundleLocalizations"]:
+    for locale in locales:
         localization = contents / "Resources" / (locale + ".lproj")
         command("/usr/bin/plutil", "-lint", "--", str(localization / "Localizable.strings"))
         assert not (localization / "InfoPlist.strings").exists(), locale
@@ -75,7 +85,9 @@ def verify(app):
         assert "Signature=adhoc" in signature, relative
         command("/usr/bin/codesign", "--verify", "--strict", str(path))
         entitlements, _ = command("/usr/bin/codesign", "-d", "--entitlements", ":-", str(path))
-        assert not entitlements.strip() or not plistlib.loads(entitlements.encode()), relative
+        if entitlements.strip():
+            privileges: object = plistlib.loads(entitlements.encode())
+            assert not fields(privileges, "entitlements"), relative
         assert b"/Users/" not in path.read_bytes(), "Private user path in " + relative
     command("/usr/bin/codesign", "--verify", "--deep", "--strict", str(app))
     for path in app.rglob("*"):
@@ -86,10 +98,10 @@ def verify(app):
     print("PASS: ARM64 application, ad-hoc component signatures, no entitlements or bundled external runtimes, required resources and private-path scan")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", type=Path, required=True)
-    verify(parser.parse_args().package)
+    verify(parser.parse_args(namespace=Options()).package)
 
 
 if __name__ == "__main__":

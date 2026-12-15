@@ -5,23 +5,28 @@ import shutil
 import sys
 import tempfile
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from build_types import BuildLock, editor_lock, json_fields
+import patches
+import patch_project
 from test_patches import invoke
 
 
-def require(value, message):
+def require(value: bool, message: object) -> None:
     if not value:
         raise AssertionError(message)
 
 
-def project_files(path):
+def project_files(path: Path) -> dict[Path, bytes]:
     return {f.relative_to(path): hashlib.sha256(f.read_bytes()).digest()
             for f in path.rglob("*") if f.is_file()}
 
 
-def concurrent_edit(project, work, cache):
+def concurrent_edit(project: Path, work: Path, cache: Path) -> None:
     from unittest.mock import patch
-    import patches
-    import patch_project
 
     changed = next((project / "patches").rglob("*.sed"))
     original = changed.read_bytes()
@@ -29,7 +34,7 @@ def concurrent_edit(project, work, cache):
     baseline = project_files(project)
     real = patch_project.replay
 
-    def replay(root, lock, archive, base):
+    def replay(root: Path, lock: BuildLock, archive: Path, base: Path) -> tuple[Path, Path]:
         result = real(root, lock, archive, base)
         if root != project:
             marker.write_bytes(b"concurrent addition\n")
@@ -52,7 +57,7 @@ def concurrent_edit(project, work, cache):
     require(baseline == project_files(project), "partial update")
 
 
-def check(root, archive, base):
+def check(root: Path, archive: Path, base: Path) -> None:
     project, work, cache = base / "project", base / "editable sources", base / "cache"
     project.mkdir()
     for part in ("patches.py", "dependencies.lock", "scripts", "patches", "opensvpflow"):
@@ -63,11 +68,10 @@ def check(root, archive, base):
             shutil.copyfile(path, project / part)
     cache.mkdir()
     pins = project / "dependencies.lock"
-    lock = json.loads(pins.read_bytes())
-    version = lock["commit"] if "commit" in lock else lock["archives"]["osvp"]["url"].split("/")[-1]
+    version = editor_lock(json_fields(pins.read_bytes()))["commit"]
     shutil.copyfile(archive, cache / (version + ".tar.gz"))
 
-    def run(*cmd, ok=True, folder=work):
+    def run(*cmd: str, ok: bool = True, folder: Path = work) -> str:
         result = invoke(project, *cmd, "--work", folder, "--cache", cache)
         require((result.returncode == 0) == ok, (cmd, result.stderr or result.stdout))
         return result.stdout + result.stderr
@@ -135,13 +139,8 @@ def check(root, archive, base):
     print("verified generation, repeatability, source protection and rejected edits")
 
 
-def check_full_rebuild(root, archive, base):
-    sys.path.insert(0, str(root))
-    sys.path.insert(0, str(root / "scripts"))
-    import patches
-    import patch_project
-
-    lock = json.loads((root / "dependencies.lock").read_bytes())
+def check_full_rebuild(root: Path, archive: Path, base: Path) -> None:
+    lock = editor_lock(json_fields((root / "dependencies.lock").read_bytes()))
     config = lock["editor"]
     cache = base / "cache"
     cache.mkdir()
@@ -153,7 +152,7 @@ def check_full_rebuild(root, archive, base):
     draft = base / "draft"
     patches.stage(root, draft, config)
     refs = patches.References(stock)
-    for name in sorted(config.get("editable", lock.get("patches", {}))):
+    for name in sorted(config.get("editable", lock["patches"])):
         script = patches.make_patch(stock.get(name), before[name], refs)
         patch_project.record(draft, lock, name, script, patches.expand(script, stock), before[name])
     (draft / "dependencies.lock").write_text(json.dumps(lock, indent=2) + "\n")
@@ -165,6 +164,6 @@ def check_full_rebuild(root, archive, base):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
-        check_full_rebuild(Path(__file__).resolve().parents[1], Path(sys.argv[1]), Path(temp))
+        check_full_rebuild(ROOT, Path(sys.argv[1]), Path(temp))
     with tempfile.TemporaryDirectory() as temp:
-        check(Path(__file__).resolve().parents[1], Path(sys.argv[1]), Path(temp))
+        check(ROOT, Path(sys.argv[1]), Path(temp))

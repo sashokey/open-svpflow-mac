@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+from typing import Literal
 
 from build_types import Archive, ToolPins
 from check_tools import check_version, install_node, obtain, prepare_tools, unpack
@@ -16,12 +17,12 @@ RUST_TARGET = "aarch64-apple-darwin"
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"
 
 
-def file_digest(path):
+def file_digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def tree_digest(directory):
+def tree_digest(directory: Path) -> str:
     if not directory.is_dir() or directory.is_symlink():
         raise ValueError(f"Invalid tool directory: {directory}")
     digest = hashlib.sha256()
@@ -39,7 +40,7 @@ def tree_digest(directory):
     return digest.hexdigest()
 
 
-def check_digest(path, expected):
+def check_digest(path: Path, expected: str) -> None:
     actual = tree_digest(path) if path.is_dir() else file_digest(path)
     if actual != expected:
         raise ValueError(f"SHA-256 mismatch for {path}")
@@ -49,7 +50,7 @@ def verify_checks(work: Path, digest: str) -> None:
     check_digest(work / "checks", digest)
 
 
-def executable(name, expected):
+def executable(name: str | Path, expected: str) -> Path:
     candidate = shutil.which(str(name))
     if not candidate:
         raise FileNotFoundError(f"Missing tool: {name}")
@@ -70,7 +71,10 @@ def locate_rust(work: Path, cache: Path, digest: str, archives: dict[str, Archiv
     return executable(root / "bin/rustc", digest).parent.parent
 
 
-def rust_files(root):
+RustFile = Literal["rustc", "cargo", "rustdoc", "rust_llvm", "rust_driver", "rust_target", "rust_material"]
+
+
+def rust_files(root: Path) -> dict[RustFile, Path]:
     return {
         "rustc": root / "bin/rustc",
         "cargo": root / "bin/cargo",
@@ -82,7 +86,7 @@ def rust_files(root):
     }
 
 
-def build_environment(work, rust):
+def build_environment(work: Path, rust: Path) -> dict[str, str]:
     home = work / "home"
     return {
         "PATH": SYSTEM_PATH,
@@ -116,11 +120,12 @@ class Toolchain:
             for path, digest in pins["test_binaries"].items():
                 executable(path, digest)
 
-    def check_apple(self):
-        for name, path in (("sdk", SDK), ("apple_tools", APPLE_TOOLS), ("platform_tools", PLATFORM / "usr")):
-            check_digest(path, self.pins[name])
+    def check_apple(self) -> None:
+        check_digest(SDK, self.pins["sdk"])
+        check_digest(APPLE_TOOLS, self.pins["apple_tools"])
+        check_digest(PLATFORM / "usr", self.pins["platform_tools"])
 
-    def check_rust(self):
+    def check_rust(self) -> None:
         for name, path in rust_files(self.rust).items():
             check_digest(path, self.pins[name])
         check_digest(self.checks.clippy, self.pins["clippy_driver"])

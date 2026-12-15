@@ -1,5 +1,4 @@
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +13,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from build_app import build_executable, generate_icons, sign_bundle
+from build_types import BuildLock, read_lock
 import engine
 import notices
 import registry
@@ -21,7 +21,13 @@ from package_release import APP_NAME, assemble_bundle
 from toolchain import Toolchain
 
 
-def build_launcher(tree, lock, records, tools):
+class Options(argparse.Namespace):
+    work: Path
+    cache: Path | None
+    verify: bool
+
+
+def build_launcher(tree: Path, lock: BuildLock, records: list[dict[str, object]], tools: Toolchain) -> Path:
     work = tools.work
     packages = registry.verify_registry(tree, lock, work / "cargo")
     version = (ROOT / "macos/VERSION").read_text().strip()
@@ -34,19 +40,19 @@ def build_launcher(tree, lock, records, tools):
     return app
 
 
-def verify_release(tree, lock, tools, app, temp, cache):
+def verify_release(tree: Path, lock: BuildLock, tools: Toolchain, app: Path, temp: str, cache: Path) -> None:
     work = tools.work
     target = work / "target"
     tests = ROOT / "tests"
     libraries = target / "release"
     python = Path("/opt/homebrew/opt/vapoursynth/libexec/bin/python")
     env = dict(tools.env, TMPDIR=temp, OPEN_SVPFLOW_PLUGINS=str(libraries),
-               OPEN_SVPFLOW_ENGINE=str(tree))
+               OPEN_SVPFLOW_ENGINE=str(tree), OPEN_SVPFLOW_CHECKS=str(work / "checks"))
 
-    def run(*command):
+    def run(*command: str | Path) -> None:
         subprocess.run(command, cwd=work, env=env, check=True)
 
-    def test(name, *args):
+    def test(name: str, *args: str | Path) -> None:
         run(python, "-B", "-Werror", tests / name, *args)
 
     test("verify_application.py", "--package", app)
@@ -66,17 +72,17 @@ def verify_release(tree, lock, tools, app, temp, cache):
     engine.verified_tree(tree, lock["outputs"])
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Build Open SVPflow for Apple Silicon from pinned sources.")
     parser.add_argument("work", type=Path, help="New directory outside the project for sources and build products")
     parser.add_argument("--cache", type=Path, help="External directory for verified upstream archives")
     parser.add_argument("--verify", action="store_true", help="Run engine, launcher and headless playback tests")
-    args = parser.parse_args()
+    args = parser.parse_args(namespace=Options())
     work = args.work.resolve()
     cache = args.cache.resolve() if args.cache else work / "archives"
     if work.is_relative_to(ROOT) or cache.is_relative_to(ROOT):
         parser.error("Choose build and cache directories outside the project")
-    lock = json.loads((ROOT / "dependencies.lock").read_text())
+    lock = read_lock(ROOT / "dependencies.lock")
     tools = Toolchain(lock["tools"], work, args.verify)
     tree = engine.materialize(ROOT, lock, work, cache)
     tools.prepare(cache)

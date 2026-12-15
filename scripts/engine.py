@@ -1,30 +1,45 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
 import hashlib
+from http.client import HTTPResponse
 import io
-import json
 from pathlib import Path
 import re
 import subprocess
 import tarfile
 import tempfile
+from typing import Protocol
 from urllib.request import urlopen
+from urllib.response import addinfourl
+
+from build_types import EngineLock, SourceInputs, json_fields
 
 
 REPOSITORY = "https://github.com/Z1xus/open-svpflow"
 REFERENCE = re.compile(r"@\{([^:}]+):(\d+)(?::(\d+):(\d+))?\}")
 
 
-def verify(data, expected, name):
+class CargoTools(Protocol):
+    env: dict[str, str]
+    cargo: Path
+
+
+def verify(data: bytes, expected: str, name: str | Path) -> bytes:
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError(f"SHA-256 mismatch for {name}")
     return data
 
 
-def download(url):
-    with urlopen(url, timeout=60) as response:
+def download(url: str) -> bytes:
+    response: object = urlopen(url, timeout=60)
+    if not isinstance(response, (HTTPResponse, addinfourl)):
+        raise ValueError(f"Invalid download response for {url}")
+    with response:
         return response.read()
 
 
-def archive_bytes(lock, cache):
+def archive_bytes(lock: EngineLock, cache: Path) -> bytes:
     commit = lock["commit"]
     if lock["repository"] != REPOSITORY or not re.fullmatch("[a-f0-9]{40}", commit):
         raise ValueError("Invalid upstream repository or commit")
@@ -44,7 +59,7 @@ def archive_bytes(lock, cache):
     return data
 
 
-def members(archive, root):
+def members(archive: tarfile.TarFile, root: str) -> Iterator[tuple[str, tarfile.TarInfo]]:
     seen = set()
     for member in archive:
         parts = member.name.split("/")
@@ -59,7 +74,15 @@ def members(archive, root):
         yield name, member
 
 
-def extract(data, lock, source):
+def member_data(archive: tarfile.TarFile, item: tarfile.TarInfo) -> bytes:
+    stream = archive.extractfile(item)
+    if stream is None:
+        raise ValueError(f"Missing archive data: {item.name}")
+    with stream:
+        return stream.read()
+
+
+def extract(data: bytes, lock: SourceInputs, source: Path) -> None:
     materials = lock.get("materials", {})
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         for path, member in members(archive, "open-svpflow-" + lock["commit"]):
@@ -69,19 +92,19 @@ def extract(data, lock, source):
                 directory, digest = source.parent / "materials", materials[path]
             else:
                 continue
-            content = verify(archive.extractfile(member).read(), digest, path)
+            content = verify(member_data(archive, member), digest, path)
             write_new(directory / path, content)
     if materials:
         verified_tree(source.parent / "materials", materials)
 
 
-def write_new(path, data):
+def write_new(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as file:
         file.write(data)
 
 
-def verified_tree(tree, entries):
+def verified_tree(tree: Path, entries: dict[str, str]) -> dict[str, bytes]:
     files = {}
     for path in tree.rglob("*"):
         if path.is_symlink():
@@ -97,8 +120,8 @@ def verified_tree(tree, entries):
     return files
 
 
-def resolve_expressions(script, sources):
-    def expression(match):
+def resolve_expressions(script: bytes, sources: dict[str, list[str]]) -> bytes:
+    def expression(match: re.Match[str]) -> str:
         name, number, start, end = match.groups()
         if not 1 <= int(number) <= len(sources[name]):
             raise ValueError(f"Invalid expression line in {name}")
@@ -111,7 +134,7 @@ def resolve_expressions(script, sources):
     return REFERENCE.sub(expression, script.decode()).encode()
 
 
-def apply_sed(script, data):
+def apply_sed(script: bytes, data: bytes) -> bytes:
     with tempfile.NamedTemporaryFile() as file:
         file.write(script)
         file.flush()
@@ -124,7 +147,7 @@ def apply_sed(script, data):
         return result.stdout
 
 
-def transform(root, lock, source, destination):
+def transform(root: Path, lock: EngineLock, source: Path, destination: Path) -> None:
     inputs = verified_tree(source, lock["inputs"])
     scripts = verified_tree(root / "patches", {name + ".sed": sha for name, sha in lock["patches"].items()})
     sources = {path: data.decode().splitlines() for path, data in inputs.items()}
@@ -139,7 +162,7 @@ def transform(root, lock, source, destination):
         write_new(destination / path, verify(data, expected, path))
 
 
-def materialize(root, lock, work, cache):
+def materialize(root: Path, lock: EngineLock, work: Path, cache: Path) -> Path:
     for name in set(lock["inputs"]) | set(lock["outputs"]) | set(lock["patches"]):
         if not name or Path(name).is_absolute() or ".." in Path(name).parts:
             raise ValueError(f"Invalid manifest path: {name}")
@@ -156,17 +179,17 @@ def materialize(root, lock, work, cache):
     return tree
 
 
-def cargo_environment(tree, tools):
+def cargo_environment(tree: Path, tools: CargoTools) -> dict[str, str]:
     home = tools.env["CARGO_HOME"]
     flags = [f"--remap-path-prefix={tree}=/engine", f"--remap-path-prefix={home}=/cargo"]
     return dict(tools.env, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_NET_OFFLINE="true")
 
 
-def compile_engine(tree, lock, target, tools):
+def compile_engine(tree: Path, lock: EngineLock, target: Path, tools: CargoTools) -> list[dict[str, object]]:
     verified_tree(tree, lock["outputs"])
     result = subprocess.run(
         [tools.cargo, "build", "--release", "--offline", "--locked", "--message-format=json-render-diagnostics",
          "--target-dir", target, "-p", "svpflow1", "-p", "svpflow2", "-p", "svpflow-capi"],
         cwd=tree, env=cargo_environment(tree, tools), check=True, stdout=subprocess.PIPE
     )
-    return [json.loads(line) for line in result.stdout.splitlines()]
+    return [json_fields(line) for line in result.stdout.splitlines()]

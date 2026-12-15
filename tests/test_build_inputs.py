@@ -1,6 +1,5 @@
 import hashlib
 import io
-import json
 import os
 from pathlib import Path
 import shutil
@@ -14,18 +13,20 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from build_types import CrateMaterials, SourceInputs, read_lock
 
-def sha(data):
+
+def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 class BuildInputs(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
 
-    def test_build_rejects_warnings_before_importing_project_modules(self):
+    def test_build_rejects_warnings_before_importing_project_modules(self) -> None:
         shutil.copyfile(ROOT / "build.py", self.root / "build.py")
         shutil.copytree(ROOT / "scripts", self.root / "scripts")
         with (self.root / "scripts/build_app.py").open("a") as source:
@@ -37,7 +38,7 @@ class BuildInputs(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("DeprecationWarning: build probe", result.stderr)
 
-    def test_verification_rejects_warnings_in_python_tests_and_their_children(self):
+    def test_verification_rejects_warnings_in_python_tests_and_their_children(self) -> None:
         from toolchain import build_environment
 
         env = build_environment(self.root, self.root / "rust")
@@ -47,7 +48,7 @@ import unittest
 import warnings
 
 class Probe(unittest.TestCase):
-    def test_warning(self):
+    def test_warning(self) -> None:
         warnings.warn("verification probe", DeprecationWarning)
 """)
         for args in (["-m", "unittest", "discover"], ["-c", 'import warnings; warnings.warn("verification probe", DeprecationWarning)']):
@@ -57,7 +58,7 @@ class Probe(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("DeprecationWarning: verification probe", result.stderr)
 
-    def test_locked_compiler_rejects_replaced_binary_and_search_path(self):
+    def test_locked_compiler_rejects_replaced_binary_and_search_path(self) -> None:
         from toolchain import executable
         binary = self.root / "compiler"
         binary.write_bytes(b"fixture")
@@ -70,7 +71,7 @@ class Probe(unittest.TestCase):
         with patch.dict(os.environ, PATH=str(self.root)), self.assertRaisesRegex(ValueError, "SHA-256"):
             executable("compiler", pin)
 
-    def test_sdk_digest_covers_files_and_links(self):
+    def test_sdk_digest_covers_files_and_links(self) -> None:
         from toolchain import tree_digest
         sdk = self.root / "sdk"
         sdk.mkdir()
@@ -84,19 +85,20 @@ class Probe(unittest.TestCase):
         (sdk / "link").symlink_to(header.name)
         self.assertNotEqual(tree_digest(sdk), original)
 
-    def test_subprocesses_ignore_toolchain_and_linker_overrides(self):
+    def test_subprocesses_ignore_toolchain_and_linker_overrides(self) -> None:
         from toolchain import build_environment
         overrides = ("CARGO_HOME", "RUSTC", "RUSTFLAGS", "RUSTC_WRAPPER", "SDKROOT", "TOOLCHAINS",
                      "DEVELOPER_DIR", "CC", "CFLAGS", "LIBRARY_PATH", "SWIFT_EXEC", "PATH",
                      "DYLD_LIBRARY_PATH", "CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER")
-        with patch.dict(os.environ, {key: "/untrusted" for key in overrides}):
+        untrusted = {key: "/untrusted" for key in overrides}
+        with patch.dict(os.environ, untrusted):
             env = build_environment(self.root, self.root / "rust")
         self.assertTrue(all("/untrusted" not in env.get(key, "") for key in overrides))
         self.assertEqual(Path(env["CARGO_HOME"]), self.root / "cargo")
         self.assertEqual(Path(env["RUSTC"]), self.root / "rust/bin/rustc")
         self.assertEqual(Path(env["DYLD_FALLBACK_LIBRARY_PATH"]), self.root / "rust/lib")
 
-    def test_archive_rejects_escape_and_links_even_outside_selected_inputs(self):
+    def test_archive_rejects_escape_and_links_even_outside_selected_inputs(self) -> None:
         import engine
         for name, kind in [("../unpacked", tarfile.REGTYPE), ("unexpected", tarfile.SYMTYPE),
                            ("/absolute", tarfile.REGTYPE), ("hard", tarfile.LNKTYPE)]:
@@ -106,22 +108,22 @@ class Probe(unittest.TestCase):
                 item.type = kind
                 archive.addfile(item)
             with self.subTest(name=name), self.assertRaises(ValueError):
-                engine.extract(data.getvalue(), {"commit": "rev", "inputs": {}}, self.root / "source")
+                engine.extract(data.getvalue(), {"commit": "rev", "inputs": {}, "materials": {}}, self.root / "source")
         self.assertFalse((self.root / "unpacked").exists())
 
-    def test_build_inputs_exclude_preassembled_materials(self):
-        lock = json.loads((ROOT / "dependencies.lock").read_text())
+    def test_build_inputs_exclude_preassembled_materials(self) -> None:
+        lock = read_lock(ROOT / "dependencies.lock")
         self.assertFalse((ROOT / "LICENSE").exists())
         self.assertFalse((ROOT / "NOTICE").exists())
         self.assertRegex(lock["materials"]["LICENSE"], "^[0-9a-f]{64}$")
-        self.assertEqual(set(lock["resolved_patches"]), set(lock["patches"]))
-        self.assertEqual(set(lock["outputs"]) - set(lock["inputs"]),
-                         {name for name in lock["patches"] if name not in lock["inputs"]})
+        self.assertEqual(lock["resolved_patches"].keys(), lock["patches"].keys())
+        self.assertEqual(lock["outputs"].keys() - lock["inputs"].keys(),
+                         lock["patches"].keys() - lock["inputs"].keys())
         self.assertIn("Cargo.lock", lock["inputs"])
         self.assertIn("sdk", lock["tools"])
         self.assertTrue(lock["registry"])
 
-    def test_external_engine_material_is_checked_separately(self):
+    def test_external_engine_material_is_checked_separately(self) -> None:
         import engine
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as archive:
@@ -129,7 +131,7 @@ class Probe(unittest.TestCase):
             item.size = 3
             archive.addfile(item, io.BytesIO(b"abc"))
         source = self.root / "source"
-        lock = {"commit": "rev", "inputs": {}, "materials": {"LICENSE": sha(b"xyz")}}
+        lock: SourceInputs = {"commit": "rev", "inputs": {}, "materials": {"LICENSE": sha(b"xyz")}}
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             engine.extract(data.getvalue(), lock, source)
         lock["materials"]["LICENSE"] = sha(b"abc")
@@ -139,7 +141,7 @@ class Probe(unittest.TestCase):
 
 
 class RegistryTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -154,20 +156,33 @@ class RegistryTests(unittest.TestCase):
                 target.parent.mkdir(exist_ok=True)
                 target.write_bytes(value)
                 archive.add(target, arcname=self.folder.name + "/" + name)
-        self.pin = {"sha256": sha(self.archive.read_bytes()), "materials": {"LICENSE": sha(b"sample-data")}}
+        self.pin: CrateMaterials = {"sha256": sha(self.archive.read_bytes()),
+                                    "materials": {"LICENSE": sha(b"sample-data")}}
 
-    def test_verified_materials_are_from_the_pinned_crate(self):
+    def test_registry_rejects_malformed_cargo_package_name(self) -> None:
+        from registry import verify_registry
+
+        lock = read_lock(ROOT / "dependencies.lock")
+        lock["registry"] = {}
+        data = b'[[package]]\nname = 1\nversion = "1"\n'
+        (self.root / "Cargo.lock").write_bytes(data)
+        lock["inputs"]["Cargo.lock"] = sha(data)
+        with self.assertRaisesRegex(ValueError, "name"):
+            verify_registry(self.root, lock, self.root)
+
+    def test_verified_materials_are_from_the_pinned_crate(self) -> None:
         from registry import verify_package
         result = verify_package(self.archive, self.folder, self.pin)
-        self.assertEqual(result, {"LICENSE": b"sample-data"})
+        expected = {"LICENSE": b"sample-data"}
+        self.assertEqual(result, expected)
 
-    def test_modified_archive_is_rejected(self):
+    def test_modified_archive_is_rejected(self) -> None:
         from registry import verify_package
         self.archive.write_bytes(self.archive.read_bytes() + b"bad")
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             verify_package(self.archive, self.folder, self.pin)
 
-    def test_altered_source_or_material_stops_packaging(self):
+    def test_altered_source_or_material_stops_packaging(self) -> None:
         from registry import verify_package
         for name in self.contents:
             with self.subTest(name=name):

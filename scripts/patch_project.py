@@ -1,19 +1,21 @@
 import hashlib
+from pathlib import Path
 
+from build_types import BuildLock
 import engine
 
 
-def inputs(original):
+def inputs(original: Path) -> dict[str, bytes]:
     return {p.relative_to(original).as_posix(): p.read_bytes()
             for p in original.rglob("*") if p.is_file()}
 
 
-def record(root, lock, name, script, resolved, output):
+def record(root: Path, lock: BuildLock, name: str, script: bytes, resolved: bytes, output: bytes) -> None:
     path = root / "patches" / (name + ".sed")
     if not script:
         path.unlink()
-        for key in ("patches", "resolved_patches"):
-            del lock[key][name]
+        del lock["patches"][name]
+        del lock["resolved_patches"][name]
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(script)
@@ -22,6 +24,6 @@ def record(root, lock, name, script, resolved, output):
     lock["outputs"][name] = hashlib.sha256(output).hexdigest()
 
 
-def replay(root, lock, archive, base):
+def replay(root: Path, lock: BuildLock, archive: Path, base: Path) -> tuple[Path, Path]:
     output = engine.materialize(root, lock, base, archive.parent)
     return base / "source", output
