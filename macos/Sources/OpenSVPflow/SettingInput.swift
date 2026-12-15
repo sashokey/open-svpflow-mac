@@ -60,9 +60,12 @@ struct SettingNumberFormat: ParseableFormatStyle, ParseStrategy {
 
     func alignedStep(from current: Decimal, to proposed: Decimal) -> Decimal {
         guard let minimum, let step, step > 0 else { return proposed }
-        var position = (proposed - minimum) / step
-        var index = Decimal()
-        NSDecimalRound(&index, &position, 0, proposed > current ? .down : .up)
+        let position = NSDecimalNumber(decimal: (proposed - minimum) / step)
+        let rounding = NSDecimalNumberHandler(
+            roundingMode: proposed > current ? .down : .up, scale: 0,
+            raiseOnExactness: false, raiseOnOverflow: false, raiseOnUnderflow: false, raiseOnDivideByZero: false
+        )
+        let index = position.rounding(accordingToBehavior: rounding).decimalValue
         return minimum + index * step
     }
 
