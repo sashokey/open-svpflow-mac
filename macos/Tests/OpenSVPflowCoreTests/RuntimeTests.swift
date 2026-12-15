@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import OpenSVPflowCore
@@ -42,13 +43,63 @@ import Testing
     #expect(clock.now - start < .seconds(4))
 }
 
-@Test func cancellationStopsBoundedSubprocess() async throws {
-    let task = Task {
-        try await BoundedProcess.run(executable: URL(fileURLWithPath: "/bin/sleep"), arguments: ["10"], input: Data(), timeout: 20)
+@Test func concurrentReadersObservePermanentCancellation() async {
+    let cancellation = ProcessCancellation()
+    #expect(!cancellation.isCancelled)
+    await withTaskGroup(of: Void.self) { group in
+        for _ in 0..<8 {
+            group.addTask {
+                let before = cancellation.isCancelled
+                await Task.yield()
+                let after = cancellation.isCancelled
+                #expect(!before || after)
+                cancellation.cancel()
+                #expect(cancellation.isCancelled)
+            }
+        }
     }
-    try await Task.sleep(for: .milliseconds(100))
+    #expect(cancellation.isCancelled)
+    cancellation.cancel()
+    #expect(cancellation.isCancelled)
+    #expect(!ProcessCancellation().isCancelled)
+}
+
+@Test func alreadyCancelledTaskStopsBeforeProcessLaunch() async {
+    let task = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await BoundedProcess.run(executable: URL(fileURLWithPath: "/missing-executable"),
+                                            arguments: [], input: Data(), timeout: 2)
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+}
+
+@Test func cancellationStopsBoundedSubprocess() async throws {
+    let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: marker) }
+    let program = """
+    import os, sys, time
+    with open(sys.argv[1], 'x') as marker:
+        marker.write(str(os.getpid()))
+    time.sleep(20)
+    """
+    let task = Task {
+        try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
+                                     arguments: ["-c", program, marker.path], input: Data(), timeout: 10)
+    }
+    defer { task.cancel() }
+    let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+    var child: pid_t?
+    while child == nil && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+        child = (try? String(contentsOf: marker, encoding: .utf8)).flatMap { pid_t($0) }
+    }
+    let pid = try #require(child)
+    try #require(kill(pid, 0) == 0)
+    task.cancel()
     task.cancel()
     await #expect(throws: CancellationError.self) { try await task.value }
+    let terminated = kill(pid, 0) == -1 && errno == ESRCH
+    #expect(terminated)
 }
 
 @Test func installerCopiesOnlyBundledTemplateIntoPrivateExecutableFile() throws {

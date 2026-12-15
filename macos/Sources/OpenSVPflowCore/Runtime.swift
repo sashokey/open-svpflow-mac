@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 public struct PlaybackFailure: LocalizedError, Sendable {
     public let id: String
@@ -34,12 +35,11 @@ public struct ProcessOutput: Sendable {
     public let exitCode: Int32
 }
 
-private final class ProcessCancellation: @unchecked Sendable {
-    private let lock = NSLock()
-    private var cancelled = false
+final class ProcessCancellation: Sendable {
+    private let cancelled = Mutex<Bool>(false)
 
-    func cancel() { lock.withLock { cancelled = true } }
-    var isCancelled: Bool { lock.withLock { cancelled } }
+    func cancel() { cancelled.withLock { $0 = true } }
+    var isCancelled: Bool { cancelled.withLock { $0 } }
 }
 
 private struct ProcessPipes {
