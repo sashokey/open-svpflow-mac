@@ -37,6 +37,16 @@ class LuaTests(unittest.TestCase):
     def test_unknown_global(self) -> None:
         self.rejects("mp_typo.get_time()", "undefined-global")
 
+    def test_dependency_probe_must_pass_luals(self) -> None:
+        original = ROOT / "player/dependency_probe.lua"
+        self.assertTrue(original.is_file())
+        probe = self.root / original.name
+        probe.write_text(original.read_text().replace("mp.commandv", "mp_typo.commandv"))
+        result = self.run_check("mp.get_time()")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("undefined-global", result.stdout)
+        self.assertIn(probe.name, result.stdout)
+
     def test_accidental_global_assignment(self) -> None:
         self.rejects("UNDECLARED = mp.get_time()", "global-element")
 

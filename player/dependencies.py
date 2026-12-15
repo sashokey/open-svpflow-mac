@@ -8,7 +8,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 from typing import TypedDict
 
 
@@ -181,10 +180,9 @@ def inspect_environment(bundle_root: str | Path) -> EnvironmentCheck:
             result.update({"needs_dependencies": True, "message": "mpv 0.42 or newer with VapourSynth, Lua and libavfilter support is required."})
             return result
         try:
-            with tempfile.TemporaryDirectory(prefix="osvp-check-") as directory:
-                script = Path(directory) / "lua-check.lua"
-                script.write_text('mp.msg.info("OSVP_LUA_READY")\nmp.commandv("quit")\n')
-                lua = _run([*mpv_probe, "--vo=null", "--ao=null", "--force-window=no", "--idle=yes", "--script=" + str(script)], environment, 5)
+            script = Path(__file__).resolve().with_name("dependency_probe.lua")
+            lua = _run([*mpv_probe, "--vo=null", "--ao=null", "--force-window=no", "--idle=yes",
+                        "--script=" + str(script)], environment, 5)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
             result.update({"needs_dependencies": True, "message": "mpv could not verify Lua playback hooks: " + str(error)[-2048:]})
             return result

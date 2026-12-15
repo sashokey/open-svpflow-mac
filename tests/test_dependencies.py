@@ -83,6 +83,7 @@ class DependencyTests(unittest.TestCase):
             self.assertTrue(any(args[0] == str(prefix / "opt/python/bin/python3") and "-I" in args for args, _, _ in calls))
             probes = [args for args, _, _ in calls if args[0] == str(prefix / "bin/mpv")]
             self.assertEqual(len(probes), 3)
+            self.assertIn("--script=" + str(root / "player/dependency_probe.lua"), probes[-1])
             for arguments in probes:
                 self.assertIn("--macos-app-activation-policy=prohibited", arguments)
             self.assertTrue(all(env["HOMEBREW_NO_AUTO_UPDATE"] == "1" for _, env, _ in calls))

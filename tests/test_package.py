@@ -24,6 +24,7 @@ class PackageTests(unittest.TestCase):
 
     def test_payload_includes_local_session_and_only_existing_files(self) -> None:
         self.assertIn("player/session.py", package_release.PAYLOAD)
+        self.assertIn("player/dependency_probe.lua", package_release.PAYLOAD)
         missing = [name for name in package_release.PAYLOAD if not (root / name).is_file()]
         self.assertFalse(missing)
 

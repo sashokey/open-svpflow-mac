@@ -17,6 +17,7 @@ PAYLOAD = (
     "player/application.py",
     "player/session.py",
     "player/dependencies.py",
+    "player/dependency_probe.lua",
     "player/install-homebrew.command",
     "player/install-dependencies.command",
 )
