@@ -8,7 +8,7 @@ import tempfile
 from smoke_mpv import write_video
 
 
-def prepare(contents, fixture):
+def prepare(contents: Path, fixture: Path) -> dict[str, str]:
     fixture.mkdir(parents=True, exist_ok=True)
     for name in ("Resources", "Frameworks"):
         shutil.copytree(contents / name, fixture / name)
@@ -24,7 +24,7 @@ def prepare(contents, fixture):
                 OPEN_SVPFLOW_FIXTURE=str(fixture))
 
 
-def main():
+def main() -> None:
     app = Path(sys.argv[1])
     package = Path(__file__).resolve().parents[1] / "macos"
     with tempfile.TemporaryDirectory() as directory:

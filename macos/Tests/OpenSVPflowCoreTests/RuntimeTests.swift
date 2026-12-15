@@ -3,6 +3,11 @@ import Foundation
 import Testing
 @testable import OpenSVPflowCore
 
+private let runtimeFixtures = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("tests/fixtures")
+
 @Test(arguments: [0, 1, 32_767, 32_768, 32_769, 65_537])
 func slicedInputRoundTripsAcrossPipeBoundaries(size: Int) async throws {
     let bytes = Data((0..<(size + 8)).map { UInt8(truncatingIfNeeded: $0) })
@@ -16,14 +21,10 @@ func slicedInputRoundTripsAcrossPipeBoundaries(size: Int) async throws {
 
 @Test(arguments: [0, 1])
 func combinedLimitIncludesTheLastByte(extra: Int) async throws {
-    let program = """
-    import sys
-    sys.stdout.buffer.write(b'x' * 2097151)
-    sys.stderr.buffer.write(b'y' * (1 + int(sys.argv[1])))
-    """
+    let program = runtimeFixtures.appendingPathComponent("runtime_combined_limit.py").path
     do {
         let result = try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
-                                                  arguments: ["-c", program, String(extra)], input: Data(), timeout: 8)
+                                                  arguments: ["-B", program, String(extra)], input: Data(), timeout: 8)
         #expect(extra == 0)
         #expect(result.exitCode == 0)
         #expect(result.output.count == 2_097_151)
@@ -42,25 +43,20 @@ func combinedLimitIncludesTheLastByte(extra: Int) async throws {
 }
 
 @Test func subprocessUsesPipesAndDrainsBothOutputsWhileWritingInput() async throws {
-    let program = """
-    import os, stat, sys
-    assert all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (0, 1, 2))
-    sys.stderr.buffer.write(b'e' * 262144)
-    sys.stdout.buffer.write(sys.stdin.buffer.read())
-    """
+    let program = runtimeFixtures.appendingPathComponent("runtime_drain_pipes.py").path
     let input = Data(repeating: 42, count: 262_144)
     let result = try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
-                                              arguments: ["-c", program], input: input, timeout: 5)
+                                              arguments: ["-B", program], input: input, timeout: 5)
     #expect(result.exitCode == 0)
     #expect(result.output == input)
     #expect(result.diagnostics == Data(repeating: 101, count: 262_144))
 }
 
 @Test func subprocessLimitsCombinedOutputFromBothPipes() async {
-    let program = "import sys; sys.stdout.buffer.write(b'a' * 1100000); sys.stderr.buffer.write(b'b' * 1100000)"
+    let program = runtimeFixtures.appendingPathComponent("runtime_oversize_output.py").path
     await #expect(throws: ProcessFailure.self) {
         try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
-                                     arguments: ["-c", program], input: Data(), timeout: 5)
+                                     arguments: ["-B", program], input: Data(), timeout: 5)
     }
 }
 
@@ -106,15 +102,10 @@ func combinedLimitIncludesTheLastByte(extra: Int) async throws {
 @Test func cancellationStopsBoundedSubprocess() async throws {
     let marker = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: marker) }
-    let program = """
-    import os, sys, time
-    with open(sys.argv[1], 'x') as marker:
-        marker.write(str(os.getpid()))
-    time.sleep(20)
-    """
+    let program = runtimeFixtures.appendingPathComponent("runtime_cancellation.py").path
     let task = Task {
         try await BoundedProcess.run(executable: URL(fileURLWithPath: "/usr/bin/python3"),
-                                     arguments: ["-c", program, marker.path], input: Data(), timeout: 10)
+                                     arguments: ["-B", program, marker.path], input: Data(), timeout: 10)
     }
     defer { task.cancel() }
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))

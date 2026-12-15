@@ -29,27 +29,31 @@ class RuntimePolicyTests(unittest.TestCase):
 
 
 class SwiftPolicyTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
         self.package = self.root / "macos"
-        shutil.copytree(PACKAGE, self.package, ignore=shutil.ignore_patterns(
-            ".build", ".swiftpm", "Sources", "Tests", "Localizations"))
+        excluded = {".build", ".swiftpm", "Sources", "Tests", "Localizations"}
+
+        def ignore(_directory: str, names: list[str]) -> set[str]:
+            return excluded.intersection(names)
+
+        shutil.copytree(PACKAGE, self.package, ignore=ignore)
         (self.package / "SwiftExceptions.json").write_text("[]")
         for path in (CORE, "Sources/OpenSVPflow/main.swift", "Tests/OpenSVPflowCoreTests/Fixture.swift", UI_TEST):
             source = self.package / path
             source.parent.mkdir(parents=True)
             source.write_text("struct Placeholder {}\n")
 
-    def swift(self, action, *options, env=None):
+    def swift(self, action: str, *options: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["/usr/bin/xcrun", "swift", action, "--package-path", self.package,
              "--scratch-path", self.root / "scratch", *options],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, env=env
         )
 
-    def assert_rejected(self, result, *details):
+    def assert_rejected(self, result: subprocess.CompletedProcess[str], *details: str) -> None:
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("error: Swift policy:", result.stdout)
         for detail in details:
@@ -102,7 +106,7 @@ class SwiftPolicyTests(unittest.TestCase):
                 file.write_text("#if false\n" + source + "\n#endif\n")
                 self.assert_rejected(self.swift("build"), CORE, reason)
 
-    def test_warnings_fail_in_every_target(self):
+    def test_warnings_fail_in_every_target(self) -> None:
         for folder in ("Sources", "Tests"):
             for path in (self.package / folder).rglob("*.swift"):
                 name = path.parent.name
@@ -116,7 +120,7 @@ class SwiftPolicyTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertRegex(result.stdout, rf"error: .*probe-{name}\b")
 
-    def test_build_tool_plugin_cannot_introduce_warnings(self):
+    def test_build_tool_plugin_cannot_introduce_warnings(self) -> None:
         plugin = self.package / PLUGIN
         with plugin.open("a") as source:
             source.write('\n#warning("probe-SwiftPolicy")\n')
@@ -124,7 +128,7 @@ class SwiftPolicyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertRegex(result.stdout, r"error: .*probe-SwiftPolicy\b")
 
-    def test_checker_and_plugin_are_both_checked_on_incremental_builds(self):
+    def test_checker_and_plugin_are_both_checked_on_incremental_builds(self) -> None:
         baseline = self.swift("build")
         self.assertEqual(baseline.returncode, 0, baseline.stdout)
         for path in (CHECKER, PLUGIN):
@@ -141,7 +145,7 @@ class SwiftPolicyTests(unittest.TestCase):
                     finally:
                         file.write_text(original)
 
-    def test_plugin_uses_swift_libraries_selected_by_developer_dir(self):
+    def test_plugin_uses_swift_libraries_selected_by_developer_dir(self) -> None:
         developer = subprocess.check_output(["/usr/bin/xcode-select", "--print-path"], text=True).strip()
         env = dict(os.environ, DEVELOPER_DIR=developer)
         compiler = subprocess.check_output(["/usr/bin/xcrun", "--find", "swiftc"], env=env, text=True)
@@ -167,7 +171,7 @@ exec /usr/bin/xcrun "$@"
             expected = str(selected / "lib/swift" / path)
             self.assertTrue(any(expected in line for line in commands), expected)
 
-    def test_build_rejects_compiler_overrides(self):
+    def test_build_rejects_compiler_overrides(self) -> None:
         baseline = self.swift("build")
         self.assertEqual(baseline.returncode, 0, baseline.stdout)
         for flags in (["-no-warnings-as-errors"], ["-suppress-warnings"], ["-swift-version", "5"],
@@ -177,7 +181,7 @@ exec /usr/bin/xcrun "$@"
                 result = self.swift("build", *(item for flag in flags for item in ("-Xswiftc", flag)))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
 
-    def test_equivalent_and_stricter_settings_are_accepted(self):
+    def test_equivalent_and_stricter_settings_are_accepted(self) -> None:
         (self.package / CORE).write_text(
             '#if false\n@diagnose(DeprecatedDeclaration, as: error, reason: "warning") struct Strict {}\n#endif\n'
         )
@@ -190,7 +194,7 @@ exec /usr/bin/xcrun "$@"
         result = self.swift("build")
         self.assertEqual(result.returncode, 0, result.stdout)
 
-    def test_package_and_per_target_overrides_are_rejected(self):
+    def test_package_and_per_target_overrides_are_rejected(self) -> None:
         manifest = self.package / "Package.swift"
         original = manifest.read_text()
         target = 'package.targets.first { $0.name == "OpenSVPflowUITests" }!'
@@ -212,7 +216,7 @@ exec /usr/bin/xcrun "$@"
                 manifest.write_text(original + "\n" + mutation + "\n")
                 self.assert_rejected(self.swift("build"), "Package.swift")
 
-    def test_build_and_test_reject_exceptions_including_inactive_code(self):
+    def test_build_and_test_reject_exceptions_including_inactive_code(self) -> None:
         for action, path, source, name in (
             ("test", CORE, "final class Box: @unchecked /* gap */ Swift.Sendable {}", "Box"),
             ("build", CORE, "extension Box: @unchecked Sendable {}", "Box"),
@@ -230,9 +234,10 @@ exec /usr/bin/xcrun "$@"
                 finally:
                     file.write_text("")
 
-    def test_approval_is_specific_to_file_and_declaration_even_at_equal_count(self):
+    def test_approval_is_specific_to_file_and_declaration_even_at_equal_count(self) -> None:
         approval = dict(file=CORE, declaration=APPROVED, kind="@unchecked Sendable")
-        (self.package / "SwiftExceptions.json").write_text(json.dumps([approval]))
+        approvals = [approval]
+        (self.package / "SwiftExceptions.json").write_text(json.dumps(approvals))
         source = self.package / CORE
         source.write_text(APPROVED + ' {}\nlet text = "@preconcurrency import Foo"\n/* nonisolated(unsafe) */\n')
         result = self.swift("build")

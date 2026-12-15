@@ -3,26 +3,24 @@ import OpenSVPflowCore
 import Testing
 @testable import OpenSVPflow
 
+private let lifecycleRoot = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent().deletingLastPathComponent()
+
+private func installBackend(_ name: String, in player: URL) throws {
+    let fixtures = lifecycleRoot.appendingPathComponent("tests/fixtures")
+    for (source, target) in [(name, "application.py"), ("lifecycle_inputs.py", "lifecycle_inputs.py")] {
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent(source),
+                                         to: player.appendingPathComponent(target))
+    }
+}
+
 @Test @MainActor func fileOpenRequestsApplyEachPlaybackEffectAndReopeningReattaches() async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let player = root.appendingPathComponent("player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let script = """
-    import json
-    import sys
-    from pathlib import Path
-
-    if sys.argv[1] == "open":
-        paths = json.load(sys.stdin)["files"]
-        response = {"status": "started", "after_start": Path(paths[0]).stem,
-                    "playback": {"title": Path(paths[0]).name}}
-        Path(sys.argv[3], "playback.json").write_text(json.dumps(response))
-    else:
-        response = json.loads(Path(sys.argv[3], "playback.json").read_text())
-    print(json.dumps({"ok": True, **response}))
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    try installBackend("lifecycle_playback_effect.py", in: player)
     let backend = BackendClient(python: RuntimeDiscovery.python() ?? URL(fileURLWithPath: "/usr/bin/python3"),
                                 resources: root, stateDirectory: root)
     let model = AppModel(resources: root, stateDirectory: root, backend: backend)
@@ -62,29 +60,8 @@ import Testing
     let player = root.appendingPathComponent("player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let script = """
-    import json
-    from pathlib import Path
-    import sys
-    import time
-
-    state = Path(sys.argv[3])
-    request = json.load(sys.stdin)
-    with (state / "actions").open("a") as log:
-        log.write(request["action"] + "\\n")
-    if request["action"] == "auto":
-        deadline = time.monotonic() + 5
-        while not (state / "release").exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        if "\(response)" == "ask":
-            print(json.dumps({"ok": True, "status": "ask", "ask_id": "pending", "files": request["files"]}))
-        else:
-            print(json.dumps({"ok": True, "status": "started",
-                              "after_start": "quit_app", "playback": {"title": "Movie"}}))
-    else:
-        print(json.dumps({"ok": True, "status": "idle"}))
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    try installBackend("lifecycle_late_question.py", in: player)
+    try Data(response.utf8).write(to: root.appendingPathComponent("response"))
     let backend = BackendClient(python: RuntimeDiscovery.python() ?? URL(fileURLWithPath: "/usr/bin/python3"),
                                 resources: root, stateDirectory: root)
     let model = AppModel(backend: backend)
@@ -275,34 +252,7 @@ import Testing
     let answers = fixture.state.appendingPathComponent("answers")
     try Data().write(to: answers)
     try JSONEncoder().encode(ids).write(to: fixture.state.appendingPathComponent("questions.json"))
-    let script = """
-    import json
-    from pathlib import Path
-    import sys
-
-    command = sys.argv[1]
-    state = Path(sys.argv[3])
-    questions = json.loads((state / "questions.json").read_text())
-    answers = state / "answers"
-    pending = questions[len(answers.read_text().splitlines()):]
-    request = json.load(sys.stdin)
-    if command == "settings-save":
-        document = request["document"]
-        if document["playback"]["fps"]:
-            response = {"ok": True, "document": document}
-        else:
-            response = {"ok": False, "message": "Invalid target frame rate"}
-    else:
-        if command == "open" and pending and request.get("ask_id") == pending[0]:
-            with answers.open("a") as stream:
-                stream.write(request["action"] + ":" + pending.pop(0) + "\\n")
-        response = {"ok": True, "status": "idle"}
-        if pending:
-            response = {"ok": True, "status": "ask", "ask_id": pending[0],
-                        "files": ["/fixture/" + pending[0] + ".mkv"]}
-    print(json.dumps(response))
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    try installBackend("lifecycle_pending_questions.py", in: player)
     let resources = player.deletingLastPathComponent()
     let backend = BackendClient(python: fixture.client.python, resources: resources, stateDirectory: fixture.state)
     let model = AppModel(resources: resources, stateDirectory: fixture.state, backend: backend)
@@ -540,26 +490,9 @@ import Testing
     let resources = fixture.state.appendingPathComponent("prototype")
     let player = resources.appendingPathComponent("player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
-    let source = fixture.client.resources.appendingPathComponent("player/application.py").path
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .withoutEscapingSlashes
-    let sourceLiteral = String(decoding: try encoder.encode(source), as: UTF8.self)
-    let script = """
-    import json
-    from pathlib import Path
-    import runpy
-    import sys
-
-    source = \(sourceLiteral)
-    if sys.argv[1] == "open":
-        state = Path(sys.argv[sys.argv.index("--state-dir") + 1])
-        (state / "opened-with.json").write_bytes((state / "settings.json").read_bytes())
-        print(json.dumps({"ok": True, "status": "idle"}))
-    else:
-        sys.path.insert(0, str(Path(source).parent))
-        runpy.run_path(source, run_name="__main__")
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    let source = fixture.client.resources.appendingPathComponent("player").path
+    try Data(source.utf8).write(to: player.appendingPathComponent("backend-path"))
+    try installBackend("lifecycle_open_after_save.py", in: player)
     let client = BackendClient(python: fixture.client.python, resources: resources, stateDirectory: fixture.state)
     let model = AppModel(backend: client)
     model.document = fixture.model.document
@@ -617,26 +550,7 @@ import Testing
     let resources = fixture.state.appendingPathComponent("fixture")
     let player = resources.appendingPathComponent("player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
-    let script = """
-    import json
-    from pathlib import Path
-    import sys
-    import time
-    first = Path(sys.argv[3]) / "first"
-    second = first.with_name("second")
-    if first.exists():
-        second.touch()
-        print(json.dumps({"ok": True, "status": "idle"}))
-    else:
-        first.touch()
-        deadline = time.monotonic() + 3
-        while not second.exists() and time.monotonic() < deadline:
-            time.sleep(0.01)
-        print(json.dumps({"ok": False, "status": "error", "failure_id": "consumed",
-                          "message": "Display refresh rate is unavailable."}))
-        sys.exit(1)
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    try installBackend("lifecycle_overlapping_status.py", in: player)
     let client = BackendClient(python: fixture.client.python, resources: resources, stateDirectory: fixture.state)
     let model = AppModel(backend: client)
     let polling = Task { await model.refreshStatus() }
@@ -655,7 +569,7 @@ import Testing
     let state: URL
 
     init() async throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = lifecycleRoot
         state = FileManager.default.temporaryDirectory.appendingPathComponent("open-svpflow-lifecycle-" + UUID().uuidString)
         client = BackendClient(python: RuntimeDiscovery.python() ?? URL(fileURLWithPath: "/usr/bin/python3"), resources: root, stateDirectory: state)
         let loaded = try await client.call("settings-get")
@@ -673,20 +587,7 @@ import Testing
         let player = state.appendingPathComponent("recording/player")
         try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
         try failure?.encoded().write(to: state.appendingPathComponent("failure.json"))
-        let script = """
-        import json
-        from pathlib import Path
-        import sys
-
-        assert sys.argv[1] == "settings-save"
-        document = json.load(sys.stdin)["document"]
-        state = Path(sys.argv[3])
-        with (state / "saves").open("a") as log:
-            log.write(document["playback"]["fps"] + "\\n")
-        failure = state / "failure.json"
-        print(failure.read_text() if failure.exists() else json.dumps({"ok": True, "document": document}))
-        """
-        try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+        try installBackend("lifecycle_record_saves.py", in: player)
         let backend = BackendClient(python: client.python, resources: player.deletingLastPathComponent(), stateDirectory: state)
         let recording = AppModel(backend: backend)
         recording.document = model.document
@@ -718,12 +619,7 @@ import Testing
     let player = root.appendingPathComponent("player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let script = """
-    import json, sys
-    assert sys.argv[1] == "check"
-    print(json.dumps({"ok": True, "ready": False, "needs_dependencies": True, "message": "Offline"}))
-    """
-    try Data(script.utf8).write(to: player.appendingPathComponent("application.py"))
+    try installBackend("lifecycle_offline_runtime.py", in: player)
     let client = BackendClient(python: URL(fileURLWithPath: "/usr/bin/python3"), resources: root, stateDirectory: root)
     let setup = try await PlaybackSetup.load(using: client)
     guard case .unavailable(let issue) = setup else {
