@@ -2,6 +2,17 @@ import Foundation
 import Testing
 @testable import OpenSVPflowCore
 
+@Test func signedZeroKeepsSign() {
+    #expect(JSONValue.number(-0.0).text == "-0")
+}
+
+@Test(arguments: [(0.0, "0"), (-1.25, "-1.25"), (48.0, "48"),
+                  (Double(Int64.max), "9223372036854775808"),
+                  (0x1p128, "340282366920938463463374607431768211456")])
+func numericTextRetainsDecimalDigits(value: Double, expected: String) {
+    #expect(JSONValue.number(value).text == expected)
+}
+
 @Test func editingNestedSettingPreservesUnrelatedAdvancedValues() throws {
     var document = try JSONValue.parse(Data(#"{"schema":2,"interpolation":{"shader":23,"native":{"mask":7}},"preferences":{"after_start":"quit_app"}}"#.utf8))
     try document.set(.number(21), at: "interpolation.shader")

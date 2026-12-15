@@ -81,7 +81,11 @@ public enum JSONValue: Codable, Hashable, Sendable {
     public var text: String {
         switch self {
         case .string(let value): return value
-        case .number(let value): return value.rounded() == value ? String(format: "%.0f", value) : String(value)
+        case .number(let value):
+            if value.isZero { return value.sign == .minus ? "-0" : "0" }
+            if let integer = Int128(exactly: value) { return String(integer) }
+            if value.rounded() != value { return String(value) }
+            return unsafe String(format: "%.0f", value)
         case .integer(let value): return String(value)
         case .bool(let value): return value ? "true" : "false"
         default: return ""
