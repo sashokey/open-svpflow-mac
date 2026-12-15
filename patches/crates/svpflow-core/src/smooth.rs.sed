@@ -7,6 +7,7 @@ pub use crate::scene::SceneLimits;
         self.classify_luma(backward, limits, luma.iter().copied())\
     }\
 \
+    @{crates/svpflow-core/src/layer.rs:22}\
     pub fn quality_from_table(&self@{crates/svpflow-core/src/smooth.rs:272:40:64}table: &[u8; 511]) -> i32 {\
         let luma = @{crates/svpflow-core/src/smooth.rs:187:22:42}@{crates/svpflow-core/src/smooth.rs:233}.map(|(back, fwd)| {\
             @{crates/svpflow-core/src/smooth.rs:236:19:72}\

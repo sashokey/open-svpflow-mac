@@ -47,32 +47,34 @@ mod tests {\
     use super::{Options, ValidateError};\
     @{crates/svpflow-core/src/smooth_engine.rs:15}\
 \
-    fn options(algo: i64, mode: i32) -> Options {\
-        let value = params::parse(format!("{{algo:{algo}}}").as_bytes()).unwrap();\
-        @{crates/svpflow2/src/filter.rs:1052:35:68}\
+    fn options(algo: i64@{crates/svpflow-core/src/smooth_options.rs:230:25:48}Option@{crates/svpflow-wasm/src/lib.rs:563:60:72}\
+@{crates/svpflow-core/src/smooth_engine.rs:643:0:34}format!("{{algo:{algo}}}@{crates/svpflow-host/src/opencl.rs:245:46:60}?;\
+        Ok(@{crates/svpflow2/src/filter.rs:1052:35:69}\
     }\
 \
     #[test]\
-    fn smooth_fps_rejects_unimplemented_algorithms() {\
+    fn @{crates/svpflow2/src/abi.rs:194:31:43}ejects_unimplemented_algorithms(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         for mode in [0, 1] {\
             for algo in 90..=100 {\
                 assert!(matches!(\
-                    options(algo, mode).validate(mode),\
+                    options(algo, mode)?@{crates/svpflow2/src/filter.rs:183:17:32},\
                     Err(ValidateError::Algo)\
                 ));\
             }\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 \
     #[test]\
-    fn smooth_fps_accepts_all_renderable_algorithms() {\
+    fn smooth_fps_accepts_all_renderable_algorithms(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         for mode in [0, 1] {\
             for algo in [@{crates/svpflow-wasm/webgpu.js:1:23:47}] {\
-                let options = options(algo, mode);\
+        @{crates/svpflow1/src/analyse_filter.rs:274:0:29}(algo, mode)?;\
                 assert!(options.validate(mode).is_ok());\
                 assert!(options.reference_supported());\
                 assert_eq!(options.algorithm(mode), algo);\
             }\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 }

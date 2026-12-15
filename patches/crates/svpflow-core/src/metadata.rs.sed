@@ -101,7 +101,7 @@ mod tests {\
     }\
 \
     #[test]\
-    fn vector_payload_roundtrips_signed_components() {\
+    fn@{crates/svpflow2/src/core.rs:3486:7:22}_roundtrips_signed_components(@{crates/svpflow-core/src/smooth_options.rs:240:64:78}@{crates/svpflow2/src/blend.rs:64:16:33}\
         let data = @{crates/svpflow2/src/filter.rs:465:23:56}(40, 4, 0);\
         let expected = [\
             (-8, -4, 1, 2),\
@@ -123,17 +123,21 @@ mod tests {\
         });\
         let current: Vec<_> = previous.iter().copied().rev().collect();\
         let payload = encode_vector_payload(data, Some(&previous), &current);\
-        let decoded = decode_vectors(&payload, data.flags, data.grid, data.flags).unwrap();\
+@{crates/svpflow2/src/core.rs:726:4:26}@{crates/svpflow-core/src/metadata.rs:297:7:22}&@{crates/svpflow2/src/peel.rs:635:29:42}.flags, data.grid@{crates/svpflow-core/src/metadata.rs:677:38:51}\
+@{crates/svpflow-wasm/src/lib.rs:364:0:20}Failed to decode the@{crates/svpflow-wasm/src/lib.rs:565:35:51})?;\
         let components = |vectors: Vec<DecodedVector>| {\
             @{crates/svpflow-wasm/src/lib.rs:597}\
                 @{crates/svpflow2/src/filter.rs:909}\
                 .map(|vector| (vector.dx, vector.dy, vector.score, vector.luma))\
                 .collect::<Vec<_>>()\
         };\
-        assert_eq!(components(decoded.previous.unwrap()), expected);\
+@{crates/svpflow2/src/core.rs:1225:0:40}ok_@{crates/svpflow-core/src/params.rs:148:31:43}previous@{crates/svpflow-wasm/src/lib.rs:507:40:52}\
+@{crates/svpflow2/src/core.rs:1226:0:38}ok_@{crates/svpflow-core/src/params.rs:148:31:43}current@{crates/svpflow-wasm/src/lib.rs:507:40:52}\
+        assert_eq!(component@{crates/svpflow-wasm/src/lib.rs:593:23:36}expected);\
         assert_eq!(\
-            components(decoded.current.unwrap()),\
+            components(current),\
             expected.into_iter().rev().collect::<Vec<_>>()\
         );\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 }

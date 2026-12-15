@@ -60,36 +60,36 @@ mod tests {\
     @{crates/svpflow-core/src/smooth_engine.rs:15}\
     @{crates/svpflow-core/src/smooth_engine.rs:20:0:37}SourceInfo};\
 \
-    fn output_frames(input: &[u8], frames: i32) -> i32 {\
+   @{crates/svpflow-core/src/smooth_engine.rs:690:7:25}@{crates/svpflow-core/src/params.rs:1:13:25}@{crates/svpflow-core/src/frame_math.rs:128:33:51}Result<i32, String> {\
         @{crates/svpflow-wasm/src/smoother.rs:38}\
             fps_num: 1,\
             fps_den: 1,\
             width: 640,\
             height: 360,\
         };\
-        @{crates/svpflow-core/src/smooth_engine.rs:644:8:47}params::parse(input).unwrap(), 0);\
+@{crates/svpflow-core/src/smooth_engine.rs:644:0:47}@{crates/svpflow1/src/portable.rs:40:22:36}input)?, 0);\
         @{crates/svpflow-core/src/smooth_engine.rs:648:8:40}&source);\
         assert!(options.validate(0).is_ok());\
         assert!(options.validate_timing(0, &source).is_ok());\
-        options.timing(&source).scale_frame_count(frames)\
+        Ok(@{crates/svpflow2/src/core.rs:1054:30:47}ource)@{crates/svpflow2/src/core.rs:853:32:51}frames))\
     }\
 \
     #[test]\
     fn maximum_rate_includes_the_last_frame_before_clamping() {\
         let input = b"{rate:{num:9223372036854775807,den:1}}";\
-        assert_eq!(output_frames(input, 2), i32::MAX);\
+        assert_eq!(@{crates/svpflow-wasm/src/lib.rs:197:22:36}input, 2), Ok(i32::MAX));\
     }\
 \
     #[test]\
     fn minimum_rate_numerator_can_be_divided_by_negative_one() {\
         let input = b"{rate:{num:-9223372036854775808,den:-1}}";\
-        assert_eq!(output_frames(input, 2), i32::MAX);\
+        assert_eq!(@{crates/svpflow-wasm/src/lib.rs:197:22:36}input, 2), Ok(i32::MAX));\
     }\
 \
     #[test]\
     fn large_rate_factors_preserve_the_quotient_before_clamping() {\
         let input = b"{rate:{num:9223372036854775807,den:9223372036854775806}}";\
-        assert_eq!(output_frames(input, 3), 3);\
+        assert_eq!(@{crates/svpflow-wasm/src/lib.rs:197:22:36}input, 3), Ok(3));\
     }\
 \
     #[test]\
@@ -149,7 +149,7 @@ mod tests {\
     }\
 \
     #[test]\
-    fn unrepresentable_output_rate_or_frame_ratio_is_rejected() {\
+    fn unrepresent@{crates/svpflow2/src/nvof.rs:154:6:18}rate_or_frame_ratio_is_rejected(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         @{crates/svpflow-wasm/src/smoother.rs:38}\
             fps_num: 24,\
             fps_den: 1,\
@@ -162,13 +162,14 @@ mod tests {\
             "{rate:{num:9223372036854775807,den:1}}",\
             "{rate:{num:1,den:9223372036854775807,abs:true},scene:{mode:0}}",\
         ] {\
-            le@{crates/svpflow-core/src/smooth_engine.rs:644:14:47}params::parse(input.as_bytes()).unwrap(), 0);\
+            le@{crates/svpflow-core/src/smooth_engine.rs:644:14:47}@{crates/svpflow1/src/portable.rs:40:22:36}@{crates/svpflow-capi/src/lib.rs:349}@{crates/svpflow1/src/portable.rs:40:43:56}, 0);\
             assert!(options.validate_timing(0, &source).is_err(), "{input}");\
             assert!(options.validate_timing(1, &source).is_err(), "{input}");\
-            let error = crate::smooth_engine::Engine::new(input, &source, &[])\
-                .err()\
-                .unwrap();\
+            let@{crates/svpflow-capi/src/lib.rs:105:7:20} crat@{crates/svpflow-wasm/src/lib.rs:18:15:33}@{crates/svpflow-wasm/src/smoother.rs:45:20:32}@{crates/svpflow-capi/src/lib.rs:349}@{crates/svpflow-wasm/src/smoother.rs:45:39:51}[]) else {\
+        @{crates/svpflow2/src/gpu.rs:2255:0:28}Accepted an unrepresentable rate for {input}"));\
+            };\
             assert!(error.contains("64-bit"), "{error}");\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }
 188,193d

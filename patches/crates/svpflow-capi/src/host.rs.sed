@@ -80,11 +80,14 @@ mod tests {\
     use std::path::Path;\
 \
     #[test]\
-    fn plugin_load_retries_with_the_new_directory_after_failure() {\
+    fn plugin_load_retries_with_the_new_directory_after_failure(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         for directory in ["missing-plugins-first", "missing-plugins-second"] {\
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(directory);\
-            let error = Host::new(Some(&path)).err().unwrap();\
+            let@{crates/svpflow-capi/src/lib.rs:105:7:20} Host::new(Some(&path)) else {\
+        @{crates/svpflow2/src/gpu.rs:2255:0:28}Loaded plugins from missing directory {directory}"));\
+            };\
             assert!(error.contains(directory), "{error}");\
         }\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 }
