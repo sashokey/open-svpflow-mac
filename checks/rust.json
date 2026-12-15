@@ -32,7 +32,7 @@
     "reason": "Overlays and timing use live inputs and the exclusive output before handing it back to the host. The next frame is read only across an interval boundary."
   },
   "crates/svpflow2/src/gpu.rs": {
-    "sha256": "afb6176e66aee4a3a6f30a841075c622f64aafd216a6cd5afabb87b9abc1c2d4",
+    "sha256": "bf074eb601df0e3ed4953b2d68a6d83eaac8a120420dde2f12b8bcc4472912c2",
     "reason": "OpenCL symbols and resources belong to the live context. Partial queue creation releases initialized handles. Uploads stay owned until the events or queue finish, with retained storage on failed synchronization. Event counts are checked before narrowing."
   },
   "crates/svpflow2/src/gpu/blend.rs": {
@@ -40,8 +40,8 @@
     "reason": "The render unit owns its queue through submission. A failed drain defers both blend and host buffers so no asynchronous read outlives its backing allocation."
   },
   "crates/svpflow2/src/gpu/render.rs": {
-    "sha256": "7e26626bb5aa09333973bd16f925999b95f5cf5c9cca1ea565e1813016aab380",
-    "reason": "OpenCL readback checks the sum of three plane lengths against the addressable size before offsetting the pin. The transfer guard waits before the slices or pin are released. Completed events are released once."
+    "sha256": "62b81e848f5123bd89d82271c7c9a02063b3c0a9608ee463b5cf3968a72a6669",
+    "reason": "Each plane requires a positive size, a stride covering its width and a checked last pixel within storage. Readback checks the sum of plane lengths before offsetting the pin. The transfer guard waits before the slices or pin are released. Completed events are released once."
   },
   "crates/svpflow2/src/gpu/render_tests.rs": {
     "sha256": "f6be5df4446126229010cc0ccf6511692dea3f44eafba021a1181a2c9537f0d9",

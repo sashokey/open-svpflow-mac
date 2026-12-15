@@ -192,6 +192,30 @@ fn readback_size(@{crates/svpflow1/src/analyse/gpu.rs:1256:12:30}@{crates/svpflo
     Some(size)\
 }\
 \
+fn check_outpu@{crates/svpflow-core/src/metadata.rs:177:37:65}tride: i32, bytes@{crates/svpflow2/src/light.rs:351:37:50}@{crates/svpflow2/src/gpu.rs:1692:66:90}\
+@{crates/svpflow1/src/portable.rs:37:4:40}byt@{crates/svpflow-core/src/frame_math.rs:129:15:27}tride % bytes != 0 || stride / bytes < width {\
+        @{crates/svpflow-core/src/metadata.rs:307}\
+    }\
+@{crates/svpflow2/src/reference.rs:788:4:20}height - 1)@{crates/svpflow2/src/core.rs:3435:36:55} / bytes)?@{crates/svpflow-core/src/renderer.rs:3026:28:46} - 1)?;\
+@{crates/svpflow-core/src/metadata.rs:414:0:16}@{crates/svpflow-core/src/renderer.rs:2897:22:42}last).ok()? + 1)@{crates/svpflow2/src/core.rs:721:16:45}bytes).ok()?)?;\
+    @{crates/svpflow-core/src/smooth.rs:298:21:34}length@{crates/svpflow2/src/gpu.rs:1655:37:52}\
+}\
+\
+#[test]\
+fn output_buffers_require_visible_rows_and_signed_pixel_indices() {\
+    assert_eq!(check_output(4, 2, 8, 1, 12), Some(()));\
+    assert_eq!(check_output(4, 2, 8, 1, 11), None);\
+    assert_eq!(check_output(4, 2, 8, 2, 16), Some(()));\
+    assert_eq!(check_output(4, 2, 7, 2, 16), None);\
+    assert_eq!(check_output(4, 2, 3, 1, 16), None);\
+    assert_eq!(check_output(0@{crates/svpflow1/src/analyse/metric.rs:768:24:36}), None);\
+    assert_eq!(check_output(1, 0, 1, 1, 1), None);\
+    assert_eq!(check_output(1, 2, -1, 1, 2), None);\
+    assert_eq!(check_output(1, 2, i32::MAX, 1, usize::MAX), Some(()));\
+    assert_eq!(check_output(2, 2, i32::MAX, 1, usize::MAX), None);\
+    assert_eq!(check_output(1, 3, i32::MAX, 1, usize::MAX), None);\
+}\
+\
 #[test]\
 fn readback_size_rejects_wrapping_or_unaddressable_buffers() {\
     assert_eq!(readback_size([4, 3, 1]), Some(8));\
@@ -211,6 +235,10 @@ impl RenderPass<'_> {\
             @{crates/svpflow1/src/analyse/recalc.rs:56}\
         };\
         @{crates/svpflow1/src/analyse/gpu.rs:1172}\
+        let bytes = if gpu.depth > 8 { 2 } else { 1 };\
+        for (params@{crates/svpflow-capi/src/host.rs:768:18:38} frame.param@{crates/svpflow1/src/analyse/gpu_chain.rs:314:37:51}frame.outputs) {\
+            check_output@{crates/svpflow1/src/analyse/gpu.rs:1699:30:60}*stride, bytes,@{crates/svpflow1/src/super_build.rs:254:62:74}?;\
+        }\
         let fields = unsafe { gpu.render_fields(unit, &frame.params[0], &frame.motion) }?;\
         let mut storage = [null_mut(); 8];\
         let images = frame.images(fields, &mut storage);\
@@ -224,7 +252,6 @@ impl RenderPass<'_> {\
             @{crates/svpflow1/src/analyse/gpu_stub.rs:25}\
         };\
         let last = if paired.is_some() { 1 } else { 2 };\
-        let bytes = if gpu.depth > 8 { 2 } else { 1 };\
         let waits = frame.waits();\
         let mut active = kernel;\
         for i in 0..=last {\

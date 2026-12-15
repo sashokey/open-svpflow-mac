@@ -89,6 +89,20 @@ class ScriptPolicyTests(unittest.TestCase):
         (self.root / "bad.command").write_text('#!/bin/bash\nprintf "%s" $HOME\n')
         assert_rejected(self, self.root, "SC2086")
 
+    def test_shader_diagnostics_stop_the_build_before_compilation(self) -> None:
+        import build
+        import engine
+
+        (self.root / "valid.py").write_text("fps: int = 48\n")
+        for language in ("wgsl", "opencl"):
+            with (self.subTest(language=language), patch.object(build, "check_scripts", return_value=None),
+                  patch.object(engine, "verified_tree", return_value=None),
+                  patch.object(build, "check_wgsl", side_effect=ValueError("wgsl failed") if language == "wgsl" else None,
+                               return_value=None),
+                  patch.object(build, "check_opencl", side_effect=ValueError("opencl failed") if language == "opencl" else None,
+                               return_value=None)):
+                assert_rejected(self, self.root, language + " failed")
+
 
 if __name__ == "__main__":
     unittest.main()

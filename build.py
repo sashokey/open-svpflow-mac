@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from build_app import build_executable, generate_icons, sign_bundle
 from build_types import BuildLock, read_lock
 from check_lua import check_lua
+from check_opencl import check_opencl
 from check_python import check_python
 from check_rust import check_rust
 from check_scripts import check_scripts
@@ -99,6 +100,7 @@ def main() -> None:
     engine.verified_tree(source, lock["inputs"])
     engine.verified_tree(tree, lock["outputs"])
     check_wgsl(source, tree, tools.node, tools.checks.wgsl)
+    check_opencl(source, tree)
     registry.fetch(tree, tools)
     tools.check_rust()
     tools.check_apple()

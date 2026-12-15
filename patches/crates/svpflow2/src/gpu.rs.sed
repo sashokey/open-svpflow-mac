@@ -703,15 +703,15 @@ inline float4 cubic_tap@{crates/svpflow2/src/gpu.rs:2416:19:61}h0, float2 h1, fl
     CUBIC_FIELD_G0(f, r), 0.0f)\
 #define CUBIC_FIELD_STEP(n) CUBIC_FIELD_TUPLE((n)/16.0f, (16-(n))/16.0f)\
 \
-__constant float4 cubic_field_steps[16] = {\
+static __constant float4 cubic_field_steps[16] = {\
     CUBIC_FIELD_STEP(0),  CUBIC_FIELD_STEP(1),  CUBIC_FIELD_STEP(2),  CUBIC_FIELD_STEP(3),\
     CUBIC_FIELD_STEP(4),  CUBIC_FIELD_STEP(5),  CUBIC_FIELD_STEP(6),  CUBIC_FIELD_STEP(7),\
     CUBIC_FIELD_STEP(8),  CUBIC_FIELD_STEP(9),  CUBIC_FIELD_STEP(10), CUBIC_FIELD_STEP(11),\
     CUBIC_FIELD_STEP(12), CUBIC_FIELD_STEP(13), CUBIC_FIELD_STEP(14), CUBIC_FIELD_STEP(15)\
 };\
 \
-inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {\
-    uint2 shifted = convert_uint2(pixel) * (uint2)(p->x_ratio, p->y_ratio) + 8u;\
+static inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {\
+    uint2 shifted = convert_uint2(pixel) * convert_uint2((int2)(p->x_ratio, p->y_ratio)) + 8u;\
     float2 index = convert_float2(shifted >> 4) - 1.0f;\
     float4 x = cubic_field_steps[shifted.x & 15u];\
     float4 y = cubic_field_steps[shifted.y & 15u];\
@@ -730,7 +730,7 @@ typedef float2 RenderFieldCoords;\
 inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {\
     @{crates/svpflow2/src/gpu.rs:2481}\
         convert_float2(pixel * (int2)(p->@{crates/svpflow2/src/gpu.rs:2844:21:28}, p->@{crates/svpflow2/src/gpu.rs:2844:45:52}) - (int2)(p->@{crates/svpflow2/src/gpu.rs:2844:31:39}, p->@{crates/svpflow2/src/gpu.rs:2844:55:63})),\
-        (float2)(p->@{crates/svpflow2/src/gpu.rs:2845:19:26}, p->@{crates/svpflow2/src/gpu.rs:2845:30:37}));\
+        convert_float2((int2)(p->@{crates/svpflow2/src/gpu.rs:2845:19:26}, p->@{crates/svpflow2/src/gpu.rs:2845:30:37})));\
 }\
 \
 inline float4 render_@{crates/svpflow2/src/gpu.rs:2440:14:54}RenderFieldCoords coords) {\
@@ -761,8 +761,8 @@ inline float4 render_@{crates/svpflow2/src/gpu.rs:2440:14:54}RenderFieldCoords c
     Params other = p;\
     other.offset_x = offset_x_v;\
     float result_v @{crates/svpflow2/src/gpu.rs:3277:21:56}other, vector, mask, ext, 0.0f, 0.0f, time);\
-    @{crates/svpflow2/src/gpu.rs:2985:4:49}@{crates/svpflow2/src/gpu.rs:3278:22:40}_u@{crates/svpflow2/src/gpu.rs:3278:40:55}\
-    destination_v[y*destination_v_stride+x@{crates/svpflow2/src/gpu.rs:2985:38:49}@{crates/svpflow2/src/gpu.rs:3278:22:40}_v, &other@{crates/svpflow2/src/gpu.rs:3278:44:55}\
+    @{crates/svpflow2/src/gpu.rs:2985:4:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3278:22:40}_u@{crates/svpflow2/src/gpu.rs:3278:40:54});\
+    destination_v[y*destination_v_stride+x@{crates/svpflow2/src/gpu.rs:2985:38:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3278:22:40}_v, &other@{crates/svpflow2/src/gpu.rs:3278:44:54});\
 @{crates/svpflow2/src/gpu.rs:2839}
 2914s~^(.{21})(.{26}).{23}$~\1render_\2coords);~
 2928s~^(.{21})(.{26}).{23}$~\1render_\2coords);~
