@@ -1,26 +1,23 @@
-import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 
 root = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("dependencies", root / "player/dependencies.py")
-dependencies = None
-if spec.origin and Path(spec.origin).exists():
-    dependencies = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dependencies)
+sys.path.insert(0, str(root / "player"))
+import dependencies
 
 
 class DependencyTests(unittest.TestCase):
-    def setUp(self):
-        self.assertIsNotNone(dependencies, "The dependency preparation API is missing")
+    def setUp(self) -> None:
+        self.assertEqual(Path(dependencies.__file__).resolve(), root / "player/dependencies.py")
 
-    def fixture(self, directory):
+    def fixture(self, directory: str) -> tuple[Path, Path]:
         base = Path(directory)
         resources = base / "Open SVPflow.app/Contents/Resources"
         plugins = resources.parent / "Frameworks"
@@ -38,22 +35,24 @@ class DependencyTests(unittest.TestCase):
         (prefix / "bin/mpv").write_bytes(bytes.fromhex("cffaedfe0c000001") + bytes(24))
         return resources, prefix
 
-    def completed(self, args, text="", returncode=0):
+    def completed(self, args: list[str], text: str = "", returncode: int = 0) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args, returncode, text, "")
 
-    def test_missing_homebrew_returns_setup_without_running_commands(self):
+    def test_missing_homebrew_returns_setup_without_running_commands(self) -> None:
         with patch.object(dependencies, "find_homebrew", return_value=None), patch.object(subprocess, "run") as run:
             result = dependencies.inspect_environment(root)
         self.assertFalse(result["ready"])
         self.assertTrue(result["needs_homebrew"])
         run.assert_not_called()
 
-    def test_complete_environment_uses_matching_interpreter_and_loads_plugins(self):
+    def test_complete_environment_uses_matching_interpreter_and_loads_plugins(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            calls = []
-            def execute(args, **kwargs):
-                calls.append((args, kwargs))
+            calls: list[tuple[list[str], dict[str, str], float]] = []
+
+            def execute(args: list[str], *, env: dict[str, str], timeout: float,
+                        **kwargs: object) -> subprocess.CompletedProcess[str]:
+                calls.append((args, env, timeout))
                 if args[1:] == ["--prefix"]:
                     return self.completed(args, str(prefix) + "\n")
                 if "--list-properties" in args:
@@ -62,33 +61,54 @@ class DependencyTests(unittest.TestCase):
                     return self.completed(args, "vapoursynth\nlavfi\n")
                 if "--idle=yes" in args:
                     return self.completed(args, "OSVP_LUA_READY")
-                return self.completed(args, json.dumps({"vsscript": str(prefix / "lib/libvsscript.dylib"), "api": 4, "plugins": True, "machine": "arm64"}))
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+                probe = {"vsscript": str(prefix / "lib/libvsscript.dylib"), "api": 4, "plugins": True, "machine": "arm64"}
+                return self.completed(args, json.dumps(probe))
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertTrue(result["ready"], result)
             self.assertEqual(result["runtime"]["python"], str(prefix / "opt/python/bin/python3"))
-            self.assertTrue(any(args[0] == str(prefix / "opt/python/bin/python3") and "-I" in args for args, _ in calls))
-            probes = [args for args, _ in calls if args[0] == str(prefix / "bin/mpv")]
+            self.assertTrue(any(args[0] == str(prefix / "opt/python/bin/python3") and "-I" in args for args, _, _ in calls))
+            probes = [args for args, _, _ in calls if args[0] == str(prefix / "bin/mpv")]
             self.assertEqual(len(probes), 3)
             for arguments in probes:
                 self.assertIn("--macos-app-activation-policy=prohibited", arguments)
-            self.assertTrue(all(kwargs["env"]["HOMEBREW_NO_AUTO_UPDATE"] == "1" for _, kwargs in calls))
-            self.assertTrue(all(kwargs["timeout"] <= 15 for _, kwargs in calls))
+            self.assertTrue(all(env["HOMEBREW_NO_AUTO_UPDATE"] == "1" for _, env, _ in calls))
+            self.assertTrue(all(timeout <= 15 for _, _, timeout in calls))
 
-    def test_old_mpv_requests_dependencies_instead_of_reporting_ready(self):
+    def test_old_mpv_requests_dependencies_instead_of_reporting_ready(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            def execute(args, **kwargs):
+
+            def execute(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 return self.completed(args, str(prefix) if args[1:] == ["--prefix"] else "playlist\n")
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertFalse(result["ready"])
             self.assertTrue(result["needs_dependencies"])
 
-    def test_blocked_plugin_is_an_error_not_an_install_request(self):
+    def test_native_probe_requires_a_boolean_plugin_result_and_an_integer_api(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            def execute(args, **kwargs):
+            library = str(prefix / "lib/libvsscript.dylib")
+            for api, plugins in ((4, "loaded"), (4.0, True)):
+                with self.subTest(api=api, plugins=plugins):
+                    probe = {"vsscript": library, "machine": "arm64", "api": api, "plugins": plugins}
+                    responses = [str(prefix), "dropped-files", "vapoursynth lavfi", "OSVP_LUA_READY", json.dumps(probe)]
+                    with (
+                        patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"),
+                        patch.object(dependencies, "_run", side_effect=responses),
+                    ):
+                        result = dependencies.inspect_environment(resources)
+                    self.assertFalse(result["ready"])
+                    self.assertIn("VapourSynth API", result["message"])
+
+    def test_blocked_plugin_is_an_error_not_an_install_request(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            resources, prefix = self.fixture(directory)
+
+            def execute(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 if args[1:] == ["--prefix"]:
                     return self.completed(args, str(prefix))
                 if "--list-properties" in args:
@@ -98,16 +118,18 @@ class DependencyTests(unittest.TestCase):
                 if "--idle=yes" in args:
                     return self.completed(args, "OSVP_LUA_READY")
                 return subprocess.CompletedProcess(args, 1, "", "library load disallowed by system policy")
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertFalse(result["ready"])
             self.assertFalse(result["needs_dependencies"])
             self.assertIn("system policy", result["message"])
 
-    def test_missing_vapoursynth_offers_dependency_installation(self):
+    def test_missing_vapoursynth_offers_dependency_installation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            def execute(args, **kwargs):
+
+            def execute(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 if args[1:] == ["--prefix"]:
                     return self.completed(args, str(prefix))
                 if "--list-properties" in args:
@@ -117,15 +139,17 @@ class DependencyTests(unittest.TestCase):
                 if "--idle=yes" in args:
                     return self.completed(args, "OSVP_LUA_READY")
                 return subprocess.CompletedProcess(args, 1, "", "ModuleNotFoundError: No module named 'vapoursynth'")
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertFalse(result["ready"])
             self.assertTrue(result["needs_dependencies"])
 
-    def test_mpv_without_working_lua_does_not_pass_readiness(self):
+    def test_mpv_without_working_lua_does_not_pass_readiness(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            def execute(args, **kwargs):
+
+            def execute(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 if args[1:] == ["--prefix"]:
                     return self.completed(args, str(prefix))
                 if "--list-properties" in args:
@@ -134,13 +158,15 @@ class DependencyTests(unittest.TestCase):
                     return self.completed(args, "vapoursynth lavfi")
                 if "--idle=yes" in args:
                     return self.completed(args, "")
-                return self.completed(args, json.dumps({"vsscript": str(prefix / "lib/libvsscript.dylib"), "api": 4, "plugins": True, "machine": "arm64"}))
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+                probe = {"vsscript": str(prefix / "lib/libvsscript.dylib"), "api": 4, "plugins": True, "machine": "arm64"}
+                return self.completed(args, json.dumps(probe))
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertFalse(result["ready"])
             self.assertTrue(result["needs_dependencies"])
 
-    def test_homebrew_setup_only_prints_manual_installation_instructions(self):
+    def test_homebrew_setup_only_prints_manual_installation_instructions(self) -> None:
         source = (root / "player/install-homebrew.command").read_text()
         for line in source.splitlines()[1:]:
             self.assertRegex(line, r"^printf '%s\\n' '[^']+'$", "Run only scripts that print literal text")
@@ -149,7 +175,7 @@ class DependencyTests(unittest.TestCase):
         self.assertIn("https://brew.sh/", result.stdout)
         self.assertIn("Retry", result.stdout)
 
-    def test_explicit_dependency_install_refreshes_only_when_mpv_is_incompatible(self):
+    def test_explicit_dependency_install_refreshes_only_when_mpv_is_incompatible(self) -> None:
         source = (root / "player/install-dependencies.command").read_text()
         self.assertEqual(source.count("brew_bin=/opt/homebrew/bin/brew"), 1)
         for compatible in (False, True):
@@ -173,10 +199,11 @@ class DependencyTests(unittest.TestCase):
                     expected += ["update", "upgrade mpv"]
                 self.assertEqual(log.read_text().splitlines(), expected)
 
-    def test_lua_execution_error_offers_dependency_repair(self):
+    def test_lua_execution_error_offers_dependency_repair(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
-            def execute(args, **kwargs):
+
+            def execute(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 if args[1:] == ["--prefix"]:
                     return self.completed(args, str(prefix))
                 if "--list-properties" in args:
@@ -184,12 +211,13 @@ class DependencyTests(unittest.TestCase):
                 if "--vf=help" in args:
                     return self.completed(args, "vapoursynth lavfi")
                 return subprocess.CompletedProcess(args, 2, "", "Lua support is unavailable")
-            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=execute):
+
+            with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", execute):
                 result = dependencies.inspect_environment(resources)
             self.assertFalse(result["ready"])
             self.assertTrue(result["needs_dependencies"])
 
-    def test_timeout_returns_actionable_failure(self):
+    def test_timeout_returns_actionable_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             resources, prefix = self.fixture(directory)
             with patch.object(dependencies, "find_homebrew", return_value=prefix / "bin/brew"), patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(["brew"], 5)):

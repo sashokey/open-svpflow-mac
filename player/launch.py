@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import argparse
+from collections.abc import Mapping, Sequence
 import os
 from pathlib import Path
 import shlex
@@ -8,10 +11,11 @@ import sys
 import tempfile
 
 from policy import build_command, media_source, read_settings, validate_settings
-from dependencies import plugin_directory
+from dependencies import plugin_directory, probe_command
 
 
-def runtime_environment(vsscript=None, environment=None, config_root=None):
+def runtime_environment(vsscript: str | Path | None = None, environment: Mapping[str, str] | None = None,
+                        config_root: str | Path | None = None) -> dict[str, str]:
     result = dict(os.environ if environment is None else environment)
     if config_root is not None:
         Path(config_root).mkdir(parents=True, exist_ok=True)
@@ -38,15 +42,16 @@ def runtime_environment(vsscript=None, environment=None, config_root=None):
                 header = stream.readline(4097).decode("utf-8")
             parts = shlex.split(header[2:]) if header.startswith("#!") else []
             if len(parts) == 2 and parts[0] == "/usr/bin/env":
-                parts = [shutil.which(parts[1], path=result.get("PATH"))]
-            if len(parts) == 1 and parts[0] and Path(parts[0]).is_absolute() and Path(parts[0]).name.lower().startswith("python"):
+                resolved = shutil.which(parts[1], path=result.get("PATH"))
+                parts = [resolved] if resolved else []
+            if (len(parts) == 1 and parts[0] not in interpreters and Path(parts[0]).is_absolute()
+                    and Path(parts[0]).name.lower().startswith("python")):
                 interpreters.append(parts[0])
         except (OSError, UnicodeError, ValueError):
             pass
-    query = "import pathlib,vapoursynth; p=pathlib.Path(vapoursynth.__file__).resolve().parent; print(next((str(p/n) for n in ('libvsscript.dylib','libvapoursynth-script.dylib') if (p/n).is_file()),''))"
-    for executable in dict.fromkeys(interpreters):
+    for executable in interpreters:
         try:
-            found = subprocess.run([executable, "-I", "-B", "-c", query], env=result, capture_output=True, text=True, timeout=5)
+            found = subprocess.run(probe_command(executable), env=result, capture_output=True, text=True, timeout=5)
             candidate = found.stdout.strip()
             if found.returncode == 0 and candidate and len(candidate) <= 4096 and Path(candidate).is_file():
                 if requested and Path(requested).resolve() != Path(candidate).resolve():
@@ -63,7 +68,21 @@ def runtime_environment(vsscript=None, environment=None, config_root=None):
     return result
 
 
-def main(arguments=None):
+class LaunchOptions:
+    mpv: str
+    plugin_dir: Path | None
+    vsscript: Path | None
+    settings: Path | None
+    fps: str | None
+    bits: str | None
+    backend: str | None
+    start: float | None
+    duration: float | None
+    mpv_option: list[str]
+    movie: list[str]
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Interpolate media using installed mpv and VapourSynth.")
     parser.add_argument("--mpv", default="mpv")
     parser.add_argument("--plugin-dir", type=Path)
@@ -74,9 +93,10 @@ def main(arguments=None):
     parser.add_argument("--backend", choices=("gpu", "cpu"))
     parser.add_argument("--start", type=float)
     parser.add_argument("--duration", type=float)
-    parser.add_argument("--mpv-option", action="append", default=[])
+    extras: list[str] = []
+    parser.add_argument("--mpv-option", action="append", default=extras)
     parser.add_argument("movie", nargs="+")
-    options = parser.parse_args(arguments)
+    options = parser.parse_args(arguments, namespace=LaunchOptions())
     try:
         root = Path(__file__).resolve().parents[1]
         plugins = options.plugin_dir

@@ -1,3 +1,6 @@
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping, Sequence
 import contextlib
 import fcntl
 import json
@@ -17,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Protocol, TypeGuard
 from uuid import uuid4
 
 
@@ -25,7 +29,27 @@ SOL_LOCAL = 0
 LOCAL_PEERPID = 2
 
 
-def private_directory(path):
+def _is_object(value: object) -> TypeGuard[dict[str, object]]:
+    if type(value) is not dict:
+        return False
+    fields: dict[object, object] = value
+    return all(type(key) is str for key in fields)
+
+
+def require_object(value: object, message: str = "Expected a JSON object") -> dict[str, object]:
+    if not _is_object(value):
+        raise ValueError(message)
+    return value
+
+
+def require_array(value: object, message: str = "Expected a JSON array") -> list[object]:
+    if type(value) is not list:
+        raise ValueError(message)
+    items: list[object] = value
+    return items
+
+
+def private_directory(path: str | Path) -> Path:
     path = Path(path)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     info = path.lstat()
@@ -35,7 +59,7 @@ def private_directory(path):
     return path
 
 
-def atomic_json(path, value):
+def atomic_json(path: str | Path, value: Mapping[str, object]) -> None:
     path = Path(path)
     private_directory(path.parent)
     if path.is_symlink():
@@ -55,8 +79,8 @@ def atomic_json(path, value):
             os.unlink(temporary)
 
 
-def read_json(path):
-    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+def read_json(path: str | Path) -> dict[str, object]:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
     with os.fdopen(descriptor, "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_size > MAX_MESSAGE:
@@ -64,17 +88,16 @@ def read_json(path):
         data = stream.read(MAX_MESSAGE + 1)
     if len(data) > MAX_MESSAGE:
         raise ValueError("Application state exceeds its size limit")
-    value = json.loads(data)
-    if type(value) is not dict:
-        raise ValueError("Application state must be an object")
-    return value
+    value: object = json.loads(data)
+    return require_object(value, "Application state must be an object")
 
 
-def media_files(values):
-    if type(values) is not list or len(values) > 4096:
+def media_files(values: object) -> list[str]:
+    files = require_array(values, "A list of media files is required")
+    if len(files) > 4096:
         raise ValueError("A list of media files is required")
     result = []
-    for value in values:
+    for value in files:
         if type(value) is not str or not value or any(ord(c) < 32 for c in value):
             raise ValueError("Media filenames must not contain control characters")
         if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", value):
@@ -88,7 +111,7 @@ def media_files(values):
 
 
 class MpvClient:
-    def __init__(self, address, timeout=5):
+    def __init__(self, address: str | Path, timeout: float = 5) -> None:
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.socket.settimeout(timeout)
         try:
@@ -97,22 +120,25 @@ class MpvClient:
             self.socket.close()
             raise
         self.socket.settimeout(None)
-        self.pending = {}
+        self.pending: dict[int, queue.Queue[dict[str, object]]] = {}
         self.lock = threading.Lock()
         self.sequence = 0
         self.closed = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
-    def _read(self):
+    def _read(self) -> None:
         try:
             with self.socket.makefile("rb") as stream:
                 while True:
                     line = stream.readline(MAX_MESSAGE + 1)
                     if not line or len(line) > MAX_MESSAGE:
                         break
-                    value = json.loads(line)
+                    message: object = json.loads(line)
+                    value = require_object(message, "Invalid mpv response")
                     identifier = value.get("request_id")
+                    if type(identifier) is not int:
+                        continue
                     with self.lock:
                         reply = self.pending.pop(identifier, None)
                     if reply is not None:
@@ -124,18 +150,19 @@ class MpvClient:
                 self.closed = True
                 pending = list(self.pending.values())
                 self.pending.clear()
-            for reply in pending:
-                reply.put({"error": "mpv disconnected"})
+            for waiting in pending:
+                waiting.put({"error": "mpv disconnected"})
 
-    def command(self, command, timeout=5):
-        reply = queue.Queue(maxsize=1)
+    def command(self, command: Sequence[str | int | float | bool], timeout: float = 5) -> object:
+        reply: queue.Queue[dict[str, object]] = queue.Queue(maxsize=1)
         with self.lock:
             if self.closed:
                 raise RuntimeError("mpv disconnected")
             self.sequence += 1
             identifier = self.sequence
             self.pending[identifier] = reply
-            encoded = (json.dumps({"command": command, "request_id": identifier}, ensure_ascii=False) + "\n").encode()
+            request = {"command": command, "request_id": identifier}
+            encoded = (json.dumps(request, ensure_ascii=False) + "\n").encode()
             try:
                 self.socket.sendall(encoded)
             except OSError:
@@ -151,13 +178,13 @@ class MpvClient:
             raise RuntimeError("mpv: " + str(result.get("error", "invalid response")))
         return result.get("data")
 
-    def get(self, name, default=None):
+    def get(self, name: str, default: object = None) -> object:
         try:
             return self.command(["get_property", name])
         except RuntimeError:
             return default
 
-    def close(self):
+    def close(self) -> None:
         with contextlib.suppress(OSError):
             self.socket.shutdown(socket.SHUT_RDWR)
         self.socket.close()
@@ -165,7 +192,8 @@ class MpvClient:
             self.reader.join(timeout=1)
 
 
-def rpc(record, command, payload=None, timeout=35):
+def rpc(record: Mapping[str, object], command: str, payload: dict[str, object] | None = None,
+        timeout: float = 35) -> dict[str, object]:
     address = record.get("socket")
     token = record.get("token")
     if type(address) is not str or type(token) is not str or len(address.encode()) >= 104:
@@ -178,22 +206,30 @@ def rpc(record, command, payload=None, timeout=35):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(timeout)
         connection.connect(address)
-        connection.sendall((json.dumps({"token": token, "command": command, "payload": payload or {}}, ensure_ascii=False) + "\n").encode())
+        request = {"token": token, "command": command, "payload": payload or {}}
+        connection.sendall((json.dumps(request, ensure_ascii=False) + "\n").encode())
         with connection.makefile("rb") as stream:
             line = stream.readline(MAX_MESSAGE + 1)
         if not line or len(line) > MAX_MESSAGE:
             raise ValueError("Invalid playback response")
-        result = json.loads(line)
-        if type(result) is not dict or type(result.get("ok")) is not bool:
+        result: object = json.loads(line)
+        if not _is_object(result) or type(result.get("ok")) is not bool:
             raise ValueError("Invalid playback response")
         return result
 
 
-def connect_existing(state_dir):
+def _matching_pid(actual: object, expected: object) -> bool:
+    return type(actual) is int and actual > 0 and type(expected) is int and actual == expected
+
+
+def connect_existing(state_dir: str | Path) -> dict[str, object] | None:
     try:
         record = read_json(Path(state_dir) / "session.json")
         result = rpc(record, "ping", timeout=1)
-        if result.get("ok") and result.get("protocol") == 1 and result.get("pid") == record.get("pid"):
+        protocol = result.get("protocol")
+        if result.get("ok") is not True or type(protocol) is not int or protocol != 1:
+            return None
+        if _matching_pid(result.get("pid"), record.get("pid")):
             return record
     except TimeoutError as error:
         raise TimeoutError("The playback session is busy; try again shortly") from error
@@ -202,7 +238,7 @@ def connect_existing(state_dir):
     return None
 
 
-def gui_bundle(bundle_root):
+def gui_bundle(bundle_root: str | Path) -> Path | None:
     root = Path(bundle_root).resolve()
     return root.parent.parent if root.name == "Resources" and root.parent.name == "Contents" and root.parent.parent.suffix == ".app" else None
 
@@ -211,21 +247,21 @@ PLAYER_PROPERTY = "user-data/open-svpflow/"
 
 
 @contextlib.contextmanager
-def locked(state_dir, name):
-    descriptor = os.open(state_dir / name, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+def locked(state_dir: Path, name: str) -> Iterator[None]:
+    descriptor = os.open(state_dir / name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "r+") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
         yield
 
 
-def saved_session(state_dir):
+def saved_session(state_dir: Path) -> dict[str, object]:
     try:
         return read_json(state_dir / "session.json")
     except (OSError, ValueError):
         return {}
 
 
-def private_player_directory(record):
+def private_player_directory(record: Mapping[str, object]) -> Path | None:
     address = record.get("socket")
     if type(address) is not str or len(address.encode()) >= 104:
         return None
@@ -241,7 +277,7 @@ def private_player_directory(record):
     return None
 
 
-def connect_player(record):
+def connect_player(record: Mapping[str, object]) -> MpvClient | None:
     directory = private_player_directory(record)
     if directory is None or type(record.get("identity")) is not str:
         return None
@@ -255,7 +291,7 @@ def connect_player(record):
         identity = client.command(["get_property", PLAYER_PROPERTY + "identity"], timeout=1)
         if identity == record["identity"]:
             pid = client.command(["get_property", "pid"], timeout=1)
-            if type(pid) is int and pid > 0 and pid == record.get("pid", pid):
+            if _matching_pid(pid, record.get("pid", pid)):
                 return client
     except TimeoutError as error:
         if client is not None:
@@ -268,7 +304,7 @@ def connect_player(record):
     return None
 
 
-def clear_stale_player(state_dir, record):
+def clear_stale_player(state_dir: Path, record: Mapping[str, object]) -> None:
     with contextlib.suppress(FileNotFoundError):
         (state_dir / "session.json").unlink()
     directory = private_player_directory(record)
@@ -290,34 +326,37 @@ def clear_stale_player(state_dir, record):
         pass
 
 
-def playback_failure(state_dir, *, consume=False):
+def _playback_status(value: object) -> dict[str, object]:
+    if not _is_object(value) or type(value.get("ok")) is not bool or type(value.get("status")) is not str:
+        raise RuntimeError("mpv returned an invalid playback status")
+    return value
+
+
+def playback_failure(state_dir: Path, *, consume: bool = False) -> dict[str, object] | None:
     path = state_dir / "event.json"
     try:
         event = read_json(path)
         if consume:
             path.unlink()
-        return event
+        return _playback_status(event)
     except (OSError, ValueError):
         return None
 
 
-def check_startup_reservation(record):
+def check_startup_reservation(record: Mapping[str, object]) -> None:
     created = record.get("created")
-    if "pid" not in record and type(created) in (int, float) and 0 <= time.monotonic() - created < 8:
+    if "pid" not in record and (type(created) is int or type(created) is float) and 0 <= time.monotonic() - created < 8:
         raise TimeoutError("The playback session is starting; try again shortly")
 
 
-def status(state_dir):
+def status(state_dir: str | Path) -> dict[str, object]:
     state_dir = private_directory(state_dir)
     with locked(state_dir, "startup.lock"):
         record = saved_session(state_dir)
         client = connect_player(record)
         if client is not None:
             try:
-                status = client.get(PLAYER_PROPERTY + "status")
-                if type(status) is dict and type(status.get("ok")) is bool and type(status.get("status")) is str:
-                    return status
-                raise RuntimeError("mpv returned an invalid playback status")
+                return _playback_status(client.get(PLAYER_PROPERTY + "status"))
             finally:
                 client.close()
         if "token" in record and connect_existing(state_dir):
@@ -327,7 +366,7 @@ def status(state_dir):
         return playback_failure(state_dir, consume=True) or {"ok": True, "status": "idle"}
 
 
-def stop_process(process):
+def stop_process(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is None:
         process.terminate()
         try:
@@ -338,7 +377,7 @@ def stop_process(process):
 
 
 class DetachedPlayer:
-    def __init__(self, pid):
+    def __init__(self, pid: int) -> None:
         if pid <= 0:
             raise RuntimeError("The launch channel did not identify an mpv process")
         self.pid = pid
@@ -353,11 +392,11 @@ class DetachedPlayer:
             self.events.close()
             raise
 
-    def stopped(self, timeout=0):
+    def stopped(self, timeout: float = 0) -> bool:
         self.exited = self.exited or bool(self.events.control(None, 1, timeout))
         return self.exited
 
-    def stop(self):
+    def stop(self) -> None:
         for requested_signal in (signal.SIGTERM, signal.SIGKILL):
             if self.stopped():
                 return
@@ -366,24 +405,26 @@ class DetachedPlayer:
             if self.stopped(timeout=2):
                 return
 
-    def close(self):
+    def close(self) -> None:
         self.events.close()
 
 
-def launch_detached_player(directory, command, environment, deadline):
+def launch_detached_player(directory: Path, command: list[str], environment: dict[str, str],
+                           deadline: float) -> DetachedPlayer:
     bundle = directory / "mpv.app"
     contents = bundle / "Contents"
     executable = contents / "MacOS" / "mpv"
     executable.parent.mkdir(parents=True)
     executable.symlink_to(Path(sys.executable).resolve())
+    metadata: dict[str, str | bool] = {
+        "CFBundleIdentifier": "org.opensvpflow.mac.player",
+        "CFBundlePackageType": "APPL",
+        "CFBundleExecutable": "mpv",
+        "CFBundleName": "mpv",
+        "LSUIElement": True,
+    }
     with (contents / "Info.plist").open("xb") as manifest:
-        plistlib.dump({
-            "CFBundleIdentifier": "org.opensvpflow.mac.player",
-            "CFBundlePackageType": "APPL",
-            "CFBundleExecutable": "mpv",
-            "CFBundleName": "mpv",
-            "LSUIElement": True,
-        }, manifest)
+        plistlib.dump(metadata, manifest)
 
     address = directory / "launch.sock"
     opener = detached = None
@@ -406,10 +447,13 @@ def launch_detached_player(directory, command, environment, deadline):
                 with connection:
                     connection.settimeout(max(0.1, deadline - time.monotonic()))
                     pid_size = struct.calcsize("i")
-                    pid, = struct.unpack("i", connection.getsockopt(SOL_LOCAL, LOCAL_PEERPID, pid_size))
+                    peer = connection.getsockopt(SOL_LOCAL, LOCAL_PEERPID, pid_size)
+                    if len(peer) != pid_size:
+                        raise RuntimeError("The launch channel did not identify an mpv process")
+                    pid = int.from_bytes(peer, sys.byteorder, signed=True)
                     detached = DetachedPlayer(pid)
-                    request = json.dumps({"command": command, "environment": environment})
-                    connection.sendall(request.encode())
+                    request = {"command": command, "environment": environment}
+                    connection.sendall(json.dumps(request).encode())
                     connection.shutdown(socket.SHUT_WR)
                 try:
                     result = opener.wait(timeout=max(0.1, deadline - time.monotonic()))
@@ -434,12 +478,30 @@ def launch_detached_player(directory, command, environment, deadline):
             address.unlink()
 
 
-def exec_detached_player(address):
+def _launch_arguments(value: object) -> tuple[list[str], dict[str, str]]:
+    request = require_object(value, "Invalid launch request")
+    command: list[str] = []
+    for argument in require_array(request.get("command"), "Invalid launch command"):
+        if type(argument) is not str:
+            raise ValueError("Invalid launch argument")
+        command.append(argument)
+    if not command or not command[0]:
+        raise ValueError("Invalid launch command")
+    environment: dict[str, str] = {}
+    for key, entry in require_object(request.get("environment"), "Invalid launch environment").items():
+        if type(entry) is not str:
+            raise ValueError("Invalid launch environment")
+        environment[key] = entry
+    return command, environment
+
+
+def exec_detached_player(address: str) -> None:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(8)
         connection.connect(address)
         with connection.makefile("rb") as stream:
-            request = json.load(stream)
+            request: object = json.load(stream)
+    command, environment = _launch_arguments(request)
     sink = os.open(os.devnull, os.O_WRONLY)
     try:
         for descriptor in (1, 2):
@@ -450,11 +512,10 @@ def exec_detached_player(address):
     finally:
         if sink > 2:
             os.close(sink)
-    command = request["command"]
-    os.execve(command[0], command, request["environment"])
+    os.execve(command[0], command, environment)
 
 
-def start_player(state_dir, bundle_root):
+def start_player(state_dir: Path, bundle_root: Path) -> MpvClient:
     from dependencies import inspect_environment, plugin_directory
     from launch import runtime_environment
     from policy import input_video_graph
@@ -467,62 +528,71 @@ def start_player(state_dir, bundle_root):
     directory = Path(tempfile.mkdtemp(prefix="osvp-", dir="/private/tmp"))
     socket_path = directory / "mpv.sock"
     identity = uuid4().hex
-    process = None
-    detached = None
+    process: subprocess.Popen[bytes] | DetachedPlayer | None = None
     try:
         atomic_json(directory / "owner.json", {"identity": identity})
         player = bundle_root / "player"
         environment = runtime_environment(runtime.get("vsscript"), config_root=directory / "configuration")
         environment["OPEN_SVPFLOW_GRAPH_DIR"] = str(directory)
         application = gui_bundle(bundle_root)
-        environment["OPEN_SVPFLOW_SESSION"] = json.dumps({
+        config: dict[str, object] = {
             "identity": identity, "runtime": str(directory), "state": str(state_dir),
             "module": str(player / "playback.lua"), "quality": str(player / "playback_quality.lua"),
             "plugins": str(plugin_directory(bundle_root)), "graph": str(player / "graph.vpy"),
             "normalizer": input_video_graph(), "application": str(application) if application else None,
             "defaults": INTERPOLATION_DEFAULTS,
-        }, ensure_ascii=False)
+        }
+        environment["OPEN_SVPFLOW_SESSION"] = json.dumps(config, ensure_ascii=False)
         command = [
             str(runtime["mpv"]), "--idle=yes", "--force-window=no", "--terminal=no", "--input-terminal=no",
             "--input-ipc-server=" + str(socket_path), "--input-builtin-drag-and-drop=no",
             "--script=" + str(player / "compat.lua"),
         ]
-        record = {"identity": identity, "socket": str(socket_path), "created": time.monotonic()}
+        record: dict[str, object] = {"identity": identity, "socket": str(socket_path), "created": time.monotonic()}
         atomic_json(state_dir / "session.json", record)
         deadline = time.monotonic() + 8
         if application is not None and sys.platform == "darwin":
-            detached = launch_detached_player(directory, command, environment, deadline)
+            process = launch_detached_player(directory, command, environment, deadline)
         else:
             process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                        close_fds=True, start_new_session=True)
-        record["pid"] = (detached if detached is not None else process).pid
+        record["pid"] = process.pid
         atomic_json(state_dir / "session.json", record)
         while time.monotonic() < deadline:
             client = connect_player(record)
             if client is not None:
                 return client
-            exited = detached.stopped() if detached is not None else process.poll() is not None
+            exited = process.stopped() if isinstance(process, DetachedPlayer) else process.poll() is not None
             if exited:
                 raise RuntimeError("mpv exited before its control channel was ready.")
             time.sleep(0.025)
         raise TimeoutError("mpv did not create its local control channel")
     except BaseException:
         try:
-            if detached is not None:
-                detached.stop()
-            if process is not None:
+            if isinstance(process, DetachedPlayer):
+                process.stop()
+            elif process is not None:
                 stop_process(process)
         finally:
             clear_stale_player(state_dir, {})
             shutil.rmtree(directory, ignore_errors=True)
         raise
     finally:
-        if detached is not None:
-            detached.close()
+        if isinstance(process, DetachedPlayer):
+            process.close()
 
 
-def player_open_request(client, state_dir, files, action, ask_id=None):
+class PlaybackChannel(Protocol):
+    closed: bool
+
+    def command(self, command: list[str], timeout: float) -> object: ...
+
+    def get(self, name: str) -> object: ...
+
+
+def player_open_request(client: PlaybackChannel, state_dir: Path, files: list[str], action: str,
+                        ask_id: str | None = None) -> dict[str, object]:
     request_id = uuid4().hex
     request = {"id": request_id, "files": files, "action": action}
     if ask_id is not None:
@@ -534,11 +604,11 @@ def player_open_request(client, state_dir, files, action, ask_id=None):
         deadline = time.monotonic() + 30
         while not client.closed and time.monotonic() < deadline:
             reply = client.get(PLAYER_PROPERTY + "reply")
-            if type(reply) is dict and reply.get("id") == request_id:
-                return reply["result"]
+            if _is_object(reply) and reply.get("id") == request_id:
+                return _playback_status(reply.get("result"))
             status = client.get(PLAYER_PROPERTY + "status")
-            if type(status) is dict and status.get("status") == "error":
-                return status
+            if _is_object(status) and status.get("status") == "error":
+                return _playback_status(status)
             time.sleep(0.025)
     except (OSError, RuntimeError) as error:
         interrupted = error
@@ -552,13 +622,14 @@ def player_open_request(client, state_dir, files, action, ask_id=None):
     return {"ok": False, "status": "error", "message": "The movie did not start in time."}
 
 
-def open_files(state_dir, bundle_root, files, action="auto", ask_id=None):
-    if action not in ("auto", "append", "replace", "cancel"):
+def open_files(state_dir: str | Path, bundle_root: Path, files: object, action: object = "auto",
+               ask_id: object = None) -> dict[str, object]:
+    if type(action) is not str or action not in ("auto", "append", "replace", "cancel"):
         raise ValueError("Unsupported new-file action")
     if ask_id is not None and (type(ask_id) is not str or not ask_id or action == "auto"):
         raise ValueError("Invalid playback question")
-    files = [] if action == "cancel" or ask_id is not None else media_files(files)
-    if not files and action != "cancel" and ask_id is None:
+    sources = [] if action == "cancel" or ask_id is not None else media_files(files)
+    if not sources and action != "cancel" and ask_id is None:
         raise ValueError("Choose at least one movie")
     state_dir = private_directory(state_dir)
     with locked(state_dir, "requests.lock"):
@@ -568,9 +639,9 @@ def open_files(state_dir, bundle_root, files, action="auto", ask_id=None):
             if client is None and ask_id is not None:
                 return {"ok": True, "status": "idle"}
             if client is None and "token" in record and connect_existing(state_dir):
-                return rpc(record, "open", {"files": files, "action": action})
+                return rpc(record, "open", {"files": sources, "action": action})
             started = client is None
-            if started:
+            if client is None:
                 if action == "cancel":
                     return {"ok": True, "status": "idle"}
                 check_startup_reservation(record)
@@ -579,7 +650,7 @@ def open_files(state_dir, bundle_root, files, action="auto", ask_id=None):
                 client = start_player(state_dir, bundle_root)
         completed = False
         try:
-            result = player_open_request(client, state_dir, files, action, ask_id)
+            result = player_open_request(client, state_dir, sources, action, ask_id)
             completed = result.get("ok") is True
             return result
         finally:

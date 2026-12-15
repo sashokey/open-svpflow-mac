@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 import argparse
+from collections.abc import Sequence
 import json
 from pathlib import Path
 import sys
@@ -7,22 +10,22 @@ import session
 from settings_api import InvalidSetting
 
 
-def request_input():
-    text = sys.stdin.read(session.MAX_MESSAGE + 1)
+def request_input() -> dict[str, object]:
+    text: str = sys.stdin.read(session.MAX_MESSAGE + 1)
     if len(text.encode("utf-8")) > session.MAX_MESSAGE:
         raise ValueError("The application request exceeds its size limit")
-    value = json.loads(text) if text.strip() else {}
-    if type(value) is not dict:
-        raise ValueError("The application request must be an object")
-    return value
+    if not text.strip():
+        return {}
+    value: object = json.loads(text)
+    return session.require_object(value, "The application request must be an object")
 
 
-def fields(value, allowed):
+def fields(value: dict[str, object], allowed: Sequence[str]) -> None:
     if not set(value) <= set(allowed):
         raise ValueError("Unknown application request fields")
 
 
-def dispatch(command, value, state_dir, bundle_root):
+def dispatch(command: str, value: dict[str, object], state_dir: Path, bundle_root: Path) -> dict[str, object]:
     if command == "open":
         fields(value, ("files", "action", "ask_id"))
         return session.open_files(
@@ -50,12 +53,18 @@ def dispatch(command, value, state_dir, bundle_root):
     raise ValueError("Unsupported application request")
 
 
-def main(arguments=None):
+class ApplicationOptions:
+    command: str
+    state_dir: Path
+    bundle_root: Path
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Open SVPflow application backend")
     parser.add_argument("command", choices=("describe", "settings-get", "settings-save", "check", "open", "status"))
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--bundle-root", type=Path, required=True)
-    options = parser.parse_args(arguments)
+    options = parser.parse_args(arguments, namespace=ApplicationOptions())
     try:
         state_dir = session.private_directory(options.state_dir)
         result = dispatch(options.command, request_input(), state_dir, options.bundle_root.resolve())

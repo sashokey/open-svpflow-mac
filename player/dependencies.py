@@ -1,27 +1,69 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
-import struct
 import subprocess
+import sys
 import tempfile
+from typing import TypedDict
 
 
 PLUGIN_NAMES = ("libsvpflow1_vs.dylib", "libsvpflow2_vs.dylib")
-PROBE = """import json,pathlib,platform,sys
-import vapoursynth as vs
-directory=pathlib.Path(vs.__file__).resolve().parent
-library=next((str(directory/name) for name in ('libvsscript.dylib','libvapoursynth-script.dylib') if (directory/name).is_file()),'')
-if not library:
-    raise RuntimeError('The matching VSScript library is missing')
-for name in ('libsvpflow1_vs.dylib','libsvpflow2_vs.dylib'):
-    vs.core.std.LoadPlugin(path=str(pathlib.Path(sys.argv[1])/name))
-print(json.dumps({'vsscript':library,'api':vs.__api_version__.api_major,'plugins':True,'machine':platform.machine()}))
-"""
+ARM64_CPU_TYPE = 0x0100000C
 
 
-def find_homebrew():
+class RuntimePaths(TypedDict, total=False):
+    brew: str
+    python: str
+    mpv: str
+    vsscript: str
+
+
+class Component(TypedDict):
+    name: str
+    status: str
+    message: str
+
+
+class EnvironmentCheck(TypedDict):
+    ready: bool
+    needs_homebrew: bool
+    needs_dependencies: bool
+    message: str
+    components: list[Component]
+    runtime: RuntimePaths
+
+
+def probe_command(python: str | Path, plugins: Path | None = None) -> list[str]:
+    command = [str(python), "-I", "-B", str(Path(__file__).resolve())]
+    if plugins is not None:
+        command.append(str(plugins))
+    return command
+
+
+def _probe(plugins: Path | None) -> None:
+    import vapoursynth as vs
+
+    directory = Path(vs.__file__).resolve().parent
+    names = ("libvsscript.dylib", "libvapoursynth-script.dylib")
+    library = next((str(directory / name) for name in names if (directory / name).is_file()), "")
+    if plugins is None:
+        print(library)
+        return
+    if not library:
+        raise RuntimeError("The matching VSScript library is missing")
+    for name in PLUGIN_NAMES:
+        vs.core.std.LoadPlugin(path=str(plugins / name))
+    details = {"vsscript": library, "api": vs.__api_version__.api_major,
+               "plugins": True, "machine": platform.machine()}
+    print(json.dumps(details))
+
+
+def find_homebrew() -> Path | None:
     standard = Path("/opt/homebrew/bin/brew")
     if standard.is_file() and os.access(standard, os.X_OK):
         return standard
@@ -29,7 +71,7 @@ def find_homebrew():
     return Path(candidate) if candidate else None
 
 
-def plugin_directory(bundle_root):
+def plugin_directory(bundle_root: str | Path) -> Path:
     root = Path(bundle_root)
     packaged = root.parent / "Frameworks"
     if root.name == "Resources" and packaged.is_dir():
@@ -40,26 +82,27 @@ def plugin_directory(bundle_root):
     return root / "lib"
 
 
-def is_arm64_binary(path):
+def is_arm64_binary(path: str | Path) -> bool:
     with Path(path).open("rb") as stream:
         header = stream.read(65536)
     if len(header) < 8:
         return False
     magic = header[:4]
     if magic in (b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe"):
-        return struct.unpack_from("<I", header, 4)[0] == 0x0100000C
+        return int.from_bytes(header[4:8], "little") == ARM64_CPU_TYPE
     if magic in (b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce"):
-        return struct.unpack_from(">I", header, 4)[0] == 0x0100000C
+        return int.from_bytes(header[4:8], "big") == ARM64_CPU_TYPE
     if magic not in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"):
         return False
-    count = struct.unpack_from(">I", header, 4)[0]
+    count = int.from_bytes(header[4:8], "big")
     stride = 32 if magic[-1] == 0xBF else 20
     if not 0 < count <= (len(header) - 8) // stride:
         return False
-    return any(struct.unpack_from(">I", header, 8 + index * stride)[0] == 0x0100000C for index in range(count))
+    offsets = range(8, 8 + count * stride, stride)
+    return any(int.from_bytes(header[offset:offset + 4], "big") == ARM64_CPU_TYPE for offset in offsets)
 
 
-def _environment(prefix=None):
+def _environment(prefix: Path | None = None) -> dict[str, str]:
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)
     env.pop("PYTHONHOME", None)
@@ -69,7 +112,7 @@ def _environment(prefix=None):
     return env
 
 
-def _run(arguments, environment, timeout=10):
+def _run(arguments: Sequence[str | Path], environment: dict[str, str], timeout: float = 10) -> str:
     result = subprocess.run([str(value) for value in arguments], env=environment, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         detail = (result.stderr or result.stdout).strip()[-4096:]
@@ -77,7 +120,7 @@ def _run(arguments, environment, timeout=10):
     return result.stdout.strip()
 
 
-def _python(prefix):
+def _python(prefix: Path) -> Path | None:
     pipe = prefix / "bin/vspipe"
     if pipe.is_file():
         with pipe.open("rb") as stream:
@@ -93,11 +136,28 @@ def _python(prefix):
     return candidate if candidate.is_file() and os.access(candidate, os.X_OK) else None
 
 
-def inspect_environment(bundle_root):
-    result = {"ready": False, "needs_homebrew": False, "needs_dependencies": False, "message": "", "components": [], "runtime": {}}
+def _verified_library(output: str) -> Path:
+    value: object = json.loads(output)
+    if type(value) is not dict:
+        raise RuntimeError("Invalid VapourSynth probe response.")
+    probe: dict[object, object] = value
+    api = probe.get("api")
+    if type(api) is not int or api != 4 or probe.get("machine") != "arm64" or probe.get("plugins") is not True:
+        raise RuntimeError("The matching native VapourSynth API 4 environment could not load both plugins.")
+    library = probe.get("vsscript")
+    if type(library) is not str or not Path(library).is_absolute() or not Path(library).is_file():
+        raise RuntimeError("The matching VSScript library is unavailable.")
+    return Path(library)
+
+
+def inspect_environment(bundle_root: str | Path) -> EnvironmentCheck:
+    result: EnvironmentCheck = {
+        "ready": False, "needs_homebrew": False, "needs_dependencies": False,
+        "message": "", "components": [], "runtime": {},
+    }
     brew = find_homebrew()
     if brew is None:
-        result.update(needs_homebrew=True, message="Install Homebrew to prepare the external playback components.")
+        result.update({"needs_homebrew": True, "message": "Install Homebrew to prepare the external playback components."})
         return result
     result["runtime"]["brew"] = str(brew)
     try:
@@ -107,18 +167,18 @@ def inspect_environment(bundle_root):
         mpv = prefix / "bin/mpv"
         python = _python(prefix)
         if not mpv.is_file() or python is None:
-            result.update(needs_dependencies=True, message="Install mpv and VapourSynth with their matching Python runtime.")
+            result.update({"needs_dependencies": True, "message": "Install mpv and VapourSynth with their matching Python runtime."})
             return result
         if platform.machine() != "arm64" or not is_arm64_binary(mpv):
-            result.update(needs_dependencies=True, message="Native Apple Silicon playback components are required.")
+            result.update({"needs_dependencies": True, "message": "Native Apple Silicon playback components are required."})
             return result
         environment = _environment(prefix)
-        result["runtime"].update(mpv=str(mpv), python=str(python))
-        mpv_probe = [mpv, "--no-config", "--load-scripts=no", "--macos-app-activation-policy=prohibited"]
+        result["runtime"].update({"mpv": str(mpv), "python": str(python)})
+        mpv_probe = [str(mpv), "--no-config", "--load-scripts=no", "--macos-app-activation-policy=prohibited"]
         properties = _run([*mpv_probe, "--list-properties"], environment)
         filters = _run([*mpv_probe, "--vf=help"], environment)
         if "dropped-files" not in properties.split() or "vapoursynth" not in filters or "lavfi" not in filters:
-            result.update(needs_dependencies=True, message="mpv 0.42 or newer with VapourSynth, Lua and libavfilter support is required.")
+            result.update({"needs_dependencies": True, "message": "mpv 0.42 or newer with VapourSynth, Lua and libavfilter support is required."})
             return result
         try:
             with tempfile.TemporaryDirectory(prefix="osvp-check-") as directory:
@@ -126,23 +186,18 @@ def inspect_environment(bundle_root):
                 script.write_text('mp.msg.info("OSVP_LUA_READY")\nmp.commandv("quit")\n')
                 lua = _run([*mpv_probe, "--vo=null", "--ao=null", "--force-window=no", "--idle=yes", "--script=" + str(script)], environment, 5)
         except (RuntimeError, subprocess.TimeoutExpired) as error:
-            result.update(needs_dependencies=True, message="mpv could not verify Lua playback hooks: " + str(error)[-2048:])
+            result.update({"needs_dependencies": True, "message": "mpv could not verify Lua playback hooks: " + str(error)[-2048:]})
             return result
         if "OSVP_LUA_READY" not in lua:
-            result.update(needs_dependencies=True, message="mpv could not execute the required Lua playback hooks.")
+            result.update({"needs_dependencies": True, "message": "mpv could not execute the required Lua playback hooks."})
             return result
         plugins = plugin_directory(bundle_root)
         if not all((plugins / name).is_file() for name in PLUGIN_NAMES):
             raise RuntimeError("The application is missing its interpolation plugins. Download a complete release again.")
-        probe = json.loads(_run([python, "-I", "-B", "-c", PROBE, plugins], environment, 15))
-        if probe.get("api") != 4 or probe.get("machine") != "arm64" or not probe.get("plugins"):
-            raise RuntimeError("The matching native VapourSynth API 4 environment could not load both plugins.")
-        vsscript = Path(probe.get("vsscript", ""))
-        if not vsscript.is_absolute() or not vsscript.is_file():
-            raise RuntimeError("The matching VSScript library is unavailable.")
-        result["runtime"]["vsscript"] = str(vsscript)
+        output = _run(probe_command(python, plugins), environment, 15)
+        result["runtime"]["vsscript"] = str(_verified_library(output))
         result["components"] = [{"name": name, "status": "ready", "message": "Available"} for name in ("Homebrew", "mpv", "Python", "VapourSynth", "Interpolation plugins")]
-        result.update(ready=True, message="Playback components are ready.")
+        result.update({"ready": True, "message": "Playback components are ready."})
     except subprocess.TimeoutExpired:
         result["message"] = "A playback component check timed out. Close any installation in progress and choose Retry."
     except (OSError, RuntimeError, ValueError, KeyError, TypeError) as error:
@@ -150,3 +205,7 @@ def inspect_environment(bundle_root):
         if "No module named" in result["message"]:
             result["needs_dependencies"] = True
     return result
+
+
+if __name__ == "__main__":
+    _probe(Path(sys.argv[1]) if len(sys.argv) > 1 else None)
