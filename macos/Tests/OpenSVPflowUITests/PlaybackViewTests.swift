@@ -120,6 +120,23 @@ import Testing
     #expect(status.avOffsetMilliseconds == nil)
 }
 
+@Test @MainActor func statusButtonExcludesOnlyItsOwnWindow() throws {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let content = try #require(window.contentView)
+    let container = NSView()
+    let button = NSButton()
+    content.addSubview(container)
+    #expect(!ApplicationDelegate.containsStatusButton(button, in: window))
+    container.addSubview(button)
+    #expect(ApplicationDelegate.containsStatusButton(button, in: window))
+    #expect(!ApplicationDelegate.containsStatusButton(nil, in: window))
+    #expect(!window.isVisible)
+}
+
 @Test @MainActor func mainWindowCannotBeResizedOrZoomed() throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 420),
@@ -130,6 +147,7 @@ import Testing
     let delegate = ApplicationDelegate()
     delegate.connectWindow()
     #expect(window.delegate === delegate)
+    #expect(!window.isVisible)
     #expect(!window.styleMask.contains(.resizable))
     #expect(window.standardWindowButton(.zoomButton)?.isEnabled != true)
     #expect(window.collectionBehavior.contains(.fullScreenNone))

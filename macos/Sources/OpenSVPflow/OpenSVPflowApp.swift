@@ -172,13 +172,20 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApplication.shared.terminate(nil)
     }
 
+    static func containsStatusButton(_ button: NSButton?, in window: NSWindow) -> Bool {
+        guard let button, let content = window.contentView else { return false }
+        return button === content || button.isDescendant(of: content)
+    }
+
     private func apply(_ effect: PresentationEffect) {
         switch effect {
         case .terminateGUI: NSApplication.shared.terminate(nil)
         case .showMenuBar:
             let application = NSApplication.shared
-            let statusWindow = statusItem?.button?.window
-            let contentWindows = application.windows.filter { $0.isVisible && $0 !== statusWindow }
+            let button = statusItem?.button
+            let contentWindows = application.windows.filter {
+                $0.isVisible && !Self.containsStatusButton(button, in: $0)
+            }
             showStatusItem()
             application.setActivationPolicy(.accessory)
             for window in contentWindows { window.orderOut(nil) }
