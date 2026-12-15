@@ -350,6 +350,7 @@ impl Drop for HostTransfers<'_> {\
         if self.queue_failed() {\
             @{crates/svpflow2/src/gpu.rs:823}\
         }
+804s~^(.{43}).{5}(.{8})$~\1try\2~
 829i\
         if self.queue_failed() {\
             @{crates/svpflow2/src/gpu.rs:823}\
