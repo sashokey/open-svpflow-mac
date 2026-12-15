@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from build_app import build_executable, generate_icons, sign_bundle
 from build_types import BuildLock, read_lock
+from check_python import check_python
 import engine
 import notices
 import registry
@@ -86,6 +87,7 @@ def main() -> None:
     tools = Toolchain(lock["tools"], work, args.verify)
     tree = engine.materialize(ROOT, lock, work, cache)
     tools.prepare(cache)
+    check_python(ROOT, tools.checks)
     engine.verified_tree(tree, lock["outputs"])
     registry.fetch(tree, tools)
     tools.check_rust()
