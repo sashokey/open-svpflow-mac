@@ -1,9 +1,11 @@
 86d
-90s~^(.{30}).{8}(.{9}).{1}(.{7}).{2}(.{4})(.{20})$~\1check\2\3.validate(\4)\5~
+90i\
+@{crates/svpflow2/src/filter.rs:90:0:30}check_options(&@{crates/svpflow2/src/filter.rs:183:10:32}@{crates/svpflow2/src/filter.rs:146:39:59}
+90d
 96i\
         && !unsafe {\
             check_options(\
-                @{crates/svpflow2/src/filter.rs:209:8:59},\
+                &@{crates/svpflow2/src/filter.rs:209:8:59},\
                 @{crates/svpflow2/src/filter.rs:61}\
                 @{crates/svpflow2/src/filter.rs:700}\
             )\
@@ -11,20 +13,17 @@
 96d
 98i\
         @{crates/svpflow2/src/filter.rs:212}
-127i\
-    @{crates/svpflow2/src/filter.rs:501}\
-        let result = data\
-            @{crates/svpflow2/src/reference.rs:487}\
-            .validate(0)\
-            .and_then(|()| @{crates/svpflow2/src/filter.rs:222:10:68});\
-        if !unsafe { check_options(result, output, vsapi) } {\
-            @{crates/svpflow2/src/filter.rs:128}\
-            @{crates/svpflow2/src/filter.rs:125}\
-        }
-127,129d
 177i\
+@{crates/svpflow2/src/filter.rs:218}\
+@{crates/svpflow-core/src/renderer.rs:3337:0:17}@{crates/svpflow1/src/analyse/mod.rs:608}\
+        @{crates/svpflow2/src/core.rs:2507}\
+        .validate(0)\
+@{crates/svpflow2/src/gpu.rs:2016:8:30}@{crates/svpflow2/src/filter.rs:222:9:68});\
+   @{crates/svpflow-host/src/context.rs:572:10:25}_options(&resul@{crates/svpflow2/src/filter.rs:83:54:73}\
+}\
+\
 unsafe fn check_options(\
-    result: Result<(), options::ValidateError>,
+    result: &Result<(),@{crates/svpflow2/src/filter.rs:227:51:74}>,
 177,179d
 183i\
     let message = match result {\

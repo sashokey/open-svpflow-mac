@@ -120,7 +120,7 @@ impl Drop for RenderPass<'_> {\
         match &mut self.uploads {\
             Uploads::Recording(unit) => self.gpu.finish_render_queue(unit),\
             Uploads::Submitted(buffers) => {\
-                self.gpu.drain_uploads(self.queue, std::mem::take(buffers))\
+@{crates/svpflow1/src/analyse/gpu.rs:1024:0:26}rain_@{crates/svpflow2/src/peel.rs:184:39:52}@{crates/svpflow1/src/analyse/gpu.rs:1076}@{crates/svpflow1/src/analyse/gpu.rs:860:21:43}s));\
             }\
             Uploads::Complete => {}\
         }\
@@ -159,7 +159,7 @@ impl Drop for RenderPass<'_> {\
             kernel_done: null_mut(),\
             pin: None,\
         };\
-        pass.enqueue(&frame, variants, kernel)?;\
+        pass.enqueue(&frame, &variants, kernel)?;\
         pass.read_back(&mut frame.outputs)\
     }\
 \
@@ -186,11 +186,25 @@ impl Drop for RenderPass<'_> {\
     }\
 }\
 \
+fn readback_size(@{crates/svpflow1/src/analyse/gpu.rs:1256:12:30}@{crates/svpflow1/src/analyse/gpu.rs:637:73:94}\
+@{crates/svpflow-core/src/layer.rs:170:0:15}length@{crates/svpflow2/src/gpu.rs:448:40:54}try_fold(0, usize::checked_add)?;\
+@{crates/svpflow2/src/frame.rs:541:0:20}size).ok()?;\
+    Some(size)\
+}\
+\
+#[test]\
+fn readback_size_rejects_wrapping_or_unaddressable_buffers() {\
+    assert_eq!(readback_size([4, 3, 1]), Some(8));\
+    assert_eq!(readback_size([usize::MAX, 1, 1]), None);\
+    assert_eq!(readback_size([1, 1, usize::MAX]), None);\
+    assert_eq!(readback_size([isize::MAX@{crates/svpflow-core/src/frame_math.rs:146:21:38}1, 0]), None);\
+}\
+\
 impl RenderPass<'_> {\
     fn enqueue(\
         @{crates/svpflow1/src/analyse/gpu_stub.rs:44}\
         frame: &RenderFrame<'_>,\
-        variants: Variants,\
+@{crates/svpflow2/src/gpu.rs:2235:0:18}&Variants,\
         @{crates/svpflow2/src/gpu/blend.rs:67}\
     @{crates/svpflow2/src/reference.rs:92}\
         let Uploads::Recording(unit) = &mut self.uploads else {\
@@ -246,7 +260,7 @@ impl RenderPass<'_> {\
         let Uploads::Recording(unit) = &mut self.uploads else {\
             @{crates/svpflow1/src/analyse/recalc.rs:56}\
         };\
-        let size = outputs.iter().map(|(data, _)| data.len()).sum();\
+@{crates/svpflow1/src/analyse/gpu.rs:1288:4:23}readback_size(outpu@{crates/svpflow2/src/peel.rs:335:23:41}|(data, _)@{crates/svpflow-host/src/context.rs:318:13:25}@{crates/svpflow1/src/analyse/gpu.rs:588}\
         self.pin = unsafe { self.gpu.take_pin(unit.xfer, size) };\
         let mut reads = HostTransfers::new(self.gpu, unit.xfer);\
         @{crates/svpflow1/src/super_build.rs:59}\

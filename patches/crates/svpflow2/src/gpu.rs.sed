@@ -26,15 +26,53 @@ const CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST: ClInt = -14;\
 \
 struct DeferredBuffers {\
     @{crates/svpflow2/src/gpu.rs:144}\
-    data: Box<dyn std::any::Any + Send>,
+    data: Box<(HostBuffers, Option<@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>)>,
+140i\
+\
+struct DeviceQueues {\
+    @{crates/svpflow2/src/gpu.rs:100}\
+    @{crates/svpflow2/src/gpu.rs:102}\
+}
 246d
+255i\
+    held: HeldUploads,
+255d
 280i\
-type HostBuffers = (\
-    @{crates/svpflow2/src/gpu.rs:255:10:45}\
-    Vec<u16>,\
-    Vec<u16>,\
-    Vec<u8>,\
-);\
+enum HeldUpload {\
+    Vectors { _data: Vec<i16> },\
+    Table { _data: Vec<u8> },\
+    #[cfg(test)]\
+    Probe { _owner@{crates/svpflow2/src/gpu.rs:154:8:25}()> },\
+}\
+\
+impl From<Box<Vec<i16>>> for HeldUpload {\
+    fn from(vectors: Box<Vec<i16>@{crates/svpflow1/src/analyse/mod.rs:195:60:72}\
+        Self::Vectors { _data: *vectors }\
+    }\
+}\
+\
+impl From<Box<Vec<u8>>> for HeldUpload {\
+    fn from(table: Box@{crates/svpflow-capi/src/lib.rs:45:29:43}@{crates/svpflow-capi/src/host.rs:216}\
+        Self::Table { _data: *table }\
+    }\
+}\
+\
+@{crates/svpflow-capi/src/host.rs:259}\
+struct HeldUploads {\
+   @{crates/svpflow2/src/blend.rs:399:11:25}HeldUpload>,\
+}\
+\
+impl HeldUploads {\
+    fn push@{crates/svpflow1/src/analyse/gpu_chain.rs:140:37:51}load: impl Into<HeldUpload>) {\
+@{crates/svpflow2/src/gpu.rs:236:8:25}ies.push(upload.into());\
+    }\
+\
+    fn clea@{crates/svpflow-core/src/params.rs:225:16:29}{\
+@{crates/svpflow2/src/gpu.rs:236:8:25}ies.clear();\
+    }\
+}\
+\
+type HostBuffers = (HeldUploads, @{crates/svpflow2/src/core.rs:2975:64:82}, Vec<u8>);\
 \
 struct HostBufferPool {\
     available: std::sync::Mutex<Vec<HostBuffers>>,\
@@ -73,6 +111,9 @@ impl HostBufferPool {\
 
 281s~^(.{11}).{18}(.{54})$~\1\2~
 283d
+292i\
+            held: HeldUpload@{crates/svpflow2/src/gpu/blend.rs:918:27:40}
+292d
 297i\
     }\
 \
@@ -111,23 +152,59 @@ const RENDER_PARAMS_ARG: ClUint = 7;
         @{crates/svpflow2/src/gpu.rs:711}\
     }\
 \
-    unsafe fn on_device(\
-        @{crates/svpflow2/src/gpu.rs:90}\
+@{crates/svpflow2/src/gpu.rs:1078:0:21}@{crates/svpflow2/src/gpu.rs:600:16:28}(\
+        @{crates/svpflow-host/src/context.rs:360}\
+        @{crates/svpflow1/src/analyse/gpu_chain.rs:214}\
         @{crates/svpflow2/src/gpu.rs:92}\
-        shared: &'static Shared,\
-        @{crates/svpflow2/src/gpu.rs:471}\
-        @{crates/svpflow2/src/gpu.rs:472}\
-        @{crates/svpflow2/src/gpu.rs:473}\
-    @{crates/svpflow2/src/gpu.rs:474}\
-        let &Shared {\
-            @{crates/svpflow2/src/gpu.rs:518}\
-            @{crates/svpflow2/src/gpu.rs:519}\
-            @{crates/svpflow2/src/gpu.rs:520}\
-        } = shared;\
-        @{crates/svpflow2/src/gpu.rs:525}\
-        @{crates/svpflow2/src/gpu.rs:526}\
-        @{crates/svpflow2/src/gpu.rs:527}\
-        @{crates/svpflow2/src/gpu.rs:528}\
+@{crates/svpflow2/src/gpu.rs:1321:0:17}@{crates/svpflow2/src/gpu.rs:1359:68:82} {\
+        let Shared { context, program, .. } = *shared;\
+@{crates/svpflow2/src/gpu.rs:2002:4:27}status = 0;\
+        @{crates/svpflow1/src/analyse/gpu.rs:597}\
+@{crates/svpflow2/src/gpu.rs:563:4:54}linear_luma@{crates/svpflow2/src/gpu/blend.rs:260:67:95}status) };\
+@{crates/svpflow2/src/gpu.rs:893:8:29}status = 0;\
+        @{crates/svpflow2/src/gpu.rs:606}\
+@{crates/svpflow2/src/gpu.rs:607:8:92}opy_status)\
+        };\
+@{crates/svpflow2/src/gpu.rs:609:8:31}opy_@{crates/svpflow1/src/analyse/gpu.rs:477:11:33}\
+            @{crates/svpflow-capi/src/host.rs:119}\
+        @{crates/svpflow2/src/gpu.rs:1416}\
+            @{crates/svpflow2/src/gpu.rs:567}\
+        };\
+@{crates/svpflow-capi/src/host.rs:513:0:21}_status = 0;\
+@{crates/svpflow1/src/analyse/gpu.rs:535:8:90}queue_status) };\
+@{crates/svpflow2/src/gpu/blend.rs:263:4:22}@{crates/svpflow1/src/analyse/gpu_chain.rs:1038:15:35}\
+           @{crates/svpflow2/src/gpu.rs:1747:40:60}\
+            || queue_@{crates/svpflow1/src/analyse/gpu_chain.rs:1038:15:35}\
+           @{crates/svpflow2/src/gpu.rs:615:78:97}\
+        {\
+            @{crates/svpflow2/src/gpu.rs:545}\
+                @{crates/svpflow2/src/gpu.rs:403}\
+                    @{crates/svpflow2/src/gpu.rs:547}\
+                }\
+                @{crates/svpflow2/src/gpu.rs:620}\
+                    @{crates/svpflow2/src/gpu.rs:621}\
+                }\
+                @{crates/svpflow2/src/gpu.rs:623}\
+                    @{crates/svpflow2/src/gpu.rs:550}\
+                }\
+            }\
+            @{crates/svpflow2/src/gpu.rs:823}\
+        }\
+        Some@{crates/svpflow2/src/gpu.rs:595:64:81}\
+            @{crates/svpflow1/src/analyse/gpu.rs:606}\
+            @{crates/svpflow2/src/gpu.rs:631}\
+            @{crates/svpflow2/src/gpu.rs:632}\
+        })\
+    }\
+\
+@{crates/svpflow2/src/gpu.rs:1078:0:21}queues(\
+        @{crates/svpflow-host/src/context.rs:360}\
+        @{crates/svpflow2/src/gpu.rs:92}\
+        @{crates/svpflow1/src/analyse/gpu_chain.rs:214}\
+        target@{crates/svpflow-host/src/hardware.rs:22:15:29}\
+       @{crates/svpflow2/src/gpu.rs:600:15:29}: usize,\
+@{crates/svpflow-core/src/renderer.rs:700:0:16}DeviceQueue@{crates/svpflow-wasm/src/lib.rs:563:60:72}\
+@{crates/svpflow1/src/analyse/gpu.rs:509:4:27}hared.context;\
         @{crates/svpflow2/src/gpu.rs:529}\
         @{crates/svpflow2/src/gpu.rs:530}\
             let mut errs = [0; 2];\
@@ -147,79 +224,46 @@ const RENDER_PARAMS_ARG: ClUint = 7;
         @{crates/svpflow2/src/gpu.rs:554}\
             @{crates/svpflow2/src/gpu.rs:555}\
         }\
-        @{crates/svpflow2/src/gpu.rs:557}\
-        @{crates/svpflow2/src/gpu.rs:558}\
-        @{crates/svpflow2/src/gpu.rs:559}\
-            @{crates/svpflow2/src/gpu.rs:560}\
-        @{crates/svpflow2/src/gpu.rs:561}\
-        @{crates/svpflow2/src/gpu.rs:562}\
-            @{crates/svpflow2/src/gpu.rs:563}\
-        @{crates/svpflow2/src/gpu.rs:564}\
-            @{crates/svpflow2/src/gpu.rs:565}\
-        @{crates/svpflow2/src/gpu.rs:513}\
-            @{crates/svpflow2/src/gpu.rs:567}\
-        };\
-        @{crates/svpflow2/src/gpu.rs:569}\
-        @{crates/svpflow2/src/gpu.rs:570}\
-            @{crates/svpflow2/src/gpu.rs:571}\
-            @{crates/svpflow2/src/gpu.rs:572}\
-            @{crates/svpflow2/src/gpu.rs:573}\
-        {\
+@{crates/svpflow2/src/gpu.rs:595:4:38}@{crates/svpflow1/src/analyse/gpu.rs:533:28:48}@{crates/svpflow-host/src/hardware.rs:119:12:24});\
+@{crates/svpflow1/src/analyse/gpu.rs:534:4:25}@{crates/svpflow-host/src/hardware.rs:119:12:24} {\
+@{crates/svpflow-core/src/renderer.rs:2243:0:22}esourc@{crates/svpflow2/src/gpu/blend.rs:460:24:40}Self::create_@{crates/svpflow2/src/gpu.rs:600:16:28}(cl, shared@{crates/svpflow2/src/gpu/vram.rs:59:52:64} @{crates/svpflow-capi/src/host.rs:249}\
+                @{crates/svpflow2/src/gpu.rs:627}
+525i\
+@{crates/svpflow2/src/gpu.rs:629:4:59}resources));\
+        }\
+@{crates/svpflow1/src/analyse/gpu.rs:1209:4:20}_re@{crates/svpflow2/src/gpu/blend.rs:554:16:36}\
             @{crates/svpflow2/src/gpu.rs:545}\
-                @{crates/svpflow2/src/gpu.rs:576}\
-                    @{crates/svpflow2/src/gpu.rs:577}\
-                }\
-                @{crates/svpflow2/src/gpu.rs:579}\
-                    @{crates/svpflow2/src/gpu.rs:580}\
-                }\
-                @{crates/svpflow2/src/gpu.rs:582}\
-                    @{crates/svpflow2/src/gpu.rs:583}\
-                }\
                 @{crates/svpflow2/src/gpu.rs:585}\
                     @{crates/svpflow2/src/gpu.rs:586}\
                         @{crates/svpflow2/src/gpu.rs:588}\
-                        @{crates/svpflow2/src/gpu.rs:589}\
-                    }\
-                }\
-            }\
+                        @{crates/svpflow2/src/gpu.rs:589}
+525,550d
+554i\
             @{crates/svpflow2/src/gpu.rs:593}\
         }\
-        @{crates/svpflow2/src/gpu.rs:595}\
-            @{crates/svpflow2/src/gpu.rs:596}\
-            @{crates/svpflow2/src/gpu.rs:597}\
-            @{crates/svpflow2/src/gpu.rs:598}\
-        @{crates/svpflow2/src/gpu.rs:599}\
+        Ok(DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:595:19:36}})\
+    }\
+\
+    unsafe fn on_device(\
+        @{crates/svpflow2/src/gpu.rs:90}\
+        @{crates/svpflow2/src/gpu.rs:92}\
+        shared: &'static Shared,\
+        @{crates/svpflow2/src/gpu.rs:471}\
+        @{crates/svpflow2/src/gpu.rs:472}\
+        @{crates/svpflow2/src/gpu.rs:473}\
+    @{crates/svpflow2/src/gpu.rs:474}\
+        let &Shared {\
+            @{crates/svpflow2/src/gpu.rs:518}\
+            @{crates/svpflow2/src/gpu.rs:519}\
+            @{crates/svpflow2/src/gpu.rs:520}\
+        } = shared;\
+        @{crates/svpflow2/src/gpu.rs:525}\
+        @{crates/svpflow2/src/gpu.rs:526}\
+        @{crates/svpflow2/src/gpu.rs:527}\
         @{crates/svpflow2/src/gpu.rs:600}\
-        @{crates/svpflow2/src/gpu.rs:601}\
-            @{crates/svpflow2/src/gpu.rs:558}\
-            @{crates/svpflow2/src/gpu.rs:533:16:65}@{crates/svpflow2/src/gpu.rs:560:52:91}\
-            @{crates/svpflow2/src/gpu.rs:561}\
-            @{crates/svpflow2/src/gpu.rs:606}\
-                @{crates/svpflow2/src/gpu.rs:607}
-525i\
-            @{crates/svpflow2/src/gpu.rs:609}\
-                @{crates/svpflow2/src/gpu.rs:610}\
-            @{crates/svpflow2/src/gpu.rs:513}\
-                @{crates/svpflow2/src/gpu.rs:567}\
-            };\
-            @{crates/svpflow2/src/gpu.rs:614}\
-            @{crates/svpflow2/src/gpu.rs:615}
-525,544d
-549i\
-                    @{crates/svpflow2/src/gpu.rs:620}\
-                        @{crates/svpflow2/src/gpu.rs:621}\
-                    }\
-                    @{crates/svpflow2/src/gpu.rs:623}
-549d
-553i\
-                @{crates/svpflow2/src/gpu.rs:627}
-554i\
-            @{crates/svpflow2/src/gpu.rs:629}\
-                @{crates/svpflow2/src/gpu.rs:630}\
-                @{crates/svpflow2/src/gpu.rs:631}\
-                @{crates/svpflow2/src/gpu.rs:632}\
-            @{crates/svpflow2/src/gpu.rs:633}\
-        }\
+        let DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:595:19:36}} = unsafe {\
+            Self::create_queues@{crates/svpflow2/src/gpu.rs:639:48:62}shared,@{crates/svpflow2/src/gpu.rs:527:15:28},@{crates/svpflow2/src/gpu.rs:600:15:29})\
+        }?;\
         #[cfg(debug_assertions)]\
         @{crates/svpflow2/src/gpu.rs:635}\
         @{crates/svpflow2/src/gpu.rs:636}\
@@ -329,14 +373,16 @@ impl<'a> HostTransfers<'a> {\
         }\
         let events = &mut self.events[..count];\
         @{crates/svpflow1/src/analyse/gpu.rs:1172}\
-        let status = unsafe { gpu.note((gpu.cl.WaitForEvents)(count as ClUint, events.as_ptr())) };\
-        @{crates/svpflow1/src/analyse/gpu_chain.rs:1038}\
+@{crates/svpflow2/src/gpu/blend.rs:836:4:20}leted =@{crates/svpflow2/src/gpu.rs:1677:15:33}count).is_ok_and(|cou@{crates/svpflow2/src/filter.rs:915:28:40}\
+            gpu.note(@{crates/svpflow1/src/analyse/gpu.rs:395:16:39}count, events.as_ptr()@{crates/svpflow2/src/gpu.rs:940:32:48}\
+        });\
+    @{crates/svpflow1/src/super_build.rs:325:0:12}leted {\
             unsafe { gpu.settle_host_transfers(self.queue, events) };\
         }\
         for event in events {\
             unsafe { (gpu.cl.ReleaseEvent)(std::mem::replace(event, std::ptr::null_mut())) };\
         }\
-        @{crates/svpflow1/src/analyse/gpu.rs:991}\
+        completed\
     }\
 }\
 \
@@ -472,7 +518,13 @@ impl Drop for HostTransfers<'_> {\
         @{crates/svpflow2/src/gpu.rs:651}\
     }\
 \
-    fn defer_host_buffers@{crates/svpflow2/src/gpu.rs:1428:24:55}data: impl Send + 'static) {\
+    fn defer_host_buffers(\
+        @{crates/svpflow-core/src/layer.rs:647}\
+        @{crates/svpflow2/src/gpu.rs:144}\
+@{crates/svpflow1/src/analyse/field.rs:879:4:21}HostBuffers,\
+@{crates/svpflow2/src/core.rs:353:0:22}@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>,\
+    ) {\
+@{crates/svpflow1/src/analyse_filter.rs:477:4:23}(buffers, blend);\
         if unsafe { (self.cl.RetainCommandQueue)(queue) } != CL_SUCCESS {\
             std::mem::forget(data);\
             @{crates/svpflow2/src/gpu.rs:1160}\
@@ -492,7 +544,7 @@ impl Drop for HostTransfers<'_> {\
 \
     fn drain_uploads@{crates/svpflow2/src/gpu.rs:1428:24:55}buffers: HostBuffers) {\
         if !unsafe { self.finish_host_queue(queue) } {\
-            self.defer_host_buffers(queue, buffers);\
+    @{crates/svpflow1/src/analyse/gpu.rs:935:0:18}_host_buffers(queue, buffers, None);\
         } else if !self.queue_failed() {\
             self.host_buffers.recycle(buffers);\
         }
@@ -768,7 +820,9 @@ mod tests {\
         first.packed_ext = vec![2; 48];\
         first.packed_mask = vec![3; 32];\
         let owner = std::sync::Arc::new(());\
-        first.held.push(Box::new(std::sync::Arc::clone(&owner)));\
+        firs@{crates/svpflow2/src/gpu/cover.rs:172:15:27}super::HeldUpload::Probe {\
+            _owner@{crates/svpflow2/src/gpu.rs:873:16:41}owner),\
+        });\
         let original = (\
             first.packed_base.as_ptr(),\
             first.packed_ext.as_ptr(),\
@@ -791,22 +845,22 @@ mod tests {\
                 next.packed_mask.as_ptr(),\
             )\
         );\
-        assert!(next.held.is_empty());\
+@{crates/svpflow-core/src/smooth.rs:2641:4:20}next.held.entri@{crates/svpflow2/src/blend.rs:496:16:29});\
         assert_eq!(std::sync::Arc::strong_count(&owner), 1);\
     }\
 \
     #[test]\
-    fn failed_owned_queue_drain_stays_on_cpu() {\
-        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
-            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
-            @{crates/svpflow2/src/gpu.rs:4108}\
-        };\
-\
+    fn failed_owned_queue_drain_stays_on_cpu(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         unsafe extern "C" fn out_of_resources(_: super::ClCommandQueue) -> super::ClInt {\
             super::CL_OUT_OF_RESOURCES\
         }\
 \
-        let queue = gpu.units[0].lock().unwrap().queue;\
+        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
+            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
+            @{crates/svpflow-core/src/smooth_options.rs:242}\
+        };\
+\
+@{crates/svpflow1/src/analyse/gpu.rs:1631:4:24}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:73:16:29}@{crates/svpflow-core/src/params.rs:262:40:52}?.queue;\
         let mark = gpu.mark();\
         let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_resources);\
         unsafe { gpu.finish_host_queue(queue) };\
@@ -818,44 +872,37 @@ mod tests {\
         assert!(!gpu.recover(gpu.mark()));\
         @{crates/svpflow2/src/reference.rs:1039}\
         assert!(gpu.cpu_render());\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 \
     #[test]\
-    fn failed_render_queue_keeps_host_buffers_until_it_drains() {\
-        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
-            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
-            @{crates/svpflow2/src/gpu.rs:4108}\
-        };\
-\
-        use std::sync::{\
-            Arc,\
-            atomic::{AtomicBool, Ordering},\
-        };\
-\
-        struct PendingBuffer(Arc<AtomicBool>);\
-\
-        impl Drop for PendingBuffer {\
-            @{crates/svpflow2/src/gpu.rs:747}\
-                self.0.store(true, Ordering::Release);\
-            }\
-        }\
+    fn failed_render_queue_keeps_host_buffers_until_it_drains(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+        @{crates/svpflow-core/src/smooth_engine.rs:11}\
 \
         unsafe extern "C" fn out_of_host_memory(_: super::ClCommandQueue) -> super::ClInt {\
             super::CL_OUT_OF_HOST_MEMORY\
         }\
 \
-        let released = Arc::new(AtomicBool::new(false));\
+        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
+            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
+            @{crates/svpflow-core/src/smooth_options.rs:242}\
+        };\
+\
+@{crates/svpflow-core/src/renderer.rs:748:8:24}r@{crates/svpflow-capi/src/host.rs:645:16:28}());\
         let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_host_memory);\
         {\
-            let mut unit = gpu.units[0].lock().unwrap();\
-            unit.held.push(Box::new(PendingBuffer(Arc::clone(&released))));\
+@{crates/svpflow2/src/gpu/blend.rs:878:0:27}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:73:16:29}@{crates/svpflow-core/src/params.rs:262:40:52}?;\
+@{crates/svpflow2/src/gpu/cover.rs:172:0:27}super::HeldUpload::Probe {\
+                _owner@{crates/svpflow-capi/src/host.rs:649:16:30}owner),\
+            });\
             gpu.finish_render_queue(&mut unit);\
         }\
-        assert!(!released.load(Ordering::Acquire));\
+        assert_eq!(@{crates/svpflow-capi/src/host.rs:595:24:43}owner), 2);\
         assert!(gpu.cpu_render());\
         gpu.cl.core.Finish = finish;\
         drop(gpu);\
-        assert!(released.load(Ordering::Acquire));\
+        assert_eq!(@{crates/svpflow-capi/src/host.rs:595:24:43}owner), 1);\
+        @{crates/svpflow-core/src/params.rs:161}\
     }\
 \
     #[test]\

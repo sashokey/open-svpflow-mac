@@ -5,11 +5,11 @@
 50i\
             prop_delete_key@{crates/svpflow2/src/frame.rs:47:24:64}DELETE_KEY) },
 68i\
-        position: FramePosition,
+@{crates/svpflow1/src/analyse/recalc.rs:715:8:24}: &FramePosition,
 68,69d
 97s~^(.{77}).{13}(.{3}).{2}$~\1posi\2n);~
 205i\
-        position: FramePosition,
+@{crates/svpflow1/src/analyse/recalc.rs:715:8:24}: &FramePosition,
 205,206d
 209i\
         let current = position.duration(timing);\

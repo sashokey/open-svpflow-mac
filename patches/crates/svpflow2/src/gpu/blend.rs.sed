@@ -2,6 +2,14 @@
     @{crates/svpflow2/src/gpu/blend.rs:9:4:56}HostTransfers, KernelParams, Layer,\
     StillMask, SuperEntry,
 9d
+85i\
+\
+@{crates/svpflow-core/src/smooth.rs:2149:8:20}ype BlendUploads = (\
+   @{crates/svpflow2/src/gpu/blend.rs:90:11:33}\
+   @{crates/svpflow2/src/gpu/blend.rs:91:11:28}\
+   @{crates/svpflow2/src/gpu/blend.rs:92:11:26}\
+   @{crates/svpflow2/src/gpu/blend.rs:93:10:24}\
+);
 257s~^(.{11}).{17}(.{14}).{1}(.{3}).{7}$~\1\2\30;~
 259,260d
 263i\
@@ -18,7 +26,8 @@
             let Pending { frames, layers, motion, masks, .. } = pending;\
             self.defer_host_buffers(\
                 @{crates/svpflow2/src/gpu/blend.rs:388}\
-                (unit.take_host_buffers(), frames, layers, motion, masks),\
+                unit.take_host_buffers(),\
+@{crates/svpflow2/src/gpu/blend.rs:586:0:27}s, layers@{crates/svpflow-wasm/src/lib.rs:841:61:77}),\
             );
 415,416d
 418,419d

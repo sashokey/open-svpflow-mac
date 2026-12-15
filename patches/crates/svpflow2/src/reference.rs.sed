@@ -11,11 +11,13 @@
 439s~^(.{50}).{13}(.{3})$~\1\2~
 441s~^(.{38}).{3}(.{17})$~\1\2~
 447s~^(.{36}).{15}(.{3})$~\1\2~
-546s~^(.{18}).{7}(.{8}).{7}(.{8}).{7}(.{4})$~\1y\2u\3v\4~
+546i\
+@{crates/svpflow-core/src/renderer.rs:3240:0:18}luma), Some(chroma_u), Some(chroma_v)) =
+546d
 552i\
         @{crates/svpflow2/src/reference.rs:553:8:36}crate::gpu::RenderFrame {\
             sources: [@{crates/svpflow2/src/reference.rs:554:12:36} next.sources(linear)],\
-            outputs: [y, u, v],\
+    @{crates/svpflow1/src/analyse/pyramid.rs:84:0:18}@{crates/svpflow-core/src/smooth.rs:999:13:25}_u, chroma_v],\
             @{crates/svpflow2/src/reference.rs:497}\
             motion: crate::gpu::MotionField {\
                 key: motion_key,\
@@ -36,7 +38,7 @@
 572,575d
 581i\
         let position = frame::FramePosition::new(timing, frame, n);\
-        @{crates/svpflow2/src/core.rs:787:8:75}position) };
+@{crates/svpflow2/src/core.rs:787:0:75}&position) };
 581,583d
 595s~^(.{8}).{7}(.{6}).{10}(.{13}).{2}$~\1\2:\3,~
 627i\
@@ -70,6 +72,6 @@
 1360s~^(.{75}).{7}(.{7}).{1}(.{3})$~\1\2\3~
 1366i\
         let position = frame::FramePosition::new(timing, frame, n);\
-        @{crates/svpflow2/src/core.rs:787:8:75}position) };
+@{crates/svpflow2/src/core.rs:787:0:75}&position) };
 1366,1368d
 1627s~^(.{52}).{21}$~\1)~

@@ -7,7 +7,7 @@
 @{crates/svpflow-core/src/smooth.rs:8}\
 use std::ffi::{CStr, c_char, c_void};\
 @{crates/svpflow1/src/analyse/gpu_chain.rs:7}\
-@{crates/svpflow2/src/still.rs:1}
+@{crates/svpflow-capi/src/lib.rs:9:0:28}MutexGuard};
 $a\
 fn handle(id: usize) -> ClMem {\
     std::ptr::without_provenance_mut(id)\
@@ -69,9 +69,19 @@ unsafe extern "C" fn enqueue_kernel(\
     CL_SUCCESS\
 }\
 \
-fn mock_context() -> GpuContext {\
+fn locked<T>(mutex: &Mutex<T>@{crates/svpflow-capi/src/lib.rs:213:0:12}@{crates/svpflow1/src/analyse/gpu.rs:795:47:62}T@{crates/svpflow-wasm/src/lib.rs:541:80:92}\
+    mutex@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:73:16:29}@{crates/svpflow-core/src/params.rs:262:40:52}\
+}\
+\
+static SHARED: S@{crates/svpflow1/src/analyse/gpu_chain.rs:300:13:29}\
+@{crates/svpflow-capi/src/host.rs:373:0:13}@{crates/svpflow1/src/analyse/gpu_chain.rs:334}\
+@{crates/svpflow1/src/analyse/gpu.rs:272:0:13}@{crates/svpflow1/src/analyse/gpu_chain.rs:334}\
+    variant@{crates/svpflow1/src/analyse/gpu.rs:552:23:49}\
+};\
+\
+fn mock_opencl(@{crates/svpflow1/src/super_filter.rs:126:0:14}enCl, String> {\
     EVENTS.take();\
-    let mut cl = unsafe { OpenCl::load() }.unwrap();\
+    let mu@{crates/svpflow1/src/analyse/gpu.rs:485:10:40} }?;\
     cl.core.GetDeviceInfo = no_info;\
     cl.core.CreateCommandQueue = create_queue;\
     cl.core.CreateKernel = create_kernel;\
@@ -87,15 +97,15 @@ fn mock_context() -> GpuContext {\
     cl.ReleaseCommandQueue = success;\
     cl.RetainCommandQueue = success;\
     cl.ReleaseKernel = success;\
-    static SHARED: Shared = Shared {\
-        context: null_mut(),\
-        program: null_mut(),\
-        variants: Mutex::new(Vec::new()),\
-    };\
-    let mut gpu = unsafe { GpuContext::on_device(cl, null_mut(), &SHARED, 1, 8, false) }.unwrap();\
+    Ok(cl)\
+}\
+\
+fn mock_context@{crates/svpflow-host/src/opencl.rs:232:22:35}@{crates/svpflow2/src/gpu/layer.rs:5:56:68}String> {\
+@{crates/svpflow1/src/analyse/gpu.rs:485:4:17}mock_opencl()?;\
+    let mu@{crates/svpflow1/src/analyse/gpu.rs:392:10:27}@{crates/svpflow2/src/blend.rs:730:39:51}on_device(cl, @{crates/svpflow1/src/analyse/gpu.rs:487:53:66}SHARED, 1, 8, false) }?;\
     gpu.profile.unified_memory = true;\
     {\
-        let mut unit = gpu.units[0].lock().unwrap();\
+@{crates/svpflow2/src/gpu/blend.rs:878:4:27}locked(&gpu.units[0])?;\
         unit.variant_kernels.push((1, handle(4)));\
         unit.motion[0] = ImageSlot {\
             mem: handle(5),\
@@ -105,14 +115,40 @@ fn mock_context() -> GpuContext {\
         };\
         unit.motion_key[0] = 0;\
     }\
-    gpu\
+    Ok(gpu)\
 }\
 \
 #[test]\
-fn blend_can_start_without_an_unrelated_render_kernel() {\
-    let gpu = mock_context();\
-    let job = gpu.blend_begin(4, 4, 2, 1.0, false, false, 0).unwrap();\
+fn missing_upload_kernel_releases_the_copy_kernel_and_all_queues(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow-host/src/opencl.rs:40:0:24} no_@{crates/svpflow2/src/gpu.rs:559:16:29}(\
+        @{crates/svpflow2/src/gpu.rs:94}\
+        @{crates/svpflow-capi/src/host.rs:49}\
+        er@{crates/svpflow-capi/src/host.rs:1347:8:20}\
+    ) -> ClKernel {\
+        if @{crates/svpflow-capi/src/host.rs:1099:20:51} == c@{crates/svpflow2/src/gpu.rs:557:43:56} {\
+@{crates/svpflow2/src/blend.rs:704:0:22}err = -46 };\
+@{crates/svpflow2/src/gpu/layer.rs:196:0:20}ull_mut();\
+        }\
+@{crates/svpflow-host/src/vs4.rs:503:0:23}_@{crates/svpflow1/src/analyse/gpu.rs:1065:41:61}, err) }\
+    }\
+\
+@{crates/svpflow-core/src/smooth_engine.rs:201:0:14} = mock_opencl()?;\
+    cl.core.@{crates/svpflow-host/src/opencl.rs:64:11:26}no_@{crates/svpflow2/src/gpu.rs:559:16:29};\
+    @{crates/svpflow2/src/gpu.rs:457:22:44} = release;\
+   @{crates/svpflow1/src/analyse/gpu.rs:631:26:44}= release;\
+@{crates/svpflow2/src/reference.rs:854:4:30}@{crates/svpflow2/src/blend.rs:730:39:51}on_device(cl, @{crates/svpflow1/src/analyse/gpu.rs:487:53:66}SHARED, 1, 8, false) };\
+@{crates/svpflow1/src/analyse/metric.rs:80:8:22}sult.is_err());\
+    assert_eq!(EVENTS.take(), [Release(2), Release(1), Release(1), Release(1)]);\
+    @{crates/svpflow-core/src/params.rs:161}\
+}\
+\
+#[test]\
+fn blend_can_start_without_an_unrelated_render_kernel(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow-capi/src/lib.rs:265:8:22}mock_context()?;\
+@{crates/svpflow2/src/blend.rs:289:4:34}4, 4, 2, 1.0@{crates/svpflow2/src/peel.rs:634:40:56}0)\
+@{crates/svpflow-wasm/src/lib.rs:364:4:20}could not start blend")?;\
     @{crates/svpflow2/src/blend.rs:313}\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[derive(Debug, PartialEq)]\
@@ -167,21 +203,22 @@ unsafe extern "C" fn read(\
     {\
         return -1;\
     }\
+    let@{crates/svpflow2/src/filter.rs:1052:7:19} u8@{crates/svpflow-host/src/hardware.rs:213:24:41} @{crates/svpflow-capi/src/host.rs:249}\
+        return CL_OUT_OF_RESOURCES;\
+    };\
     @{crates/svpflow1/src/half.rs:18}\
         *event.cast::<ClEvent>() = handle(10 + bytes);\
-        std::ptr::write_bytes(output.cast::<u8>(), bytes as u8, bytes);\
+@{crates/svpflow-core/src/smooth.rs:5202:24:48}bytes(output@{crates/svpflow-core/src/smooth.rs:5246:43:59}alue, bytes);\
     }\
     CL_SUCCESS\
 }\
 \
-fn hold_upload(gpu: &GpuContext) -> Arc<()> {\
+fn hold_upload(@{crates/svpflow2/src/blend.rs:608:8:24}@{crates/svpflow2/src/nvof.rs:415:4:20}()@{crates/svpflow-wasm/src/lib.rs:541:80:92}\
     let owner = Arc::new(());\
-    gpu.units[0]\
-        @{crates/svpflow2/src/gpu/blend.rs:120}\
-        .unwrap()\
-        @{crates/svpflow2/src/gpu/layer.rs:94}\
-        .push(Box::new(Arc::clone(&owner)));\
-    owner\
+    locked(&gpu.units[0])?.held.push(super::HeldUpload::Probe {\
+        _owner@{crates/svpflow-capi/src/host.rs:649:16:30}owner),\
+    });\
+    Ok(owner)\
 }\
 \
 fn render(gpu: &GpuContext, [y, u, v]: [&mut [u8]; 3]) -> Option<()> {\
@@ -211,33 +248,35 @@ fn render(gpu: &GpuContext, [y, u, v]: [&mut [u8]; 3]) -> Option<()> {\
 }\
 \
 #[test]\
-fn read_failure_settles_started_transfers_and_releases_completed_uploads() {\
-    let gpu = mock_context();\
-    let owner = hold_upload(&gpu);\
+fn read_failure_settles_started_transfers_and_releases_completed_uploads(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow-capi/src/lib.rs:265:8:22}mock_context()?;\
+@{crates/svpflow-core/src/renderer.rs:748:12:24}r = hold_upload(&gpu)?;\
     assert!(render(&gpu, [&mut [0; 4], &mut [0; 2], &mut [0; 1]]).is_none());\
     assert_eq!(EVENTS.take(), [Wait(1), Release(14), Release(10)]);\
     assert_eq!(Arc::strong_count(&owner), 1);\
-    assert_eq!(gpu.dst_pool.lock().unwrap().len(), 1);\
+    assert_eq!(locked(&gpu.dst_pool)?.len(), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[test]\
-fn failed_queue_drain_defers_uploads_and_discards_destinations() {\
-    let mut gpu = mock_context();\
-    let owner = hold_upload(&gpu);\
+fn failed_queue_drain_defers_uploads_and_discards_destinations(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow2/src/light.rs:352:0:13}pu = mock_context()?;\
+@{crates/svpflow-core/src/renderer.rs:748:12:24}r = hold_upload(&gpu)?;\
     gpu.cl.core.Finish = fail;\
     assert!(render(&gpu, [&mut [0; 4], &mut [0; 2], &mut [0; 1]]).is_none());\
     assert!(gpu.cpu_render());\
-    assert!(gpu.dst_pool.lock().unwrap().is_empty());\
+@{crates/svpflow-core/src/smooth.rs:2641:8:20}locked(&gpu.dst_pool)?@{crates/svpflow2/src/gpu.rs:1936:39:52}\
     assert_eq!(Arc::strong_count(&owner), 2);\
     gpu.cl.core.Finish = success;\
     drop(gpu);\
     assert_eq!(Arc::strong_count(&owner), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[test]\
-fn failed_read_wait_keeps_submitted_uploads_until_the_queue_drains() {\
-    let mut gpu = mock_context();\
-    let owner = hold_upload(&gpu);\
+fn failed_read_wait_keeps_submitted_uploads_until_the_queue_drains(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow2/src/light.rs:352:0:13}pu = mock_context()?;\
+@{crates/svpflow-core/src/renderer.rs:748:12:24}r = hold_upload(&gpu)?;\
     gpu.cl.core.WaitForEvents = fail_wait;\
     gpu.cl.core.Finish = fail;\
     assert!(render(&gpu, [&mut [0; 4], &mut [0; 3], &mut [0; 1]]).is_none());\
@@ -258,32 +297,35 @@ fn failed_read_wait_keeps_submitted_uploads_until_the_queue_drains() {\
     gpu.cl.core.Finish = success;\
     drop(gpu);\
     assert_eq!(Arc::strong_count(&owner), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[test]\
-fn failed_flush_releases_the_kernel_event_without_starting_reads() {\
-    let mut gpu = mock_context();\
+fn failed_flush_releases_the_kernel_event_without_starting_reads(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow2/src/light.rs:352:0:13}pu = mock_context()?;\
     gpu.cl.core.Flush = fail;\
     assert!(render(&gpu, [&mut [0; 4], &mut [0; 3], &mut [0; 1]]).is_none());\
     assert_eq!(EVENTS.take(), [Release(10)]);\
-    assert_eq!(gpu.dst_pool.lock().unwrap().len(), 1);\
+    assert_eq!(locked(&gpu.dst_pool)?.len(), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[test]\
-fn completed_reads_return_all_planes_and_release_events_once() {\
-    let gpu = mock_context();\
+fn completed_reads_return_all_planes_and_@{crates/svpflow-host/src/context.rs:406:8:21}s_once(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
+@{crates/svpflow-capi/src/lib.rs:265:8:22}mock_context()?;\
     let (mut y, mut u, mut v) = ([0; 4], [0; 3], [0; 1]);\
-    render(&gpu, [&mut y, &mut u, &mut v]).unwrap();\
+@{crates/svpflow1/src/analyse/metric.rs:80:8:22}nder(&gpu, [&mut y, &mut u, &mut v]@{crates/svpflow2/src/gpu/vram.rs:101:40:52};\
     assert_eq!((y, u, v), ([4; 4], [3; 3], [1; 1]));\
     assert_eq!(\
         EVENTS.take(),\
         [Wait(3), Release(14), Release(13), Release(11), Release(10)]\
     );\
-    assert_eq!(gpu.dst_pool.lock().unwrap().len(), 1);\
+    assert_eq!(locked(&gpu.dst_pool)?.len(), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }\
 \
 #[test]\
-fn pinned_readback_reuses_staging_and_exposes_only_complete_frames() {\
+fn pinned_readback_reuses_staging_and_exposes_only_complete_frames(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
     unsafe extern "C" fn unmap(\
         _: ClCommandQueue,\
         _: ClMem,\
@@ -296,10 +338,10 @@ fn pinned_readback_reuses_staging_and_exposes_only_complete_frames() {\
     }\
 \
     let mut staging = [0; 8];\
-    let mut gpu = mock_context();\
+@{crates/svpflow2/src/light.rs:352:0:13}pu = mock_context()?;\
     gpu.profile.unified_memory = false;\
     gpu.cl.core.EnqueueUnmapMemObject = unmap;\
-    gpu.pins.lock().unwrap().push(Pin {\
+    locked(&gpu.pins)?.push(Pin {\
         mem: handle(8),\
         ptr: staging.as_mut_ptr(),\
         size: staging.len(),\
@@ -307,8 +349,9 @@ fn pinned_readback_reuses_staging_and_exposes_only_complete_frames() {\
     let (mut y, mut u, mut v) = ([0; 4], [0; 3], [0; 1]);\
     assert!(render(&gpu, [&mut y, &mut u[..2], &mut v]).is_none());\
     assert_eq!(y, [0; 4]);\
-    assert_eq!(gpu.pins.lock().unwrap().len(), 1);\
-    render(&gpu, [&mut y, &mut u, &mut v]).unwrap();\
+    assert_eq!(locked(&gpu.pins)?.len(), 1);\
+@{crates/svpflow1/src/analyse/metric.rs:80:8:22}nder(&gpu, [&mut y, &mut u, &mut v]@{crates/svpflow2/src/gpu/vram.rs:101:40:52};\
     assert_eq!((y, u, v), ([4; 4], [3; 3], [1; 1]));\
-    assert_eq!(gpu.pins.lock().unwrap().len(), 1);\
+    assert_eq!(locked(&gpu.pins)?.len(), 1);\
+    @{crates/svpflow-core/src/params.rs:161}\
 }
