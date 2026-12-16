@@ -266,8 +266,8 @@
       "rust": "1.100.1",
       "cargo": "1.100.1",
       "python": "3.15.3",
-      "node": "26.13.1",
-      "magick": "7.1.2-37",
+      "node": "26.15.0",
+      "magick": "7.1.2-38",
       "mpv": "0.42.0",
       "ffmpeg": "9.1",
       "vapoursynth": "82",
@@ -348,16 +348,20 @@
         "sha256": "0eb73a6b5b7c6cbf44da39f0da017b23442a500b4ba565ea880af48df10bde82"
       },
       "node": {
-        "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.xz",
-        "sha256": "af6202f5370a3a5209e85dc543758dfd9f44c8726626a236730cd603a67a8559"
+        "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.xz",
+        "sha256": "301ba5407ac685098145d542eebcba79937595064d4b65a57a94321821c2cf1f"
       },
       "ast-serialize": {
         "url": "https://files.pythonhosted.org/packages/23/c4/a8a2ca21e3943555b48221f8fba546877a7ad39efaf6505506524967d7c4/ast_serialize-0.13.1-cp315-abi3.abi3t-macosx_11_0_arm64.whl",
         "sha256": "68f8829d114dab6c9db4a8bbb8d0e342958faee1b5e15a29022678df639960f8"
+      },
+      "magick": {
+        "url": "https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-38/ImageMagick-7.1.2-38-portable-Q16-HDRI-macos-arm64.tar.xz",
+        "sha256": "e7bcde9fc52c46c9e18880a0ce57b00d5970b54ad5190d2725fcab338b7038b5"
       }
     },
     "python": "635ed205310195dfe5d70eea5dce52c138e315fab289c90b1f61f7e79072308e",
-    "node": "266dec4dce3a6cdcf5cdc38722a00cf5ae6a12cc51068d2a227655bbb75751ec",
+    "node": "01664f317e265db40aafb46abcc7c3800fda6f315a07349219d9041da0722e8b",
     "executables": {
       "/usr/bin/xcrun": "357b54c472db9ed0618a08693cf480c8914851e2e7a458f544333a28712d5db9",
       "/usr/bin/sed": "1f103c01e9b46e0c3af3376774e1411f7c75327176238390edbff46b30cd6a3e",
@@ -365,8 +369,7 @@
       "/usr/bin/ld": "0c2d1a7dffa9727e074befbde948a8bf517dbbf877c1b4f5ff8c068fe5c0914e",
       "/usr/bin/iconutil": "603535fef7b5026e2907d893f804e906f48bdfd9aa7d65190dbee63e31190075",
       "/usr/bin/codesign": "41bc269e5f729351976fd822c696721b6ace353465d405f7e563ec92180c9ec4",
-      "/usr/bin/swift": "0c2d1a7dffa9727e074befbde948a8bf517dbbf877c1b4f5ff8c068fe5c0914e",
-      "/opt/homebrew/bin/magick": "7881423456616625f9c5cf6dee3a8726bcebdf53bedbcba1be911c86e0c3bc6d"
+      "/usr/bin/swift": "0c2d1a7dffa9727e074befbde948a8bf517dbbf877c1b4f5ff8c068fe5c0914e"
     },
     "test_binaries": {
       "/opt/homebrew/bin/mpv": "430faa39d0c315758f2dfa23bab1012a57c596c82a16e911f34f9a4f4abdd1aa",
@@ -389,7 +392,8 @@
     "apple_tools": "ebf9abdc22b0bee08c1e7233ff687ed8d094f7526241ed73ce8e8bbb22fb707f",
     "cargo_clippy": "89f22e83b7530e161335f56c324c58f923a94cec3bda4b55526bb8d1a4ccd104",
     "clippy_driver": "47a64d7aebc87cabc5b0547d7eb84a8e201120a37cf405e24b6682637a314127",
-    "checks": "911878776fd219d21ddf90c2d3f4a7148e195cf05dbfaffb32f97b71842b5838"
+    "checks": "911878776fd219d21ddf90c2d3f4a7148e195cf05dbfaffb32f97b71842b5838",
+    "magick": "2fb32f0cd516501e5e4d5efb8cc7fbd806c34f2e74513b793007788a910fa22b"
   },
   "registry": {
     "cfg-if-1.0.5": {

@@ -18,6 +18,7 @@ class ToolPins(TypedDict):
     test_binaries: dict[str, str]
     python: str
     node: str
+    magick: str
     rustc: str
     cargo: str
     rustdoc: str
@@ -142,7 +143,7 @@ def parse_tools(value: object) -> ToolPins:
     return ToolPins(
         versions=string_map(pins.get("versions"), "versions"),
         distribution={name: parse_archive(pin) for name, pin in archives.items()},
-        python=digest("python"), node=digest("node"),
+        python=digest("python"), node=digest("node"), magick=digest("magick"),
         executables=string_map(pins.get("executables"), "executables"),
         test_binaries=string_map(pins.get("test_binaries"), "test_binaries"),
         rustc=digest("rustc"), cargo=digest("cargo"), rustdoc=digest("rustdoc"), rust_llvm=digest("rust_llvm"),

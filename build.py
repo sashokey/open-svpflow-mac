@@ -40,7 +40,8 @@ def build_launcher(tree: Path, lock: BuildLock, records: list[dict[str, object]]
     materials = notices.collect(work, lock, tools, records, packages, APP_NAME, version)
     tools.check_apple()
     executable = build_executable(ROOT, work / "swift", env=tools.env)
-    icons = generate_icons(ROOT, work / "icons", env=tools.env)
+    tools.check_render_tools()
+    icons = generate_icons(ROOT, work / "icons", magick=tools.magick, env=tools.env)
     app = assemble_bundle(ROOT, work / "target/release", executable, icons, work, version, materials)
     sign_bundle(app, env=tools.env)
     return app

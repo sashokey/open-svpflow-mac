@@ -98,6 +98,15 @@ def install_shader_checker(file: Path, root: Path, version: str) -> None:
         raise ValueError("Missing WebGPU checker")
 
 
+def install_magick(file: Path, root: Path) -> Path:
+    configuration = {"colors.xml", "delegates.xml", "policy.xml"}
+    files = {"bin/magick"} | {"etc/ImageMagick-7/" + name for name in configuration}
+    unpack(file, root, file.name.removesuffix(".tar.xz") + "/", members=files)
+    if not all((root / name).is_file() for name in files):
+        raise ValueError("Incomplete ImageMagick distribution")
+    return root / "bin/magick"
+
+
 def install_node(file: Path, root: Path) -> Path:
     name = file.name.removesuffix(".tar.xz") + "/bin/node"
     path = root / "bin/node"

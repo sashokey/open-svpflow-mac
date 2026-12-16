@@ -2,19 +2,24 @@ from pathlib import Path
 import subprocess
 
 
-def generate_icons(source: str | Path, output: str | Path, *, env: dict[str, str] | None = None) -> Path:
+def generate_icons(source: str | Path, output: str | Path, *, magick: Path, env: dict[str, str]) -> Path:
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
     iconset = output / "OpenSVPflow.iconset"
     iconset.mkdir()
-    magick = "/opt/homebrew/bin/magick"
+    renderer = dict(env, MAGICK_CONFIGURE_PATH=str(magick.parents[1] / "etc/ImageMagick-7"))
+
+    def render(asset: str, target: Path, *options: str) -> None:
+        subprocess.run([magick, "-regard-warnings", "-background", "none", f"MSVG:{Path(source) / 'assets' / asset}",
+                        *options, target], env=renderer, check=True, timeout=30)
+
     for size in (16, 32, 128, 256, 512):
         for scale in (1, 2):
             name = "icon_" + str(size) + "x" + str(size) + ("@2x" if scale == 2 else "") + ".png"
             pixels = str(size * scale)
-            subprocess.run([magick, "-background", "none", str(Path(source) / "assets/AppIcon.svg"), "-resize", pixels + "x" + pixels, str(iconset / name)], env=env, check=True, timeout=30)
+            render("AppIcon.svg", iconset / name, "-resize", pixels + "x" + pixels)
     subprocess.run(["/usr/bin/iconutil", "--convert", "icns", "--output", str(output / "OpenSVPflow.icns"), str(iconset)], env=env, check=True, timeout=30)
-    subprocess.run([magick, "-background", "none", str(Path(source) / "assets/StatusIcon.svg"), "-units", "PixelsPerInch", "-density", "144", str(output / "StatusIconTemplate.png")], env=env, check=True, timeout=30)
+    render("StatusIcon.svg", output / "StatusIconTemplate.png", "-units", "PixelsPerInch", "-density", "144")
     return output
 
 

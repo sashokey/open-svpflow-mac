@@ -6,7 +6,7 @@ import sys
 from typing import Literal
 
 from build_types import Archive, ToolPins
-from check_tools import check_version, install_node, obtain, prepare_tools, unpack
+from check_tools import check_version, install_magick, install_node, obtain, prepare_tools, unpack
 
 
 DEVELOPER = Path("/Applications/Xcode.app/Contents/Developer")
@@ -134,6 +134,10 @@ class Toolchain:
             if any((directory / ".cargo" / name).exists() for name in ("config", "config.toml")):
                 raise ValueError(f"Unexpected enclosing Cargo configuration in {directory}")
 
+    def check_render_tools(self) -> None:
+        check_digest(self.node, self.pins["node"])
+        check_digest(self.work / "magick", self.pins["magick"])
+
     def prepare(self, cache: Path) -> None:
         for directory in ("home", "tmp", "cargo"):
             (self.work / directory).mkdir(mode=0o700)
@@ -144,8 +148,11 @@ class Toolchain:
         self.checks = prepare_tools(self.work, cache, pins)
         verify_checks(self.work, pins["checks"])
         self.check_rust()
-        node = shutil.which("node") or install_node(obtain(cache, pins["distribution"]["node"]), self.work / "node")
+        node = install_node(obtain(cache, pins["distribution"]["node"]), self.work / "node")
         self.node = executable(node, pins["node"])
+        self.magick = install_magick(obtain(cache, pins["distribution"]["magick"]), self.work / "magick")
+        self.check_render_tools()
+        check_version([str(self.magick), "-version"], pins["versions"]["magick"], self.env)
         for name, tool in (("rust", self.rust / "bin/rustc"), ("cargo", self.cargo), ("node", self.node)):
             check_version([str(tool), "--version"], pins["versions"][name], self.env)
         self.checks.verify_versions(self.env, pins["versions"])

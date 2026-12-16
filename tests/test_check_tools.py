@@ -35,6 +35,32 @@ class ToolTests(unittest.TestCase):
         self.root = Path(temporary.name).resolve()
         self.cache = self.root / "cache"
 
+    def test_build_uses_only_pinned_node_and_icon_tools(self) -> None:
+        from build_types import read_lock
+        pins = read_lock(Path(__file__).resolve().parents[1] / "dependencies.lock")["tools"]
+        self.assertNotIn("/opt/homebrew/bin/magick", pins["executables"])
+        for name in ("node", "magick"):
+            with self.subTest(name=name):
+                self.assertIn(pins["versions"][name], pins["distribution"][name]["url"])
+
+    def test_icon_tool_extracts_only_the_binary_and_renderer_configuration(self) -> None:
+        import check_tools
+
+        archive = self.root / "tool.tar.xz"
+        paths = {"bin/magick", "etc/ImageMagick-7/colors.xml", "etc/ImageMagick-7/delegates.xml",
+                 "etc/ImageMagick-7/policy.xml"}
+        with tarfile.open(archive, "w:xz") as package:
+            for name in sorted(paths | {"bin/extra"}):
+                item = tarfile.TarInfo("tool/" + name)
+                item.mode = 0o755
+                item.size = 3
+                package.addfile(item, io.BytesIO(b"abc"))
+        output = self.root / "icons"
+        binary = check_tools.install_magick(archive, output)
+        self.assertEqual(binary, output / "bin/magick")
+        installed = {p.relative_to(output).as_posix() for p in output.rglob("*") if p.is_file()}
+        self.assertEqual(installed, paths)
+
     def test_build_can_prepare_missing_rust_from_local_archives(self) -> None:
         from build_types import Archive
         from toolchain import locate_rust
