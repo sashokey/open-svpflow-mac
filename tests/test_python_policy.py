@@ -38,6 +38,16 @@ class PythonPolicyTests(unittest.TestCase):
         for code in ("possibly-undefined", "mutable-override", "explicit-override"):
             self.assertIn(code, result.stdout)
 
+    def test_decoder_aliases_cannot_claim_a_concrete_return_type(self) -> None:
+        for code in ("print(json.loads('null'))", "read = json.loads\nvalue: int = read('false')",
+                     "value: int = json.loads('false') if enabled else 0",
+                     "value: int = [json.loads('false')][0]"):
+            with self.subTest(code=code):
+                (self.root / "probe.py").write_text("import json\nenabled = True\n" + code + "\n")
+                result = self.check()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("validation", result.stderr)
+
     def test_any_rejected_in_each_source_group(self) -> None:
         for directory in ("player", "scripts", "tests", "new"):
             file = self.root / directory / (directory + ".py")
@@ -65,7 +75,7 @@ class PythonPolicyTests(unittest.TestCase):
 
     def test_implicit_erasure_is_rejected(self) -> None:
         (self.root / "app.py").write_text(
-            "import json\nitems: list = []\ndef parse(x): return x\nprint(json.loads('null'))\n"
+            "import json\nitems: list = []\ndef parse(x): return x\nprint(getattr(object(), 'unknown'))\n"
         )
         result = self.check()
         self.assertNotEqual(result.returncode, 0)
