@@ -26,6 +26,10 @@ class ScriptPolicyTests(unittest.TestCase):
         self.assertIn(diagnostic, result.stdout)
         self.assertIn(path, result.stdout)
 
+    def test_unreachable_code_and_unused_labels_are_errors(self) -> None:
+        self.rejects("probe.mts", "export function f() { return 1; return 2; }", "TS7027")
+        self.rejects("probe.mts", "unused: { console.log(0); }", "TS7028")
+
     def test_bad_webgpu_type(self) -> None:
         self.rejects("probe.mts", "export const width: number = 'bad'\n", "TS2322")
 

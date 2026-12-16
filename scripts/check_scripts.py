@@ -14,7 +14,7 @@ from check_tools import CheckTools
 
 
 CONFIG = Path(__file__).resolve().parents[1] / "checks/webgpu/tsconfig.json"
-CONFIG_DIGEST = "50150b75f9ef550ac5421138758a583a406876046f56da85da7dac7e16337586"
+CONFIG_DIGEST = "0db41d634b8d05831a838eb528718dfa2801566affebe2442661f290a1805141"
 MODULE = "crates/svpflow-wasm/webgpu.js"
 SCRIPT_TYPES = {".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"}
 DIAGNOSTIC = re.compile(r"^(.+)\((\d+),(\d+)\): error (TS\d+): (.+)$")
