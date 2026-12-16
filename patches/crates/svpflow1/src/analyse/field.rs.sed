@@ -68,9 +68,9 @@
 2129d
 2148d
 2155i\
-@{crates/svpflow-core/src/smooth.rs:2284:4:33}@{crates/svpflow1/src/analyse/field.rs:2159:30:70}vx);\
+@{crates/svpflow-core/src/smooth.rs:2687:4:33}@{crates/svpflow1/src/analyse/field.rs:2159:30:70}vx);\
         @{crates/svpflow1/src/analyse/planes.rs:88:0:26}y@{crates/svpflow1/src/analyse/planes.rs:88:30:45}luma_span) else {\
-                    @{crates/svpflow-capi/src/host.rs:710}\
+                    @{crates/svpflow-capi/src/host.rs:729}\
                 };
 2155,2160d
 2469s~^(.{25}).{9}(.{40})$~\1wide_search\2~
@@ -84,12 +84,12 @@ mod search_tests {\
 \
     fn parameters(search@{crates/svpflow-wasm/src/lib.rs:54:56:74}@{crates/svpflow1/src/analyse/pyramid.rs:4:20:37}ring> {\
         let input = format!("{{block:{{w:8,h:8}},main:{{search:{search}}}}}");\
-@{crates/svpflow-capi/src/lib.rs:266:4:26}@{crates/svpflow1/src/analyse/params.rs:2:4:19}parse(input@{crates/svpflow1/src/portable.rs:40:43:57}\
+@{crates/svpflow-capi/src/lib.rs:335:4:26}@{crates/svpflow1/src/analyse/params.rs:2:4:19}parse(input@{crates/svpflow1/src/portable.rs:40:43:57}\
 @{crates/svpflow1/src/analyse_filter.rs:477:4:20}@{crates/svpflow1/src/portable.rs:41:16:39}None, 64, 64)?@{crates/svpflow1/src/super_filter.rs:91:20:33}\
        @{crates/svpflow1/src/portable.rs:230:19:55}@{crates/svpflow1/src/analyse_filter.rs:279:27:47}data)?, (1, 1))\
     }\
 \
-    fn pruned_row(len@{crates/svpflow-core/src/params.rs:257:37:56}Mv, String> {\
+    fn pruned_row(len@{crates/svpflow-core/src/params.rs:261:37:56}Mv, String> {\
 @{crates/svpflow-core/src/renderer.rs:481:4:25}parameters("{}")?;\
         let stage = &params.stages[0];\
         let field = stage.field(0, 1, (1, 1), false, FastOpts::default());\
@@ -98,7 +98,7 @@ mod search_tests {\
 @{crates/svpflow1/src/analyse/recalc.rs:509:4:28}pixels {\
             row[3..11].fill(0);\
         }\
-        let y =@{crates/svpflow1/src/analyse/chain.rs:334:14:30}&pixel@{crates/svpflow-core/src/layer.rs:364:69:85}[..len], 0, 16, 16, 8, 1);\
+        let y =@{crates/svpflow1/src/analyse/chain.rs:334:14:30}&pixel@{crates/svpflow-core/src/layer.rs:386:69:85}[..len], 0, 16, 16, 8, 1);\
         let uv = PlaneView::new(&[0; 32], 0, 8, 8, 4, 1);\
         let reference = LevelFrame { y, u: uv, v: uv };\
         let mut ctx = field.block_search(&reference, &reference, &settings, Mv::default());\
@@ -118,13 +118,13 @@ mod search_tests {\
     #[test]\
 @{crates/svpflow-core/src/smooth.rs:589:0:12}full_pixel_search_preserves_coordinates_after_pruning(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         assert_eq!(pruned_row(128)?, Mv::new(-1, 0, 0));\
-        @{crates/svpflow-core/src/params.rs:161}\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 \
     #[test]\
     fn scalar_full_pixel_search_preserves_coordinates_after_pruning(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         assert_eq!(pruned_row(123)?, Mv::new(-1, 0, 0));\
-        @{crates/svpflow-core/src/params.rs:161}\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 \
     fn retry_poor_match(rang@{crates/svpflow-core/src/smooth_options.rs:230:30:48}Mv, String> {\
@@ -146,7 +146,7 @@ mod search_tests {\
             v: uv,\
         };\
         let reference = LevelFrame {\
-@{crates/svpflow1/src/analyse/chain.rs:334:0:30}pixel@{crates/svpflow-core/src/layer.rs:364:69:85}, 0, 32, 32, 8, 1),\
+@{crates/svpflow1/src/analyse/chain.rs:334:0:30}pixel@{crates/svpflow-core/src/layer.rs:386:69:85}, 0, 32, 32, 8, 1),\
             ..source\
         };\
         let mut ctx = field.block_search(&source, &reference, &settings, Mv::default());\
@@ -173,7 +173,7 @@ mod search_tests {\
     #[test]\
     fn zero_range_disables_the_second_search(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         assert_eq!(retry_poor_match(0)?, Mv::new(1, 0, 784));\
-        @{crates/svpflow-core/src/params.rs:161}\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 \
     #[test]\
@@ -181,6 +181,6 @@ mod search_tests {\
         for range in [-24, 24, -1, 1, i32::MIN, i32::MAX] {\
             assert_eq!(retry_poor_match(range)?, Mv::new(7, 0, 64), "range {range}");\
         }\
-        @{crates/svpflow-core/src/params.rs:161}\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 }

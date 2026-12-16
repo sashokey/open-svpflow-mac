@@ -1,9 +1,9 @@
-1683i\
-        vget_low_s16, vld1_u8@{crates/svpflow1/src/analyse/metric.rs:1683:60:93} @{crates/svpflow1/src/analyse/metric.rs:1684:8:32}\
-        @{crates/svpflow1/src/analyse/metric.rs:1684:33:98} @{crates/svpflow2/src/reference.rs:1679}\
-        vset_lane_u32, vsetq_lane@{crates/svpflow1/src/analyse/metric.rs:1685:24:74}
-1683,1685d
-1719i\
+1688i\
+        vget_low_s16, vld1_u8@{crates/svpflow1/src/analyse/metric.rs:1688:60:93} @{crates/svpflow1/src/analyse/metric.rs:1689:8:32}\
+        @{crates/svpflow1/src/analyse/metric.rs:1689:33:98} @{crates/svpflow2/src/reference.rs:1720}\
+        vset_lane_u32, vsetq_lane@{crates/svpflow1/src/analyse/metric.rs:1690:24:74}
+1688,1690d
+1724i\
                 let load_block = |base: *const u8, pitch: usize| {\
                     let load_row = |row| base.add(row * pitch).cast::<u32>().read_unaligned();\
                     let lanes = vdupq_n_u32(load_row(0));\
@@ -12,15 +12,15 @@
                     let lanes = vsetq_lane_u32::<3>(load_row(3), lanes);\
                     vreinterpretq_u8_u32(lanes)\
                 };\
-                @{crates/svpflow1/src/analyse/metric.rs:1729:16:53}load_block(s, sp), load_block(r, rp))));
-1719,1732d
-1806i\
+                @{crates/svpflow1/src/analyse/metric.rs:1734:16:53}load_block(s, sp), load_block(r, rp))));
+1724,1737d
+1811i\
                         let load_row = |base: *const u8, pitch: usize| {\
                             let row = base.add((ty + k) * pitch).cast::<u32>().read_unaligned();\
                             vreinterpret_u8_u32(vset_lane_u32::<0>(row, zero))\
                         };\
-                        @{crates/svpflow1/src/analyse/metric.rs:1814:24:55}load_row(s, sp), load_row(r, rp)))
-1806,1814d
+                        @{crates/svpflow1/src/analyse/metric.rs:1819:24:55}load_row(s, sp), load_row(r, rp)))
+1811,1819d
 $a\
 \
 #[cfg(all(test, target_arch = "aarch64"))]\
@@ -45,7 +45,7 @@ mod tests {\
                 let mut src: Vec<u8> = (0..shape.area() + offset).map(|_| next()).collect();\
                 let mut reference: Vec<u8> = (0..shape.span(pitch) + 15 - offset)\
                     .map(|_| next())\
-                    @{crates/svpflow2/src/gpu/blend.rs:1275}\
+                    @{crates/svpflow2/src/gpu/blend.rs:1260}\
                 let src = &mut src[offset..];\
                 let reference = &mut reference[15 - offset..];\
                 let check = |src: &[u8], reference: &[u8]| {\

@@ -36,6 +36,17 @@ class RustPolicyTests(unittest.TestCase):
                 self.assertTrue(new_diagnostics([original], [issue], mapping) == [issue])
         self.assertEqual(len(new_diagnostics([original], [warning(9, 10), warning(9, 10)], mapping)), 1)
 
+    def test_smaller_dead_method_groups_must_be_strict_subsets(self) -> None:
+        from check_rust import Diagnostic, Location, new_diagnostics
+
+        sites = tuple(Location("blend.rs", n, 5) for n in range(1, 10))
+        old = Diagnostic("engine", "dead_code", "multiple methods are never used", sites)
+        reduced = Diagnostic("engine", "dead_code", "methods `a` and `b` are never used", sites[1:3])
+        self.assertFalse(new_diagnostics([old], [reduced], {}))
+        self.assertTrue(new_diagnostics([old], [reduced], {"blend.rs": {2: 2}}) == [reduced])
+        self.assertTrue(new_diagnostics([old], [reduced, reduced], {}) == [reduced])
+        self.assertTrue(new_diagnostics([reduced], [old], {}) == [old])
+
     def test_changing_only_the_body_of_an_unsafe_block_requires_review(self) -> None:
         import hashlib
         from check_rust import check_insertions, unchanged_lines
@@ -52,13 +63,24 @@ class RustPolicyTests(unittest.TestCase):
         review["sha256"] = hashlib.sha256(after["lib.rs"]).hexdigest()
         check_insertions(after, mapping, {"lib.rs": review})
 
-    def test_only_reviewed_atomic_calls_can_target_the_pinned_compiler(self) -> None:
-        import check_rust
-        from check_rust import Diagnostic, Location
+    def test_compiler_warnings_and_missing_gpu_cannot_pass_verification(self) -> None:
+        from engine import cargo_environment
+        from toolchain import build_environment
+
+        class LocalCargo:
+            cargo = Path("/toolchain/bin/cargo")
+            env = build_environment(Path("/work"), cargo.parents[1])
+
+        environment = cargo_environment(Path("/work/engine"), LocalCargo())
+        self.assertIn("-Dwarnings", environment["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"))
+        self.assertEqual(environment.get("OPEN_SVPFLOW_REQUIRE_TEST_GPU"), "1")
+
+    def test_new_msrv_warnings_are_fatal_even_for_atomic_updates(self) -> None:
+        from check_rust import Diagnostic, Location, new_diagnostics
 
         location = Location("crates/svpflow2/src/gpu.rs", 1, 44)
         issue = Diagnostic("svpflow2_vs", "clippy::incompatible_msrv", "unreviewed call", (location,))
-        self.assertFalse(check_rust.reviewed_atomic(issue, {location.file: b"another_call()"}))
+        self.assertTrue(new_diagnostics([], [issue], {}) == [issue])
 
     def test_inserted_unsafe_or_dynamic_type_needs_review(self) -> None:
         import check_rust
@@ -135,7 +157,8 @@ class RustPolicyTests(unittest.TestCase):
             for flag in ("--workspace", "--all-targets", "--no-deps", "--locked", "--offline", "--message-format=json"):
                 self.assertIn(flag, args)
             for lint in ("clippy::all", "clippy::pedantic", "clippy::unwrap_used", "clippy::expect_used",
-                         "unsafe-op-in-unsafe-fn"):
+                         "unsafe-op-in-unsafe-fn", "deprecated", "dead-code", "clippy::as_underscore", "clippy::dbg_macro", "clippy::todo",
+                         "clippy::unimplemented", "clippy::panic", "clippy::unreachable"):
                 self.assertIn(lint, args)
                 self.assertEqual(args[args.index(lint) - 1], "--force-warn")
 

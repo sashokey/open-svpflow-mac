@@ -14,7 +14,8 @@ from toolchain import Toolchain
 
 LINTS = (
     "clippy::all", "clippy::pedantic", "clippy::unwrap_used", "clippy::expect_used",
-    "unsafe-op-in-unsafe-fn",
+    "unsafe-op-in-unsafe-fn", "deprecated", "dead-code", "clippy::as_underscore", "clippy::dbg_macro", "clippy::todo",
+    "clippy::unimplemented", "clippy::panic", "clippy::unreachable",
 )
 CONFIGURATIONS = ((), ("--no-default-features", "--exclude", "svpflow-wasm"),
                   ("--no-default-features", "--features", "svpflow2/blend"),
@@ -129,10 +130,18 @@ def unchanged_lines(before: dict[str, bytes], after: dict[str, bytes]) -> LineMa
             if name.endswith(".rs") and before.get(name) != content}
 
 
+COUNT_LINTS = ("clippy::too_many_lines", "clippy::too_many_arguments")
+
+
 def reduced_count(previous: Diagnostic, current: Diagnostic) -> bool:
-    if current.code not in ("clippy::too_many_lines", "clippy::too_many_arguments"):
+    if (previous.target, previous.code) != (current.target, current.code):
         return False
-    if (previous.target, previous.code, previous.locations) != (current.target, current.code, current.locations):
+    if current.code == "dead_code":
+        return (previous.message == "multiple methods are never used"
+                and current.message.startswith("methods `") and current.message.endswith("` are never used")
+                and 1 < len(current.locations) < len(previous.locations)
+                and Counter(current.locations) < Counter(previous.locations))
+    if current.code not in COUNT_LINTS or previous.locations != current.locations:
         return False
     pattern = r"(?<=\()\d+(?=/\d+\))"
     old = re.search(pattern, previous.message)
@@ -152,7 +161,7 @@ def new_diagnostics(before: Sequence[Diagnostic], after: Sequence[Diagnostic], m
         original = Diagnostic(issue.target, issue.code, issue.message, positions)
         if remaining[original]:
             remaining[original] -= 1
-        elif original.code in ("clippy::too_many_lines", "clippy::too_many_arguments"):
+        elif original.code == "dead_code" or original.code in COUNT_LINTS:
             match = next((p for p, count in remaining.items() if count and reduced_count(p, original)), None)
             if match is None:
                 result.append(issue)
@@ -180,24 +189,6 @@ def check_insertions(after: dict[str, bytes], mapping: LineMap, approvals: dict[
         unused.remove(name)
     if unused:
         raise ValueError(f"Unused Rust reviews: {sorted(unused)}")
-
-
-ATOMIC_UPDATES = {
-    ("crates/svpflow1/src/analyse/gpu.rs", 39): "ed71f4d411e45f4f8d668d72316d2a556597f5fce8966f4305ef22253cb268e6",
-    ("crates/svpflow2/src/gpu.rs", 44): "d8463445a2744f989ccbd7e83531974b73471a2c50f67da39709dee31edda94c",
-}
-
-
-def reviewed_atomic(issue: Diagnostic, after: dict[str, bytes]) -> bool:
-    if issue.code != "clippy::incompatible_msrv" or len(issue.locations) != 1:
-        return False
-    position = issue.locations[0]
-    expected = ATOMIC_UPDATES.get((position.file, position.column))
-    if not expected or "1.89.0" not in issue.message or "stable since `1.95.0`" not in issue.message:
-        return False
-    lines = after[position.file].splitlines()
-    line = lines[position.line - 1]
-    return lines.count(line) == 1 and hashlib.sha256(line).hexdigest() == expected
 
 
 def clippy_arguments(release: bool, options: tuple[str, ...]) -> list[str]:
@@ -242,11 +233,10 @@ def check_rust(source: Path, tree: Path, tools: Toolchain, lock: BuildLock) -> N
         for options in CONFIGURATIONS:
             baseline = analyze(source, tools, release, options)
             patched = analyze(tree, tools, release, options)
-            findings = new_diagnostics(baseline, patched, mapping)
-            changes = [issue for issue in findings if not reviewed_atomic(issue, after)]
+            changes = new_diagnostics(baseline, patched, mapping)
             if changes:
                 raise ValueError("New Rust diagnostics:\n" + "\n".join(sorted(set(map(str, changes)))))
-            print(f"Clippy release={release}, options={options}: {len(patched) - len(findings)} upstream, "
-                  f"{len(findings)} reviewed try_update MSRV reports (pinned Rust includes 1.95 API), no violations")
+            print(f"Clippy release={release}, options={options}: {len(patched)} upstream, "
+                  "no new diagnostics")
     verified_tree(source, lock["inputs"])
     verified_tree(tree, lock["outputs"])

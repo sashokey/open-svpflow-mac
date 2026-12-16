@@ -1,13 +1,13 @@
 141i\
-    prop_delete_key@{crates/svpflow-host/src/avs.rs:141:16:44}@{crates/svpflow-capi/src/host.rs:84}
+    prop_delete_key@{crates/svpflow-host/src/avs.rs:141:16:44}@{crates/svpflow-capi/src/host.rs:88}
 387i\
 }\
 \
 @{crates/svpflow-host/src/avs.rs:373:0:31}delete_key(map: Raw, key: *const c_char) -> i32 {\
     @{crates/svpflow-host/src/avs.rs:405}\
-        @{crates/svpflow-capi/src/host.rs:1434}\
+        @{crates/svpflow-capi/src/host.rs:1517}\
         let before = args.values.len();\
-        args@{crates/svpflow-capi/src/host.rs:1436:11:62}\
+        args@{crates/svpflow-capi/src/host.rs:1519:11:62}\
         return i32::from(args.values.len() != before);\
     }\
     @{crates/svpflow-host/src/avs.rs:400:16:40}delete_key)(env(), map, key) }

@@ -7,7 +7,7 @@ pub use crate::scene::SceneLimits;
         self.classify_luma(backward, limits, luma.iter().copied())\
     }\
 \
-    @{crates/svpflow-core/src/layer.rs:22}\
+    @{crates/svpflow-core/src/layer.rs:23}\
     pub fn quality_from_table(&self@{crates/svpflow-core/src/smooth.rs:272:40:64}table: &[u8; 511]) -> i32 {\
         let luma = @{crates/svpflow-core/src/smooth.rs:187:22:42}@{crates/svpflow-core/src/smooth.rs:233}.map(|(back, fwd)| {\
             @{crates/svpflow-core/src/smooth.rs:236:19:72}\
@@ -37,7 +37,7 @@ mod tests {\
 \
     #[test]\
     fn field_updates_from_signed_vector_payload() {\
-        let data = @{crates/svpflow2/src/filter.rs:465:23:56}(40, 4, 0);\
+        let data = @{crates/svpflow2/src/filter.rs:472:23:56}(40, 4, 0);\
         let expected = [\
             (-8, -4, 1, 2),\
             (8, -4, 0x0012_3456, 127),\
@@ -54,11 +54,11 @@ mod tests {\
             dx,\
             dy,\
             score,\
-            @{crates/svpflow2/src/peel.rs:613}\
+            @{crates/svpflow2/src/peel.rs:609}\
         });\
         let current: Vec<_> = previous.iter().copied().rev().collect();\
         let payload = encode_vector_payload(data, Some(&previous), &current);\
-        @{crates/svpflow2/src/peel.rs:125:4:59}&data));\
+        @{crates/svpflow2/src/peel.rs:130:4:59}&data));\
         assert!(field.update(&payload));\
         let mut vectors = Vec::new();\
         field.cover_vectors(&mut vectors);\

@@ -74,6 +74,8 @@ class OpenCLTests(unittest.TestCase):
     def test_render_modes_reject_implicit_precision_loss(self) -> None:
         for gate in ("defined(CUBIC_FIELD_16) && CUBIC_FIELD_16 && defined(UV_PAIR) && UV_PAIR",
                      "defined(CUBIC) && CUBIC && (!defined(UV_PAIR) || !UV_PAIR)",
+                     "defined(BLEND) && BLEND && defined(DEPTH) && DEPTH == 10",
+                     "defined(BLEND) && BLEND && defined(DEPTH) && DEPTH == 16",
                      "defined(DEPTH) && DEPTH > 8", "defined(FAST_GPU) && FAST_GPU",
                      "defined(BLEND) && BLEND && defined(FAST_OCC) && FAST_OCC"):
             with self.subTest(gate=gate):

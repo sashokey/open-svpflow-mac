@@ -139,6 +139,14 @@ class EngineTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             self.prepare()
 
+    def test_nonfatal_compiler_diagnostic_stops_packaging(self) -> None:
+        tree = self.prepare()
+        output = (b'{"reason":"compiler-message","message":{"level":"warning","message":"strip failed"}}\n'
+                  b'{"reason":"build-finished","success":true}\n')
+        result = subprocess.CompletedProcess(["cargo"], 0, stdout=output)
+        with patch.object(subprocess, "run", return_value=result), self.assertRaisesRegex(ValueError, "strip failed"):
+            engine.compile_engine(tree, self.lock, self.work / "target", CargoFixture(self.work))
+
     def test_changed_output_cannot_be_compiled(self) -> None:
         tree = self.prepare()
         (tree / self.file).write_bytes(b"modified")

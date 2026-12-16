@@ -39,7 +39,8 @@ VARIANTS = {
         "", "CUBIC CUBIC_FIELD_16", "CUBIC CUBIC_REF DITHER",
         "UV_PAIR LINEAR_LUMA=0", "UV_PAIR LINEAR_LUMA=0 CUBIC CUBIC_REF DITHER",
         "UV_PAIR LINEAR_LUMA=0 CUBIC CUBIC_FIELD_16 CUBIC_REF DITHER",
-        "BLEND", "BLEND CUBIC FAST_OCC", "BLEND FUSE ADAPTIVE", "BLEND FAST_BLEND=2",
+        "BLEND", "BLEND DEPTH=10", "BLEND DEPTH=16 CUBIC", "BLEND DEPTH=10 FUSE ADAPTIVE",
+        "BLEND CUBIC FAST_OCC", "BLEND FUSE ADAPTIVE", "BLEND FAST_BLEND=2",
         "FAST_GPU", "FAST_GPU CUBIC FAST_OCC CUBIC_REF",
         "STILL LAYER", "HOLD CUBIC", "DEPTH=10", "DEPTH=16 CUBIC HAS_SAD",
         "ALGO=1", "ALGO=2", "ALGO=11", "ALGO=13", "ALGO=21", "ALGO=22",
@@ -50,11 +51,11 @@ DIRECTIVE = re.compile(rb"^\s*#\s*(?:pragma|line|include|\d)|\b(?:_Pragma|__prag
 REVIEWED_SOURCES = {
     ANALYSIS: (
         (ANALYSIS, "crates/svpflow1/src/analyse/gpu_chain.rs", "crates/svpflow1/src/analyse/recalc.rs"),
-        "2ce085105b266a4f6c9294403a23896833f126bc1a583132c641514832711df7",
+        "7550b31ec488885ad4e179d0bcb5e305e9d5621238ed9f7c093bb3e269718869",
     ),
     RENDER: (
         (RENDER, "crates/svpflow2/src/gpu/render.rs"),
-        "d2393c8fb40028932b336a0e2d979cbe8e4df060bc3ed3727b87cc8a3436845d",
+        "82af0abfde7a1d2c84a511ea0a7adb46c3f9a6de5672b4fa464c8b7f9c2d2498",
     ),
 }
 type Access = tuple[tuple[int, int], ...]
@@ -75,7 +76,7 @@ def reviewed_accesses(name: str, options: str) -> dict[Access, str]:
         }
     if "UV_PAIR" in options.split():
         reason = "Both 8-bit planes have equal dimensions, guarded x/y and separately checked strides and lengths."
-        return {((601, 5),): reason, ((602, 5),): reason}
+        return {((593, 5),): reason, ((594, 5),): reason}
     return {}
 
 

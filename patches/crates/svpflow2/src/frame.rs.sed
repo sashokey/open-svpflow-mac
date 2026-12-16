@@ -33,7 +33,7 @@
         if timing.duration_num.max(timing.duration_den) > i64::from(i32::MAX)\
             && let Some(data_size) = self.prop_get_data_size\
         {\
-            @{crates/svpflow2/src/blend.rs:93}\
+            @{crates/svpflow2/src/blend.rs:95}\
             let size = unsafe { data_size(props, c"_MP_IMAGE".as_ptr(), 0, &raw mut error) };\
             if error == 0 && size > 0 {\
                 timing.fit_mpv_duration();\

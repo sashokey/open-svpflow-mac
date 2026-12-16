@@ -1,1187 +1,1227 @@
 9i\
-    CL_DEVICE_TYPE_GPU, @{crates/svpflow-host/src/opencl.rs:30:10:43}@{crates/svpflow2/src/gpu.rs:9:22:46}\
-    @{crates/svpflow2/src/gpu.rs:9:47:91}
+   @{crates/svpflow-host/src/opencl.rs:30:9:43},@{crates/svpflow2/src/gpu.rs:9:3:26}\
+   @{crates/svpflow2/src/gpu.rs:9:26:71}
 9d
 27i\
     Retain@{crates/svpflow2/src/gpu.rs:27:11:35}
 50i\
-            Retain@{crates/svpflow2/src/gpu.rs:50:19:59}tainCommandQueue\\0")? },
+            Retain@{crates/svpflow2/src/gpu.rs:50:19:59}tain@{crates/svpflow2/src/gpu.rs:50:64:84}
 59i\
 mod render;\
-#[cfg(all(test, target_os = "macos"))]\
+#[cfg(all(test@{crates/svpflow-capi/src/host.rs:67:42:65}]\
 mod render_tests;
 67i\
-pub(crate) use render::{MotionField, RenderFrame};
+@{crates/svpflow1/src/analyse/mod.rs:15:0:15}render::{MotionField, RenderFrame};
 76i\
 const CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST: ClInt = -14;\
 \
 #[cfg(debug_assertions)]
-96i\
+98i\
     #[cfg(debug_assertions)]
-126i\
+127i\
     host_buffers: HostBufferPool,\
-    deferred_buffer@{crates/svpflow2/src/gpu.rs:123:14:38}DeferredBuffers>>,
-140i\
+@{crates/svpflow1/src/analyse/gpu.rs:780:8:20}_buffer@{crates/svpflow2/src/gpu.rs:125:7:31}DeferredBuffers>>,
+141i\
 \
 struct DeferredBuffers {\
-    @{crates/svpflow2/src/gpu.rs:144}\
+    @{crates/svpflow2/src/gpu.rs:145}\
     data: Box<(HostBuffers, Option<@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>)>,\
 }\
 \
-struct DeviceQueues {\
-    @{crates/svpflow2/src/gpu.rs:100}\
+@{crates/svpflow-host/src/hardware.rs:19:4:17}Queues {\
     @{crates/svpflow2/src/gpu.rs:102}\
+    @{crates/svpflow2/src/gpu.rs:103}\
 }
-246d
-255i\
+247d
+256i\
     held: HeldUploads,
-255d
-280i\
+256d
+281i\
 enum HeldUpload {\
     Vectors { _data: Vec<i16> },\
     Table { _data: Vec<u8> },\
     #[cfg(test)]\
-    Probe { _owner@{crates/svpflow2/src/gpu.rs:154:8:25}()> },\
+    Probe { _owner@{crates/svpflow2/src/gpu.rs:155:8:25}()> },\
 }\
 \
 impl From<Box<Vec<i16>>> for HeldUpload {\
-    fn from(vectors: Box<Vec<i16>@{crates/svpflow1/src/analyse/mod.rs:195:60:72}\
+    fn from(vectors: Box<Vec<i16>@{crates/svpflow1/src/analyse/mod.rs:201:60:72}\
         Self::Vectors { _data: *vectors }\
     }\
 }\
 \
 impl From<Box<Vec<u8>>> for HeldUpload {\
-    fn from(table: Box@{crates/svpflow-capi/src/lib.rs:45:29:43}@{crates/svpflow-capi/src/host.rs:216}\
+    fn from(table: Box@{crates/svpflow-capi/src/lib.rs:46:29:43}@{crates/svpflow-capi/src/host.rs:220}\
         Self::Table { _data: *table }\
     }\
 }\
 \
-@{crates/svpflow-capi/src/host.rs:259}\
+@{crates/svpflow-capi/src/host.rs:263}\
 struct HeldUploads {\
-   @{crates/svpflow2/src/blend.rs:399:11:25}HeldUpload>,\
+@{crates/svpflow-capi/src/host.rs:363:0:13}Vec<HeldUpload>,\
 }\
 \
 impl HeldUploads {\
     fn push@{crates/svpflow1/src/analyse/gpu_chain.rs:140:37:51}load: impl Into<HeldUpload>) {\
-@{crates/svpflow2/src/gpu.rs:236:8:25}ies.push(upload.into());\
+@{crates/svpflow2/src/gpu.rs:237:8:25}ies.push(upload.into());\
     }\
 \
-    fn clea@{crates/svpflow-core/src/params.rs:225:16:29}{\
-@{crates/svpflow2/src/gpu.rs:236:8:25}ies.clear();\
+    fn clea@{crates/svpflow-core/src/params.rs:229:16:29}{\
+@{crates/svpflow2/src/gpu.rs:237:8:25}ies.clear();\
     }\
 }\
 \
-type HostBuffers = (HeldUploads, @{crates/svpflow2/src/core.rs:2975:64:82}, Vec<u8>);\
+type HostBuffers = (HeldUploads, @{crates/svpflow2/src/core.rs:2977:64:82}, Vec<u8>);\
 \
 struct HostBufferPool {\
-    available: std::sync::Mutex<Vec<HostBuffers>>,\
-    limit: usize,\
+    availabl@{crates/svpflow2/src/gpu.rs:106:14:38}HostBuffers>>,\
+   @{crates/svpflow2/src/gpu/blend.rs:142:28:41},\
 }\
 \
 impl HostBufferPool {\
-    fn new(limit: usize) -> Self {\
-        @{crates/svpflow2/src/gpu.rs:282}\
-            availabl@{crates/svpflow2/src/filter.rs:429:17:54}\
-            @{crates/svpflow2/src/peel.rs:339}\
+@{crates/svpflow-capi/src/host.rs:106:0:12}imi@{crates/svpflow2/src/nvof.rs:287:40:59}\
+        @{crates/svpflow-capi/src/host.rs:220}\
+            availabl@{crates/svpflow2/src/filter.rs:441:20:57}\
+            @{crates/svpflow2/src/peel.rs:335}\
         }\
     }\
 \
-    fn restore(&self, unit: &mut Unit) {\
-        if let Some(buffers) = self.available@{crates/svpflow2/src/gpu/blend.rs:254:44:90}\
-            (unit.held, unit.packed_base, unit.packed_ext, unit.packed_mask) = buffers;\
+    fn restore@{crates/svpflow2/src/gpu/blend.rs:276:20:45}{\
+@{crates/svpflow1/src/analyse/pyramid.rs:109:12:33}uffers) = self.available@{crates/svpflow2/src/gpu/blend.rs:254:44:90}\
+            (unit.held,@{crates/svpflow2/src/gpu/blend.rs:886:31:50}@{crates/svpflow2/src/gpu/blend.rs:886:55:70},@{crates/svpflow2/src/gpu.rs:2099:35:53} = buffers;\
         }\
     }\
 \
     fn recycle(&self, mut buffers: HostBuffers) {\
         buffers.0.clear();\
-        if let Ok(mut pool) = self.available.lock()\
-            && pool.len() < self.limit\
+@{crates/svpflow2/src/gpu.rs:376:4:39}available.lock()\
+@{crates/svpflow2/src/gpu.rs:195:0:33}limit\
         {\
-            pool.push(buffers);\
+@{crates/svpflow2/src/core.rs:210:8:30}buffers);\
         }\
     }\
 \
     fn clear(&self) {\
-        if let Ok(mut pool) = self.available.lock() {\
-            @{crates/svpflow2/src/core.rs:180}\
+@{crates/svpflow2/src/gpu.rs:376:4:39}available.lock() {\
+            @{crates/svpflow2/src/core.rs:177}\
         }\
     }\
 }\
 
-281s~^(.{11}).{18}(.{54})$~\1\2~
-283d
-292i\
-            held: HeldUpload@{crates/svpflow2/src/gpu/blend.rs:918:27:40}
-292d
-297i\
+282i\
+    fn new(@{crates/svpflow2/src/gpu.rs:282:29:83}
+282d
+284d
+293i\
+            held: HeldUpload@{crates/svpflow2/src/gpu/blend.rs:902:27:40}
+293d
+298i\
     }\
 \
-    fn take_host_buffers(&mut self) -> HostBuffers {\
+    fn take_host_buffer@{crates/svpflow-core/src/params.rs:377:20:36}HostBuffers {\
         (\
-            std::mem::take(&mut self.held),\
-            std::mem::take(&mut self.packed_base),\
-            std::mem::take(&mut self.packed_ext),\
-            std::mem::take(&mut self.packed_mask),\
+@{crates/svpflow-capi/src/host.rs:1125:0:33}elf.held),\
+@{crates/svpflow-capi/src/host.rs:1125:0:33}elf@{crates/svpflow2/src/gpu.rs:2097:40:54}\
+@{crates/svpflow-capi/src/host.rs:1125:0:33}elf@{crates/svpflow2/src/gpu.rs:2098:40:53}\
+@{crates/svpflow-capi/src/host.rs:1125:0:33}elf@{crates/svpflow2/src/gpu.rs:2099:40:54}\
         )
-331i\
+332i\
     queue_failed: bool,
-338i\
-    queue_fail@{crates/svpflow2/src/gpu.rs:336:10:44}
-353i\
-const UV_PAIR_VARIANT: u32 = 1 << 23;\
-const CUBIC_FIELD_16_VARIANT: u32 = 1 << 24;\
-const RENDER_PARAMS_ARG: ClUint = 7;
-360i\
+339i\
+    queue_fail@{crates/svpflow2/src/gpu.rs:337:10:44}
+354i\
+const UV_PAI@{crates/svpflow2/src/gpu/layer.rs:9:21:43}23;\
+const CUBIC_FIELD_16@{crates/svpflow2/src/gpu/blend.rs:13:22:43}24;\
+@{crates/svpflow-capi/src/host.rs:91:4:17}PARAMS_ARG: ClUint = 7;
+361i\
             let deferred = self\
                 .deferred_buffers\
-                .get_mut()\
-                @{crates/svpflow2/src/gpu.rs:1225}\
-            for DeferredBuffers { queue, data } in deferred.drain(..) {\
-                if (self.cl.Finish)(queue) != CL_SUCCESS {\
-                    std::mem::forget(data);\
+        @{crates/svpflow2/src/light.rs:579:0:17})\
+                @{crates/svpflow-core/src/renderer.rs:3321}\
+            for DeferredBuffers { queue, data } in deferred@{crates/svpflow-host/src/context.rs:86:32:44}\
+@{crates/svpflow2/src/gpu.rs:1970:4:32}Fini@{crates/svpflow2/src/gpu.rs:1809:41:67}\
+    @{crates/svpflow-capi/src/host.rs:1225:0:33}data);\
                 }\
                 @{crates/svpflow2/src/gpu/blend.rs:268}\
             }
-444d
-517i\
-            if let Some(shared) = @{crates/svpflow2/src/gpu.rs:521:18:55} {\
-                return unsafe { Self::on_device(cl, device, shared, num_units, depth, linear) };\
-            }\
-        }\
-        @{crates/svpflow2/src/gpu.rs:711}\
+445d
+461i\
     }\
 \
-@{crates/svpflow2/src/gpu.rs:1078:0:21}@{crates/svpflow2/src/gpu.rs:600:16:28}(\
+    #[cfg(test)]\
+    fn test_dispatch@{crates/svpflow-core/src/params.rs:144:24:46}&mut OpenCl, String> {\
+@{crates/svpflow2/src/reference.rs:1170:4:28}get@{crates/svpflow1/src/analyse/gpu.rs:942:12:26}.cl)@{crates/svpflow-wasm/src/lib.rs:565:12:28}shared test disp@{crates/svpflow1/src/portable.rs:246:54:67}
+492i\
+@{crates/svpflow-core/src/renderer.rs:2243:0:22}esources@{crates/svpflow2/src/gpu.rs:496:13:56} @{crates/svpflow-capi/src/host.rs:253}
+492,497d
+500i\
+@{crates/svpflow1/src/analyse/gpu.rs:537:0:23}@{crates/svpflow-capi/src/host.rs:907}\
+                Self::on_device(@{crates/svpflow1/src/analyse/gpu.rs:538:20:47} device, resources, num_units@{crates/svpflow2/src/gpu.rs:464:37:52})\
+            };\
+@{crates/svpflow2/src/gpu.rs:391:4:28}rd) = card {\
+                @{crates/svpflow1/src/analyse/gpu.rs:557}\
+                @{crates/svpflow2/src/gpu.rs:684}\
+                    @{crates/svpflow-capi/src/host.rs:1107}
+500,518d
+520i\
+            }\
+        }\
+        @{crates/svpflow2/src/gpu.rs:688}\
+    }\
+\
+@{crates/svpflow2/src/gpu.rs:1046:0:21}@{crates/svpflow2/src/gpu.rs:575:16:28}(\
         @{crates/svpflow-host/src/context.rs:360}\
         @{crates/svpflow1/src/analyse/gpu_chain.rs:214}\
-        @{crates/svpflow2/src/gpu.rs:92}\
-@{crates/svpflow2/src/gpu.rs:1321:0:17}@{crates/svpflow2/src/gpu.rs:1359:68:82} {\
+        @{crates/svpflow2/src/gpu.rs:94}\
+@{crates/svpflow2/src/gpu.rs:1289:0:17}@{crates/svpflow2/src/gpu.rs:1327:68:82} {\
         let Shared { context, program, .. } = *shared;\
-@{crates/svpflow2/src/gpu.rs:2002:4:27}status = 0;\
-        @{crates/svpflow1/src/analyse/gpu.rs:597}\
-@{crates/svpflow2/src/gpu.rs:563:4:54}linear_luma@{crates/svpflow2/src/gpu/blend.rs:260:67:95}status) };\
-@{crates/svpflow2/src/gpu.rs:893:8:29}status = 0;\
-        @{crates/svpflow2/src/gpu.rs:606}\
-@{crates/svpflow2/src/gpu.rs:607:8:92}opy_status)\
+@{crates/svpflow2/src/gpu.rs:1995:4:27}status = 0;\
+        @{crates/svpflow1/src/analyse/gpu.rs:589}\
+@{crates/svpflow2/src/gpu.rs:538:4:54}linear_luma@{crates/svpflow2/src/gpu/blend.rs:260:67:95}status) };\
+@{crates/svpflow2/src/gpu.rs:861:8:29}status = 0;\
+        @{crates/svpflow2/src/gpu.rs:581}\
+@{crates/svpflow2/src/gpu.rs:582:8:92}opy_status)\
         };\
-@{crates/svpflow2/src/gpu.rs:609:8:31}opy_@{crates/svpflow1/src/analyse/gpu.rs:477:11:33}\
-            @{crates/svpflow-capi/src/host.rs:119}\
-        @{crates/svpflow2/src/gpu.rs:1416}\
-            @{crates/svpflow2/src/gpu.rs:567}\
+@{crates/svpflow2/src/gpu.rs:584:8:31}opy_@{crates/svpflow1/src/analyse/gpu.rs:488:11:33}\
+            @{crates/svpflow-capi/src/host.rs:123}\
+        @{crates/svpflow-capi/src/host.rs:207}\
+            @{crates/svpflow-capi/src/lib.rs:52}\
         };\
-@{crates/svpflow-capi/src/host.rs:513:0:21}_status = 0;\
-@{crates/svpflow1/src/analyse/gpu.rs:535:8:90}queue_status) };\
-@{crates/svpflow2/src/gpu/blend.rs:263:4:22}@{crates/svpflow1/src/analyse/gpu_chain.rs:1038:15:35}\
-           @{crates/svpflow2/src/gpu.rs:1747:40:60}\
-            || queue_@{crates/svpflow1/src/analyse/gpu_chain.rs:1038:15:35}\
-           @{crates/svpflow2/src/gpu.rs:615:78:97}\
+@{crates/svpflow-capi/src/host.rs:996:4:25}_status = 0;\
+@{crates/svpflow1/src/analyse/gpu.rs:526:8:90}queue_status) };\
+@{crates/svpflow2/src/gpu/blend.rs:263:4:22}@{crates/svpflow1/src/analyse/gpu_chain.rs:1041:15:35}\
+           @{crates/svpflow2/src/gpu.rs:1740:40:60}\
+            || queue_@{crates/svpflow1/src/analyse/gpu_chain.rs:1041:15:35}\
+           @{crates/svpflow2/src/gpu.rs:590:78:97}\
         {\
-            @{crates/svpflow2/src/gpu.rs:545}\
-                @{crates/svpflow2/src/gpu.rs:403}\
-                    @{crates/svpflow2/src/gpu.rs:547}\
+            @{crates/svpflow-capi/src/host.rs:907}\
+                @{crates/svpflow2/src/gpu.rs:404}\
+                    @{crates/svpflow2/src/gpu.rs:522}\
                 }\
-                @{crates/svpflow2/src/gpu.rs:620}\
-                    @{crates/svpflow2/src/gpu.rs:621}\
+                @{crates/svpflow2/src/gpu.rs:595}\
+                    @{crates/svpflow2/src/gpu.rs:596}\
                 }\
-                @{crates/svpflow2/src/gpu.rs:623}\
-                    @{crates/svpflow2/src/gpu.rs:550}\
+                @{crates/svpflow2/src/gpu.rs:598}\
+                    @{crates/svpflow2/src/gpu.rs:525}\
                 }\
             }\
-            @{crates/svpflow2/src/gpu.rs:823}\
+            @{crates/svpflow-core/src/metadata.rs:307}\
         }\
-        Some@{crates/svpflow2/src/gpu.rs:595:64:81}\
-            @{crates/svpflow1/src/analyse/gpu.rs:606}\
-            @{crates/svpflow2/src/gpu.rs:631}\
-            @{crates/svpflow2/src/gpu.rs:632}\
+        Some@{crates/svpflow2/src/gpu.rs:570:64:81}\
+            @{crates/svpflow1/src/analyse/gpu.rs:598}\
+            @{crates/svpflow2/src/gpu.rs:606}\
+            @{crates/svpflow1/src/analyse/gpu.rs:1068}\
         })\
     }\
 \
-@{crates/svpflow2/src/gpu.rs:1078:0:21}queues(\
+@{crates/svpflow2/src/gpu.rs:1046:0:21}queues(\
         @{crates/svpflow-host/src/context.rs:360}\
-        @{crates/svpflow2/src/gpu.rs:92}\
+        @{crates/svpflow2/src/gpu.rs:94}\
         @{crates/svpflow1/src/analyse/gpu_chain.rs:214}\
-        target@{crates/svpflow-host/src/hardware.rs:22:15:29}\
-       @{crates/svpflow2/src/gpu.rs:600:15:29}: usize,\
+        target@{crates/svpflow-host/src/hardware.rs:108:15:29}\
+       @{crates/svpflow2/src/gpu.rs:575:15:29}: usize,\
 @{crates/svpflow-core/src/renderer.rs:700:0:16}DeviceQueue@{crates/svpflow-wasm/src/lib.rs:563:60:72}\
-@{crates/svpflow1/src/analyse/gpu.rs:509:4:27}hared.context;\
-        @{crates/svpflow2/src/gpu.rs:529}\
-        @{crates/svpflow2/src/gpu.rs:530}\
-            let mut errs = [0; 2];\
-            @{crates/svpflow1/src/analyse/gpu.rs:535:16:93}s[0]) };\
-            @{crates/svpflow2/src/gpu.rs:536:16:94}1]) };\
-            if errs == [CL_SUCCESS; 2] && !queue.is_null() && !xfer.is_null() {\
-                @{crates/svpflow2/src/gpu.rs:542:20:63}queue, xfer)));
-517,522d
-524i\
+@{crates/svpflow1/src/analyse/gpu.rs:500:4:27}hared.context;\
+        @{crates/svpflow2/src/gpu.rs:504}\
+        @{crates/svpflow2/src/gpu.rs:505}\
+@{crates/svpflow2/src/gpu.rs:507:4:35}2];\
+@{crates/svpflow1/src/analyse/gpu.rs:526:4:93}s[0]) };\
+@{crates/svpflow2/src/gpu.rs:511:4:94}1]) };\
+@{crates/svpflow2/src/gpu.rs:512:4:40}2]@{crates/svpflow1/src/analyse/gpu.rs:527:36:57}@{crates/svpflow2/src/gpu.rs:515:20:38} {\
+@{crates/svpflow2/src/gpu.rs:517:4:63}@{crates/svpflow2/src/gpu.rs:517:71:86}\
+                @{crates/svpflow-capi/src/host.rs:729}\
             }\
-            @{crates/svpflow2/src/gpu.rs:545}\
-                @{crates/svpflow2/src/gpu.rs:549}\
-                    @{crates/svpflow2/src/gpu.rs:550}\
+            @{crates/svpflow-capi/src/host.rs:907}\
+                @{crates/svpflow2/src/gpu.rs:524}\
+                    @{crates/svpflow2/src/gpu.rs:525}\
                 }\
             }\
         }\
-        @{crates/svpflow2/src/gpu.rs:554}\
-            @{crates/svpflow2/src/gpu.rs:555}\
+        @{crates/svpflow1/src/analyse/gpu.rs:534}\
+@{crates/svpflow-core/src/smooth_engine.rs:641:0:24}no render units".into());\
         }\
-@{crates/svpflow2/src/gpu.rs:595:4:38}@{crates/svpflow1/src/analyse/gpu.rs:533:28:48}@{crates/svpflow-host/src/hardware.rs:119:12:24});\
-@{crates/svpflow1/src/analyse/gpu.rs:534:4:25}@{crates/svpflow-host/src/hardware.rs:119:12:24} {\
-@{crates/svpflow-core/src/renderer.rs:2243:0:22}esourc@{crates/svpflow2/src/gpu/blend.rs:460:24:40}Self::create_@{crates/svpflow2/src/gpu.rs:600:16:28}(cl, shared@{crates/svpflow2/src/gpu/vram.rs:59:52:64} @{crates/svpflow-capi/src/host.rs:249}\
-                @{crates/svpflow2/src/gpu.rs:627}
-525i\
-@{crates/svpflow2/src/gpu.rs:629:4:59}resources));\
+@{crates/svpflow2/src/gpu.rs:570:4:38}@{crates/svpflow1/src/analyse/gpu.rs:524:28:48}@{crates/svpflow-host/src/hardware.rs:243:12:24});\
+@{crates/svpflow1/src/analyse/gpu.rs:525:4:25}@{crates/svpflow-host/src/hardware.rs:243:12:24} {\
+@{crates/svpflow-core/src/renderer.rs:2243:0:22}esourc@{crates/svpflow2/src/gpu/blend.rs:461:24:40}Self::create_@{crates/svpflow2/src/gpu.rs:575:16:28}(cl, shared@{crates/svpflow2/src/gpu/vram.rs:59:52:64} @{crates/svpflow-capi/src/host.rs:253}\
+                @{crates/svpflow-capi/src/host.rs:1107}\
+            };\
+@{crates/svpflow2/src/gpu.rs:604:4:59}resources));\
         }\
-@{crates/svpflow1/src/analyse/gpu.rs:1209:4:20}_re@{crates/svpflow2/src/gpu/blend.rs:554:16:36}\
-            @{crates/svpflow2/src/gpu.rs:545}\
-                @{crates/svpflow2/src/gpu.rs:585}\
-                    @{crates/svpflow2/src/gpu.rs:586}\
-                        @{crates/svpflow2/src/gpu.rs:588}\
-                        @{crates/svpflow2/src/gpu.rs:589}
-525,550d
-554i\
-            @{crates/svpflow2/src/gpu.rs:593}\
+@{crates/svpflow1/src/analyse/gpu.rs:1201:4:20}_re@{crates/svpflow2/src/gpu/blend.rs:555:16:36}\
+            @{crates/svpflow-capi/src/host.rs:907}\
+                @{crates/svpflow2/src/gpu.rs:560}\
+                    @{crates/svpflow2/src/gpu.rs:561}\
+                        @{crates/svpflow2/src/gpu.rs:563}\
+                        @{crates/svpflow2/src/gpu.rs:564}
+520,525d
+529i\
+@{crates/svpflow-core/src/smooth_engine.rs:662:0:26}near-luma render unit unavailable".into());\
         }\
-        Ok(DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:595:19:36}})\
+        Ok(DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:570:19:36}})\
     }\
 \
-    unsafe fn on_device(\
-        @{crates/svpflow2/src/gpu.rs:90}\
-        @{crates/svpflow2/src/gpu.rs:92}\
-        shared: &'static Shared,\
-        @{crates/svpflow2/src/gpu.rs:471}\
-        @{crates/svpflow2/src/gpu.rs:472}\
-        @{crates/svpflow2/src/gpu.rs:473}\
-    @{crates/svpflow2/src/gpu.rs:474}\
+@{crates/svpflow2/src/gpu.rs:479:0:15}n_device(\
+        @{crates/svpflow1/src/analyse/gpu.rs:309}\
+        @{crates/svpflow2/src/gpu.rs:94}\
+@{crates/svpflow1/src/analyse/gpu_chain.rs:214:0:17}@{crates/svpflow2/src/gpu.rs:2193:51:65},\
+        num@{crates/svpflow-host/src/hardware.rs:108:15:29}\
+        @{crates/svpflow2/src/gpu.rs:99}\
+        @{crates/svpflow2/src/gpu.rs:100}\
+    @{crates/svpflow-wasm/src/lib.rs:126}\
         let &Shared {\
-            @{crates/svpflow2/src/gpu.rs:518}\
-            @{crates/svpflow2/src/gpu.rs:519}\
-            @{crates/svpflow2/src/gpu.rs:520}\
+            @{crates/svpflow2/src/gpu.rs:493}\
+            @{crates/svpflow1/src/analyse/gpu.rs:757}\
+            @{crates/svpflow2/src/gpu.rs:495}\
         } = shared;\
-        @{crates/svpflow2/src/gpu.rs:525}\
-        @{crates/svpflow2/src/gpu.rs:526}\
-        @{crates/svpflow2/src/gpu.rs:527}\
-        @{crates/svpflow2/src/gpu.rs:600}\
-        let DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:595:19:36}} = unsafe {\
-            Self::create_queues@{crates/svpflow2/src/gpu.rs:639:48:62}shared,@{crates/svpflow2/src/gpu.rs:527:15:28},@{crates/svpflow2/src/gpu.rs:600:15:29})\
+        @{crates/svpflow1/src/analyse/gpu.rs:520}\
+        @{crates/svpflow1/src/analyse/field.rs:908}\
+        @{crates/svpflow2/src/gpu.rs:502}\
+        @{crates/svpflow2/src/gpu.rs:575}\
+        let DeviceQueues { units,@{crates/svpflow2/src/gpu.rs:570:19:36}} = unsafe {\
+            Self::create_queues@{crates/svpflow2/src/gpu.rs:614:48:62}shared,@{crates/svpflow2/src/gpu.rs:502:15:28},@{crates/svpflow2/src/gpu.rs:575:15:29})\
         }?;\
         #[cfg(debug_assertions)]\
-        @{crates/svpflow2/src/gpu.rs:635}\
-        @{crates/svpflow2/src/gpu.rs:636}\
-        @{crates/svpflow2/src/gpu.rs:637}\
-        @{crates/svpflow2/src/gpu.rs:638}\
-        @{crates/svpflow2/src/gpu.rs:639}\
-        @{crates/svpflow2/src/gpu.rs:640}\
-        @{crates/svpflow2/src/gpu.rs:641}\
-        @{crates/svpflow2/src/gpu.rs:642}\
-            @{crates/svpflow2/src/gpu.rs:561}\
-            @{crates/svpflow2/src/gpu.rs:644}\
-                @{crates/svpflow2/src/gpu.rs:645}\
+        @{crates/svpflow2/src/gpu.rs:610}\
+        @{crates/svpflow2/src/gpu.rs:611}\
+        @{crates/svpflow2/src/gpu.rs:612}\
+        @{crates/svpflow2/src/gpu.rs:613}\
+        @{crates/svpflow2/src/gpu.rs:614}\
+        @{crates/svpflow2/src/gpu.rs:615}\
+        @{crates/svpflow2/src/gpu.rs:616}\
+        @{crates/svpflow2/src/gpu.rs:617}\
+            @{crates/svpflow2/src/gpu.rs:536}\
+            @{crates/svpflow2/src/gpu.rs:619}\
+                @{crates/svpflow2/src/gpu.rs:620}\
             };\
-            @{crates/svpflow2/src/gpu.rs:647}\
-                @{crates/svpflow2/src/gpu.rs:648}\
-                @{crates/svpflow2/src/gpu.rs:649}\
-            @{crates/svpflow2/src/gpu.rs:566}\
-                @{crates/svpflow2/src/gpu.rs:651}
-554,555d
-557i\
+            @{crates/svpflow2/src/gpu.rs:622}\
+                @{crates/svpflow2/src/gpu.rs:623}\
+                @{crates/svpflow-capi/src/host.rs:933}\
+            @{crates/svpflow-capi/src/host.rs:207}\
+                @{crates/svpflow-core/src/params.rs:336}
+529,530d
+532i\
         };\
-        @{crates/svpflow2/src/gpu.rs:654}\
-        let max_readbacks = 2 * units.len();\
-        @{crates/svpflow2/src/gpu.rs:655:12:66}max_readbacks));\
-        @{crates/svpflow2/src/gpu.rs:41}\
+        @{crates/svpflow2/src/gpu.rs:629}\
+@{crates/svpflow1/src/analyse/field.rs:1086:12:28}@{crates/svpflow2/src/gpu.rs:630:16:28}@{crates/svpflow2/src/gpu.rs:630:66:81};\
+@{crates/svpflow2/src/gpu.rs:630:4:66}max_readbacks));\
+        @{crates/svpflow-core/src/smooth_engine.rs:672}\
             cl,\
-            @{crates/svpflow2/src/gpu.rs:518}\
-            @{crates/svpflow2/src/gpu.rs:659}\
-            @{crates/svpflow2/src/gpu.rs:660}\
-            @{crates/svpflow2/src/gpu.rs:519}\
+            @{crates/svpflow2/src/gpu.rs:493}\
+            @{crates/svpflow-host/src/hardware.rs:380}\
+            @{crates/svpflow2/src/gpu.rs:635}\
+            @{crates/svpflow1/src/analyse/gpu.rs:757}\
+            @{crates/svpflow2/src/gpu.rs:637}\
+            @{crates/svpflow2/src/core.rs:3026}\
+            @{crates/svpflow2/src/gpu.rs:639}\
+            #[cfg(debug_assertions)]\
+            @{crates/svpflow2/src/gpu.rs:640}\
+            @{crates/svpflow1/src/analyse/gpu.rs:555}\
+            @{crates/svpflow2/src/gpu.rs:642}\
+            @{crates/svpflow2/src/gpu.rs:643}\
+            @{crates/svpflow2/src/gpu.rs:644}\
+            @{crates/svpflow2/src/gpu.rs:645}\
+            @{crates/svpflow2/src/gpu.rs:646}\
+            @{crates/svpflow2/src/gpu.rs:647}\
+            @{crates/svpflow2/src/gpu.rs:648}\
+            @{crates/svpflow2/src/gpu.rs:649}\
+            @{crates/svpflow2/src/gpu.rs:650}\
+            @{crates/svpflow2/src/gpu.rs:651}\
+            @{crates/svpflow2/src/gpu.rs:652}\
+            @{crates/svpflow2/src/gpu.rs:653}\
+            @{crates/svpflow2/src/gpu.rs:654}\
+            @{crates/svpflow2/src/gpu.rs:655}\
+                @{crates/svpflow2/src/gpu.rs:656}\
+                @{crates/svpflow2/src/gpu.rs:657}\
+                @{crates/svpflow2/src/gpu.rs:658}\
+                @{crates/svpflow2/src/gpu.rs:659}\
+            }),\
+            @{crates/svpflow2/src/gpu.rs:661}\
             @{crates/svpflow2/src/gpu.rs:662}\
             @{crates/svpflow2/src/gpu.rs:663}\
             @{crates/svpflow2/src/gpu.rs:664}\
-            #[cfg(debug_assertions)]\
             @{crates/svpflow2/src/gpu.rs:665}\
             @{crates/svpflow2/src/gpu.rs:666}\
             @{crates/svpflow2/src/gpu.rs:667}\
             @{crates/svpflow2/src/gpu.rs:668}\
             @{crates/svpflow2/src/gpu.rs:669}\
-            @{crates/svpflow2/src/gpu.rs:670}\
-            @{crates/svpflow2/src/gpu.rs:671}\
-            @{crates/svpflow2/src/gpu.rs:672}\
-            @{crates/svpflow2/src/gpu.rs:673}\
-            @{crates/svpflow2/src/gpu.rs:674}\
-            @{crates/svpflow2/src/gpu.rs:675}\
-            @{crates/svpflow2/src/gpu.rs:676}\
-            @{crates/svpflow2/src/gpu.rs:677}\
-            @{crates/svpflow2/src/gpu.rs:678}\
-            @{crates/svpflow2/src/gpu.rs:679}\
-            @{crates/svpflow2/src/gpu.rs:680}\
-            @{crates/svpflow2/src/gpu.rs:681}\
-                @{crates/svpflow2/src/gpu.rs:682}\
-                @{crates/svpflow2/src/gpu.rs:683}\
-                @{crates/svpflow2/src/gpu.rs:684}\
-                @{crates/svpflow2/src/gpu.rs:685}\
-            }),\
-            @{crates/svpflow2/src/gpu.rs:687}\
-            @{crates/svpflow2/src/gpu.rs:688}\
-            @{crates/svpflow2/src/gpu.rs:689}\
-            @{crates/svpflow2/src/gpu.rs:690}\
-            @{crates/svpflow2/src/gpu.rs:691}\
-            @{crates/svpflow2/src/gpu.rs:692}\
-            @{crates/svpflow2/src/gpu.rs:693}\
-            @{crates/svpflow2/src/gpu.rs:694}\
-            @{crates/svpflow2/src/gpu.rs:695}\
             host_buffers: HostBufferPool::new(max_readbacks),\
-            deferred_buffer@{crates/svpflow2/src/filter.rs:435:20:57}\
-            @{crates/svpflow2/src/gpu.rs:696}\
-                @{crates/svpflow2/src/gpu.rs:697}\
-                @{crates/svpflow2/src/gpu.rs:698}\
-                @{crates/svpflow2/src/gpu.rs:699}\
-                @{crates/svpflow2/src/gpu.rs:700}\
-                queue_fail@{crates/svpflow2/src/gpu.rs:699:26:72}\
-                @{crates/svpflow2/src/gpu.rs:701}\
-                    @{crates/svpflow2/src/gpu.rs:702}\
-                    @{crates/svpflow2/src/gpu.rs:703}\
-                    @{crates/svpflow2/src/gpu.rs:704}
-557,685d
-687i\
+@{crates/svpflow1/src/analyse/gpu.rs:780:0:20}_buffer@{crates/svpflow2/src/gpu.rs:2228:15:52}\
+            @{crates/svpflow2/src/gpu.rs:670}\
+                @{crates/svpflow2/src/gpu.rs:671}\
+                @{crates/svpflow2/src/gpu.rs:672}\
+                @{crates/svpflow2/src/gpu.rs:673}\
+                @{crates/svpflow2/src/gpu.rs:674}\
+                queue_fail@{crates/svpflow2/src/gpu.rs:673:26:72}\
+                @{crates/svpflow2/src/gpu.rs:675}\
+                    @{crates/svpflow2/src/gpu.rs:676}\
+                    @{crates/svpflow2/src/gpu.rs:677}\
+                    @{crates/svpflow2/src/gpu.rs:678}
+532,659d
+661i\
             },\
-            @{crates/svpflow2/src/gpu.rs:707}\
-            @{crates/svpflow2/src/gpu.rs:708}\
+            @{crates/svpflow2/src/gpu.rs:681}\
+            @{crates/svpflow2/src/gpu.rs:682}\
         })
-687,711d
-718i\
+661,688d
+695i\
     #[cfg(debug_assertions)]
-742i\
+709i\
+\
 struct HostTransfers<'a> {\
-    gpu: &'a GpuContext,\
-    @{crates/svpflow2/src/gpu.rs:319}\
+    gpu@{crates/svpflow2/src/gpu.rs:711:7:24}\
+    @{crates/svpflow2/src/gpu.rs:145}\
     events: [ClEvent; 3],\
 }\
 \
 impl<'a> HostTransfers<'a> {\
-    fn new(gpu: &'a GpuContext, queue: ClCommandQueue) -> Self {\
-        @{crates/svpflow2/src/gpu.rs:282}\
-            @{crates/svpflow2/src/peel.rs:848}\
-            @{crates/svpflow2/src/gpu.rs:632}\
-            events: [std::ptr::null_mut(); 3],\
+    fn new(gpu@{crates/svpflow2/src/gpu.rs:711:7:24} queue@{crates/svpflow2/src/gpu.rs:282:56:83}\
+        @{crates/svpflow-capi/src/host.rs:220}\
+            @{crates/svpflow-core/src/smooth_engine.rs:856}\
+            @{crates/svpflow1/src/analyse/gpu.rs:1068}\
+            event@{crates/svpflow-host/src/context.rs:46:15:44}\
         }\
     }\
 \
-    fn wait(&mut self) -> bool {\
-        let count = self.events.iter().take_while(|event| !event.is_null()).count();\
+   @{crates/svpflow1/src/analyse/gpu.rs:1898:14:43}\
+@{crates/svpflow-core/src/smooth.rs:101:0:25}event@{crates/svpflow2/src/gpu/blend.rs:1059:43:56}_while@{crates/svpflow2/src/gpu/blend.rs:600:20:46}@{crates/svpflow-core/src/layer.rs:414}\
         @{crates/svpflow-core/src/metadata.rs:392}\
-            @{crates/svpflow2/src/gpu.rs:1227}\
+            @{crates/svpflow-host/src/context.rs:568}\
         }\
-        let events = &mut self.events[..count];\
-        @{crates/svpflow1/src/analyse/gpu.rs:1172}\
-@{crates/svpflow2/src/gpu/blend.rs:836:4:20}leted =@{crates/svpflow2/src/gpu.rs:1677:15:33}count).is_ok_and(|cou@{crates/svpflow2/src/filter.rs:915:28:40}\
-            gpu.note(@{crates/svpflow1/src/analyse/gpu.rs:395:16:39}count, events.as_ptr()@{crates/svpflow2/src/gpu.rs:940:32:48}\
+@{crates/svpflow1/src/analyse/gpu.rs:1604:4:22}@{crates/svpflow1/src/analyse/field.rs:1789:13:26}events[..count];\
+        @{crates/svpflow1/src/analyse/gpu.rs:1164}\
+@{crates/svpflow2/src/gpu/blend.rs:820:4:20}leted@{crates/svpflow2/src/gpu.rs:1615:17:37}count).is_ok_and(|cou@{crates/svpflow2/src/filter.rs:922:28:40}\
+            gpu.note(@{crates/svpflow1/src/analyse/gpu.rs:394:16:39}count, events.as_ptr@{crates/svpflow2/src/gpu.rs:1646:46:64}\
         });\
     @{crates/svpflow1/src/super_build.rs:325:0:12}leted {\
-            unsafe { gpu.settle_host_transfers(self.queue, events) };\
+@{crates/svpflow-capi/src/host.rs:484:0:21}gpu.settle_host_transfers(self.@{crates/svpflow2/src/gpu.rs:1397:47:59}s) };\
         }\
-        for event in events {\
-            unsafe { (gpu.cl.ReleaseEvent)(std::mem::replace(event, std::ptr::null_mut())) };\
+@{crates/svpflow1/src/analyse/gpu.rs:1906:0:21}events {\
+@{crates/svpflow1/src/analyse/gpu.rs:454:0:36}Event)(@{crates/svpflow2/src/blend.rs:745:24:42}even@{crates/svpflow1/src/analyse/gpu_chain.rs:367:71:95}) };\
         }\
         completed\
     }\
 }\
 \
-impl Drop for HostTransfers<'_> {\
-    @{crates/svpflow2/src/gpu.rs:747}\
-        @{crates/svpflow-capi/src/host.rs:926}\
+@{crates/svpflow-capi/src/host.rs:127:0:14}HostTransfers<'_> {\
+    @{crates/svpflow-capi/src/host.rs:128}\
+        @{crates/svpflow-capi/src/host.rs:970}\
     }\
-}\
-
-763i\
-        self.require_queue()?;
-804s~^(.{43}).{5}(.{8})$~\1try\2~
-829i\
-        self.require_queue()?;
-840i\
-            self.require_queue()?;
-973i\
-        let queue = resources.queue;\
-        let mut writes = HostTransfers::new(self, queue);
-973d
-975i\
-            for (index, (plane, (x, y))) in planes\
-                @{crates/svpflow2/src/gpu.rs:2059}\
-                .zip([(0, 0), (0, height), (planes[1].width, height)])\
-                @{crates/svpflow2/src/gpu.rs:2060}\
+}
+731i\
+@{crates/svpflow2/src/core.rs:318:12:29}ire_queue()?;
+772i\
+@{crates/svpflow2/src/gpu.rs:772:0:43}try_update(
+772d
+797i\
+@{crates/svpflow2/src/core.rs:318:12:29}ire_queue()?;
+808i\
+@{crates/svpflow2/src/core.rs:318:8:29}ire_queue()?;
+941i\
+@{crates/svpflow1/src/analyse/gpu.rs:1623:4:24}@{crates/svpflow2/src/gpu.rs:972:40:55};\
+@{crates/svpflow2/src/gpu.rs:941:0:21}s = HostTransfers::new(self, queue);
+941d
+943i\
+@{crates/svpflow2/src/gpu.rs:2047:0:25}plane, (x, y)@{crates/svpflow-core/src/smooth.rs:1859:28:40}\
+                @{crates/svpflow-core/src/layer.rs:346}\
+                .zip([(0, 0), (0, height), (@{crates/svpflow2/src/gpu.rs:857:51:68}height)])\
+                @{crates/svpflow-core/src/renderer.rs:2871}\
             {\
-                @{crates/svpflow2/src/gpu.rs:488}\
-                    self.enqueue_plane_at(queue, packed, plane, x, y, &raw mut writes.events[index])\
+                @{crates/svpflow-host/src/hardware.rs:420}\
+@{crates/svpflow2/src/gpu.rs:2010:0:38}_at(@{crates/svpflow2/src/gpu.rs:944:48:68}, x, y,@{crates/svpflow2/src/gpu.rs:952:19:34}s.events[index])\
                 }\
-                @{crates/svpflow2/src/core.rs:1142}\
+                @{crates/svpflow1/src/analyse/gpu.rs:1541}\
                 {\
                     entry.pool_cap = 0;\
-                    @{crates/svpflow2/src/gpu.rs:1006}\
+                    @{crates/svpflow-core/src/metadata.rs:307}\
                 }
-975,985d
-1003i\
+943,953d
+971i\
                     entry.pool_cap = 0;
-1003,1005d
-1010s~^(.{20}).{10}(.{6})$~\1\2~
-1020s~^(.{23})(.{16}).{10}(.{5})(.{15})$~\1self.note(\2\3)\4~
-1022i\
+971,973d
+978i\
+                    @{crates/svpflow1/src/analyse/gpu.rs:1068}
+978d
+988i\
+    @{crates/svpflow1/src/analyse/gpu_chain.rs:117:0:24}note(@{crates/svpflow2/src/gpu/blend.rs:1305:16:38}@{crates/svpflow2/src/gpu.rs:963}
+988d
+990i\
                     entry.pool_cap = 0;
-1022,1024d
-1028i\
+990,992d
+996i\
         }\
-        if !writes.wait() {\
+@{crates/svpflow2/src/gpu.rs:971:12:29}s.wait() {\
             entry.pool_cap = 0;\
-            @{crates/svpflow2/src/gpu.rs:1025}
-1028,1035d
-1144i\
+            @{crates/svpflow-core/src/metadata.rs:307}
+996,1003d
+1112i\
             queue_failed: self.queue_failed(),
-1148i\
-        self.queue_failed() || @{crates/svpflow2/src/gpu.rs:1148:8:68}\
+1116i\
+        self.queue_failed() ||@{crates/svpflow2/src/gpu.rs:1116:7:68}\
     }\
 \
-    fn require_queue(&self) -> Option<()> {\
-        (!self.queue_failed()).then_some(())\
+    fn require_queu@{crates/svpflow-core/src/smooth_options.rs:308:26:45}()> {\
+        (!self.queue_failed()@{crates/svpflow2/src/gpu.rs:1646:64:79}\
     }\
 \
-    fn queue_failed(&self) -> bool {\
-        @{crates/svpflow2/src/gpu.rs:1168}\
+    fn queue_@{crates/svpflow2/src/gpu/blend.rs:220:11:34}\
+        @{crates/svpflow2/src/gpu.rs:1136}\
             .queue_failed\
-            @{crates/svpflow2/src/gpu.rs:1181}
-1148d
-1152s~^(.{10})(.{21})$~\1 self.queue_failed() ||\2~
-1166i\
-        @{crates/svpflow2/src/gpu.rs:1166:8:64}&& !self.queue_failed() {
-1166d
-1174i\
+            @{crates/svpflow2/src/gpu.rs:1149}
+1116d
+1120i\
+@{crates/svpflow-core/src/smooth_engine.rs:836:4:22}eue_failed() ||@{crates/svpflow2/src/gpu.rs:1120:10:31}
+1120d
+1134i\
+@{crates/svpflow2/src/gpu.rs:1134:0:64}&& !self.queue_failed() {
+1134d
+1142i\
             #[cfg(debug_assertions)]
-1218i\
-        if self.queue_failed() {\
+1186i\
+@{crates/svpflow-core/src/smooth_engine.rs:836:4:22}eue_failed() {\
             return !mark.queue_failed;\
         }
-1242i\
+1210i\
             #[cfg(debug_assertions)]
-1254i\
+1222i\
         self.host_buffers.clear();
-1381s~^(.{31})(.{13})(.{7})$~\1(\2) \& 0xF\3~
-1392i\
-                    @{crates/svpflow2/src/gpu.rs:1392:20:265}UV_PAIR {}\\n#define CUBIC_FIELD_16 {}\\n#define DEPTH {}\\n{}",
-1392d
-1405i\
-                    u32::from(variant & UV_PAIR_VARIANT != 0),\
-                    u32::from(variant & CUBIC_FIELD_16_VARIANT != 0),
-1428i\
-    unsafe fn settle_host_transfers@{crates/svpflow2/src/gpu.rs:1428:24:60}s: &[ClEvent]) {\
-        for event in events.iter().filter(|event| !event.is_null()) {\
-            let status = @{crates/svpflow2/src/gpu.rs:1431:12:40}WaitForEvents)(1, event)) };\
-            @{crates/svpflow2/src/gpu.rs:1208}\
+1349i\
+@{crates/svpflow2/src/gpu.rs:1349:0:31}@{crates/svpflow2/src/gpu.rs:1352:24:42}0xF != 0 {
+1349d
+1360i\
+@{crates/svpflow2/src/gpu.rs:1360:0:265}UV_PAIR@{crates/svpflow2/src/gpu.rs:1360:51:70}FIELD_16 {}\\n@{crates/svpflow2/src/gpu.rs:1360:257:279}
+1360d
+1373i\
+@{crates/svpflow1/src/analyse/gpu_chain.rs:1028:0:30}variant & UV_PAIR_VARIANT != 0),\
+@{crates/svpflow1/src/analyse/gpu_chain.rs:1028:0:30}variant & CUBIC_FIELD_16_VARIANT != 0),
+1396i\
+@{crates/svpflow1/src/analyse/gpu.rs:1035:0:17}tle_host_transfers@{crates/svpflow2/src/gpu.rs:1396:24:60}@{crates/svpflow2/src/gpu.rs:1777:39:52}) {\
+@{crates/svpflow1/src/analyse/gpu.rs:1906:0:21}even@{crates/svpflow-host/src/alloc.rs:47:23:39}@{crates/svpflow2/src/gpu/blend.rs:600:20:46} {\
+@{crates/svpflow2/src/nvof.rs:774:0:35}@{crates/svpflow2/src/gpu/blend.rs:1015:16:30}@{crates/svpflow1/src/analyse/gpu.rs:394:20:42}event)) };\
+            @{crates/svpflow2/src/gpu.rs:1176}\
                 status,\
-                CL_SUCCESS | CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST\
+@{crates/svpflow2/src/gpu.rs:1638:0:27}| CL_EXEC_STATUS_ERROR_FOR_EVENTS_IN_WAIT_LIST\
             ) {\
-                @{crates/svpflow2/src/gpu.rs:543}\
+                @{crates/svpflow-capi/src/host.rs:729}\
             }\
-            @{crates/svpflow2/src/gpu/blend.rs:985:12:61}== CL_SUCCESS {\
-                @{crates/svpflow2/src/gpu.rs:1160}\
+@{crates/svpflow2/src/gpu/blend.rs:969:0:61}@{crates/svpflow1/src/analyse/gpu.rs:511:23:38}\
+                @{crates/svpflow-capi/src/host.rs:137}\
             }\
-            let mut execution_status = 1;\
-            let queried = unsafe {\
-                self.note((self.cl.GetEventInfo)(\
+    @{crates/svpflow2/src/nvof.rs:822:0:22}ion_status = 1;\
+@{crates/svpflow-host/src/hardware.rs:152:0:20}i@{crates/svpflow-capi/src/host.rs:1045:16:29}\
+@{crates/svpflow2/src/gpu.rs:1778:4:39}@{crates/svpflow-host/src/opencl.rs:211:8:20})(\
                     *event,\
-                    @{crates/svpflow-host/src/opencl.rs:30:10:43},\
-                    size_of::<ClInt>(),\
-                    (&raw mut execution_status).cast(),\
-                    @{crates/svpflow2/src/gpu.rs:1309}\
+                   @{crates/svpflow-host/src/opencl.rs:30:9:43},\
+@{crates/svpflow2/src/gpu.rs:961:0:32}Int>(),\
+@{crates/svpflow2/src/gpu.rs:986:0:31}xecution_status).cast(),\
+                    @{crates/svpflow-capi/src/host.rs:1297}\
                 ))\
             };\
-            if queried != CL_SUCCESS || execution_status > 0 {\
+            if queried@{crates/svpflow2/src/gpu.rs:590:64:82}execution_status > 0 {\
                 #[cfg(debug_assertions)]\
-                eprintln!("open-svpflow: failed to synchronize an OpenCL host transfer");\
-                @{crates/svpflow-host/src/vs3.rs:220}\
+@{crates/svpflow2/src/reference.rs:1097:4:45}failed to synchronize an OpenCL host transfer");\
+                @{crates/svpflow-host/src/vs3.rs:221}\
             }
-1428,1431d
-1433i\
+1396,1399d
+1401i\
     }\
 \
-    unsafe fn finish_host_queue@{crates/svpflow2/src/gpu.rs:1428:24:53}@{crates/svpflow1/src/analyse/gpu.rs:977}\
-        if unsafe { (self.cl.Finish)(queue) } == CL_SUCCESS {\
-            @{crates/svpflow2/src/gpu.rs:1227}\
+   @{crates/svpflow-host/src/context.rs:495:3:21}host_queue@{crates/svpflow2/src/gpu.rs:1396:24:53}@{crates/svpflow-core/src/frame_math.rs:201}\
+@{crates/svpflow-host/src/hardware.rs:139:0:26}@{crates/svpflow1/src/analyse/gpu.rs:1084:22:41}@{crates/svpflow1/src/analyse/gpu.rs:511:22:38}\
+            @{crates/svpflow-host/src/context.rs:568}\
         }\
-        let first = !self\
-            @{crates/svpflow2/src/gpu.rs:1222}\
+@{crates/svpflow-core/src/smooth.rs:2657:12:32}!self\
+            @{crates/svpflow2/src/gpu.rs:1105}\
             .queue_failed\
-            .swap@{crates/svpflow2/src/gpu.rs:1241:22:58}AcqRel);\
-        if first {\
+            .swap(true@{crates/svpflow-host/src/lib.rs:52:24:63}\
+@{crates/svpflow-core/src/smooth.rs:2659:12:29}{\
             self.host_buffers.clear();\
             #[cfg(debug_assertions)]\
-            eprintln!("open-svpflow: failed to drain an OpenCL queue, switching to the CPU render");\
+@{crates/svpflow2/src/gpu.rs:1142:0:37}failed to drain an OpenCL queue, switching to@{crates/svpflow2/src/filter.rs:414:72:90}\
         }\
-        @{crates/svpflow2/src/gpu.rs:651}\
+        @{crates/svpflow-core/src/params.rs:336}\
     }\
 \
     fn defer_host_buffers(\
-        @{crates/svpflow-core/src/layer.rs:647}\
-        @{crates/svpflow2/src/gpu.rs:144}\
+        @{crates/svpflow-core/src/layer.rs:683}\
+        @{crates/svpflow2/src/gpu.rs:145}\
 @{crates/svpflow1/src/analyse/field.rs:879:4:21}HostBuffers,\
 @{crates/svpflow2/src/core.rs:353:0:22}@{crates/svpflow2/src/gpu.rs:63:8:20}Uploads>,\
     ) {\
 @{crates/svpflow1/src/analyse_filter.rs:477:4:23}(buffers, blend);\
-        if unsafe { (self.cl.RetainCommandQueue)(queue) } != CL_SUCCESS {\
-            std::mem::forget(data);\
-            @{crates/svpflow2/src/gpu.rs:1160}\
+@{crates/svpflow-host/src/hardware.rs:139:0:26}cl.Retain@{crates/svpflow2/src/gpu.rs:599:39:59}@{crates/svpflow-host/src/context.rs:201:79:97}\
+@{crates/svpflow-host/src/avs.rs:166:0:29}data);\
+            @{crates/svpflow-capi/src/host.rs:137}\
         }\
-        self.deferred_buffers\
-            @{crates/svpflow2/src/gpu.rs:1279}\
-            @{crates/svpflow2/src/gpu.rs:736}\
+@{crates/svpflow1/src/analyse/gpu.rs:927:0:21}_buffers\
+            @{crates/svpflow-capi/src/host.rs:479}\
+            @{crates/svpflow-host/src/vs4.rs:498}\
             .push(DeferredBuffers {\
-                @{crates/svpflow2/src/gpu.rs:1470}\
-                data: Box::new(data),\
+                @{crates/svpflow1/src/analyse/gpu.rs:1068}\
+                data: @{crates/svpflow2/src/filter.rs:56:29:43},\
             });\
     }\
 \
-    fn finish_render_queue(&self, unit: &mut Unit) {\
-        self.drain_uploads(unit.queue, unit.take_host_buffers());\
+@{crates/svpflow-capi/src/host.rs:1066:0:13}_render_queue@{crates/svpflow2/src/gpu/blend.rs:276:20:45}{\
+@{crates/svpflow-core/src/smooth.rs:1022:0:16}in_uploads@{crates/svpflow2/src/gpu.rs:368:36:49}unit.take_host_buffers());\
     }\
 \
-    fn drain_uploads@{crates/svpflow2/src/gpu.rs:1428:24:55}buffers: HostBuffers) {\
-        if !unsafe { self.finish_host_queue(queue) } {\
-    @{crates/svpflow1/src/analyse/gpu.rs:935:0:18}_host_buffers(queue, buffers, None);\
-        } else if !self.queue_failed() {\
+@{crates/svpflow-capi/src/host.rs:704:0:13}uploads@{crates/svpflow2/src/gpu.rs:1396:24:55}buffers: HostBuffers) {\
+@{crates/svpflow1/src/analyse/gpu_chain.rs:359:12:38}finish_host_queue(queue) } {\
+    @{crates/svpflow1/src/analyse/gpu.rs:927:0:18}_host_buffers(queue, buffers, None);\
+@{crates/svpflow2/src/core.rs:715:0:24}queue_failed() {\
             self.host_buffers.recycle(buffers);\
         }
-1433,1434d
-1442i\
-        let cubic_field_16 = cfg!(all(target_os = "macos", target_arch = "aarch64"))\
+1401,1402d
+1410i\
+    @{crates/svpflow-core/src/smooth_engine.rs:509:0:13}_field_16 = cfg!(all(@{crates/svpflow-host/src/context.rs:5:31:59}@{crates/svpflow2/src/reference.rs:1775:53:71}\
             && !high\
-            && p.algorithm == 23\
-            && p.cubic != 0\
+            && p@{crates/svpflow2/src/gpu/blend.rs:579:39:55}\
+            && @{crates/svpflow2/src/gpu.rs:1411:24:36}\
             && p.block_w == 16\
             && p.block_h == 16\
             && p.origin_x == 0\
             && p.origin_y == 0\
-            && matches!(p.x_ratio, 1 | 2)\
-            && matches!(p.y_ratio, 1 | 2);\
+@{crates/svpflow1/src/analyse/mod.rs:140:0:25}.x_ratio, 1 | 2)\
+@{crates/svpflow1/src/analyse/mod.rs:140:0:25}.y_ratio, 1 | 2);\
         Self::base_variant(p, high)\
             | if cubic_field_16 {\
                 CUBIC_FIELD_16_VARIANT\
-            @{crates/svpflow2/src/gpu.rs:1416}\
+            @{crates/svpflow-capi/src/host.rs:207}\
                 0\
             }\
     }\
 \
-    fn base_@{crates/svpflow2/src/gpu.rs:1441:7:53}
-1448i\
+    fn base_@{crates/svpflow2/src/gpu.rs:1409:7:53}
+1416i\
     }\
 \
-    fn standalone_chroma_variant(variant: u32, params@{crates/svpflow2/src/gpu.rs:1441:16:53}\
+    fn standalone_chroma_variant(@{crates/svpflow2/src/gpu.rs:1551:8:21} @{crates/svpflow1/src/analyse/gpu.rs:1987}@{crates/svpflow2/src/gpu.rs:1409:16:53}\
         const FIELD_SAMPLING_MASK: u32 = 0xFF | (1 << 8);\
-        let chroma = Self::variant(params, high);\
-        let base = variant & !CUBIC_FIELD_16_VARIANT;\
+@{crates/svpflow1/src/analyse/field.rs:2087:4:25}@{crates/svpflow2/src/gpu.rs:1938:16:30}params, high);\
+@{crates/svpflow-core/src/layer.rs:749:12:31}variant & !CUBIC_FIELD_16_VARIANT;\
         if (variant ^ chroma) & FIELD_SAMPLING_MASK == 0 {\
             base | (chroma & CUBIC_FIELD_16_VARIANT)\
-        @{crates/svpflow2/src/gpu.rs:1416}\
+        @{crates/svpflow-capi/src/host.rs:207}\
             base\
         }
-1579i\
-    unsafe fn render_fields(
-1579,1580d
-1583d
-1585i\
-        motion: &MotionField<'_>,\
-    ) -> Option<[ClMem; 3]> {\
-        let (motion_width, motion_height) = motion.grid;
-1585,1592d
-1594d
-1601s~^(.{22}).{1}(.{4})$~\1.\2~
-1604s~^(.{22}).{2}$~\1.vectors,~
-1606s~^(.{48})(.{7})$~\1motion.\2~
-1614i\
-                @{crates/svpflow2/src/gpu/blend.rs:931}\
-                    packed_mask,\
-                    @{crates/svpflow2/src/gpu.rs:1516}\
-                    @{crates/svpflow2/src/gpu/blend.rs:934}\
+1547i\
+@{crates/svpflow2/src/blend.rs:387:0:21}fields(
+1547,1548d
+1551d
+1553i\
+@{crates/svpflow-core/src/layer.rs:688:0:23}Field<'_>,\
+@{crates/svpflow2/src/reference.rs:192:0:17}ClMem; 3]> {\
+        let (@{crates/svpflow2/src/gpu/blend.rs:912:62:91}= motion.grid;
+1553,1560d
+1562d
+1569i\
+                motion.key,
+1569d
+1572i\
+                motion.vectors,
+1572d
+1574i\
+@{crates/svpflow2/src/gpu.rs:1574:0:48}motion.cover {
+1574d
+1582i\
+                @{crates/svpflow2/src/gpu/blend.rs:915}\
+@{crates/svpflow2/src/gpu.rs:1590:0:31},\
+                    @{crates/svpflow-capi/src/host.rs:766}\
+                    @{crates/svpflow2/src/gpu/blend.rs:918}\
                     motion.coverage,\
                     motion.area,\
                 )?;
-1614d
-1628i\
-            Some([base_mem, ext_mem, mask_mem])\
+1582d
+1596i\
+            @{crates/svpflow-wasm/src/smoother.rs:124}@{crates/svpflow2/src/gpu.rs:1504:18:35}, mask_mem])\
         }\
     }\
 \
-    fn render_image_args(images: &[ClMem]) -> impl Iterator<Item = (ClUint, &ClMem)> {\
+@{crates/svpflow-wasm/src/lib.rs:846:0:15}mage_args(images: &[ClMem]@{crates/svpflow2/src/blend.rs:164:27:54}ClUint, &ClMem)> {\
         (4..RENDER_PARAMS_ARG)\
             .chain(RENDER_PARAMS_ARG + 1..)\
             .zip(images)\
     }\
 \
-    fn bind_render_images(&self, kernel: ClKernel, images: &[ClMem]) -> Option<()> {\
-        for (index, mem) in Self::render_image_args(images) {\
+    fn bind_render_images@{crates/svpflow2/src/gpu/layer.rs:218:20:47}mages: &[ClMem]@{crates/svpflow1/src/analyse/gpu_chain.rs:837:71:88}\
+@{crates/svpflow2/src/gpu.rs:1596:4:32}Self::render_image_args(images) {\
             @{crates/svpflow2/src/nvof.rs:676}\
-                @{crates/svpflow2/src/gpu.rs:1777}\
-                    @{crates/svpflow2/src/gpu.rs:1778}\
-                    @{crates/svpflow2/src/gpu.rs:1779}\
-                    @{crates/svpflow2/src/gpu.rs:1780}\
-                    std::ptr::from_ref(mem).cast(),\
+                @{crates/svpflow2/src/gpu.rs:1770}\
+                    @{crates/svpflow1/src/analyse/gpu.rs:598}\
+                    @{crates/svpflow-core/src/smooth.rs:2890}\
+                    @{crates/svpflow2/src/gpu.rs:961}\
+@{crates/svpflow-host/src/avs.rs:838:0:39}@{crates/svpflow2/src/gpu.rs:1774:36:48}\
                 )\
             };\
-            if result != CL_SUCCESS {\
-                @{crates/svpflow2/src/gpu.rs:1632}
-1628,1633d
-1636s~^(.{13}).{2}$~\1())~
-1654i\
-            for (index, mem) in [(0, dmem), (2, s0.0), (3, s1.0)] {\
-                @{crates/svpflow2/src/gpu.rs:1629}\
-                    @{crates/svpflow2/src/gpu.rs:1659}\
+            if resu@{crates/svpflow1/src/analyse/gpu.rs:765:14:32}\
+                @{crates/svpflow-core/src/metadata.rs:307}
+1596,1601d
+1604i\
+        @{crates/svpflow-host/src/avs.rs:508}
+1604d
+1664i\
+@{crates/svpflow2/src/gpu.rs:1596:0:34}0, dmem), (2, s0.0), (3, s1.0)] {\
+                @{crates/svpflow2/src/gpu.rs:1597}\
+                    @{crates/svpflow-host/src/hardware.rs:146}\
                 {\
-                    @{crates/svpflow2/src/gpu.rs:1661}\
+                    @{crates/svpflow-core/src/metadata.rs:307}\
                 }\
             }
-1654d
-1656i\
-            @{crates/svpflow2/src/gpu.rs:990}\
+1664d
+1666i\
+            @{crates/svpflow2/src/gpu.rs:958}\
                 k,\
                 RENDER_PARAMS_ARG,\
-                @{crates/svpflow2/src/gpu/blend.rs:641}\
-                (&raw const p).cast(),\
-            @{crates/svpflow2/src/gpu.rs:1001}
-1656,1659d
-1911i\
-    @{crates/svpflow2/src/gpu.rs:2127}\
-        if !self.queue_failed() && @{crates/svpflow2/src/gpu.rs:375:15:56}\
-            @{crates/svpflow2/src/gpu.rs:2129}\
-            @{crates/svpflow2/src/gpu.rs:1160}\
+                @{crates/svpflow2/src/gpu/blend.rs:642}\
+@{crates/svpflow2/src/gpu/blend.rs:643:4:33}).cast(),\
+            @{crates/svpflow2/src/gpu.rs:963}
+1666,1669d
+1904i\
+    @{crates/svpflow2/src/gpu.rs:2120}\
+@{crates/svpflow-core/src/params.rs:197:4:21}queue_failed() &&@{crates/svpflow2/src/gpu.rs:376:14:56}\
+            @{crates/svpflow2/src/gpu.rs:2122}\
+            @{crates/svpflow-capi/src/host.rs:137}\
         }\
-        for (mem, _) in dst {\
-            @{crates/svpflow2/src/gpu.rs:963}\
-                @{crates/svpflow1/src/analyse/gpu.rs:903}
-1911,1971d
-1973,2129d
-2297i\
+@{crates/svpflow2/src/gpu/cover.rs:55:4:28}dst {\
+            @{crates/svpflow2/src/gpu.rs:931}\
+                @{crates/svpflow1/src/analyse/gpu.rs:895}
+1904,1964d
+1966,2122d
+2290i\
 #[cfg(debug_assertions)]
-2361i\
+2354i\
 #ifndef UV_PAIR\
 #define UV_PAIR 0\
-@{crates/svpflow2/src/gpu.rs:2360}\
-#ifndef CUBIC_FIELD_16\
-#define CUBIC_FIELD_16 0\
-@{crates/svpflow2/src/gpu.rs:2360}
-2416i\
-#define CUBIC_OUTER_WEIGHT(t) (@{crates/svpflow2/src/gpu.rs:2423:16:28}((t)@{crates/svpflow2/src/gpu.rs:2421:18:19}(t)) @{crates/svpflow2/src/gpu.rs:2421:18:19} (t))\
-#define CUBIC_INNER_WEIGHT(t) (@{crates/svpflow2/src/gpu.rs:2424:16:35}((t)@{crates/svpflow2/src/gpu.rs:2421:18:19}(t)) @{crates/svpflow2/src/gpu.rs:2421:18:19} @{crates/svpflow2/src/gpu.rs:2424:40:48}(t)))\
+@{crates/svpflow-capi/include/open_svpflow.h:9}\
+@{crates/svpflow2/src/gpu.rs:2324:0:14}FIELD_16\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}FIELD_16 0\
+@{crates/svpflow-capi/include/open_svpflow.h:9}
+2409i\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}OUTER_WEIGHT(t) (@{crates/svpflow2/src/gpu.rs:2416:16:28}((t)*(t)) * (t))\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}INNER_WEIGHT(t) (@{crates/svpflow2/src/gpu.rs:2417:16:35}((t)*(t)) * (2.0f - (t)))\
 \
-inline float4 cubic_tap@{crates/svpflow2/src/gpu.rs:2416:19:61}h0, float2 h1, float2 g0) {
-2416,2430d
-2440i\
-@{crates/svpflow2/src/gpu.rs:2416}\
-    @{crates/svpflow2/src/gpu.rs:2417}\
-    @{crates/svpflow2/src/gpu.rs:2418}\
-    @{crates/svpflow2/src/gpu.rs:2419}\
+@{crates/svpflow2/src/gpu.rs:2409:0:20}tap@{crates/svpflow2/src/gpu.rs:2409:19:61}h0, float2 h1, float2 g0) {
+2409,2423d
+2433i\
+@{crates/svpflow2/src/gpu.rs:2409}\
+    @{crates/svpflow2/src/gpu.rs:2410}\
+    @{crates/svpflow2/src/gpu.rs:2411}\
+    @{crates/svpflow2/src/gpu.rs:2412}\
+    @{crates/svpflow2/src/gpu.rs:2413}\
+@{crates/svpflow2/src/gpu.rs:2416:0:16}CUBIC_OUTER_WEIGHT(r);\
+@{crates/svpflow2/src/gpu.rs:2417:0:16}CUBIC_INNER_WEIGHT(f);\
+@{crates/svpflow2/src/gpu.rs:2418:0:16}CUBIC_INNER_WEIGHT(r);\
+@{crates/svpflow2/src/gpu.rs:2419:0:16}CUBIC_OUTER_WEIGHT(f);\
     @{crates/svpflow2/src/gpu.rs:2420}\
-    @{crates/svpflow2/src/gpu.rs:2423:4:16}CUBIC_OUTER_WEIGHT(r);\
-    @{crates/svpflow2/src/gpu.rs:2424:4:16}CUBIC_INNER_WEIGHT(f);\
-    @{crates/svpflow2/src/gpu.rs:2425:4:16}CUBIC_INNER_WEIGHT(r);\
-    @{crates/svpflow2/src/gpu.rs:2426:4:16}CUBIC_OUTER_WEIGHT(f);\
-    @{crates/svpflow2/src/gpu.rs:2427}\
-    @{crates/svpflow2/src/gpu.rs:2428}\
-    @{crates/svpflow2/src/gpu.rs:2429}\
-    @{crates/svpflow2/src/gpu.rs:2430}\
-    return cubic_tap_sample(image, h0, h1, g0);\
+    @{crates/svpflow2/src/gpu.rs:2421}\
+    @{crates/svpflow2/src/gpu.rs:2422}\
+    @{crates/svpflow2/src/gpu.rs:2423}\
+@{crates/svpflow2/src/gpu.rs:2435:0:17}tap@{crates/svpflow2/src/gpu.rs:2435:16:31}h0, h1, g0);\
 }\
 
-2447i\
+2440i\
 \
 #if CUBIC_FIELD_16\
-@{crates/svpflow2/src/gpu.rs:2394}\
-    float2 h0, h1, g0;\
+@{crates/svpflow-capi/include/open_svpflow.h:24}\
+@{crates/svpflow2/src/gpu.rs:2422:0:13}, h1, g0;\
 } RenderFieldCoords;\
 \
-#define CUBIC_FIELD_G0(f, r) (CUBIC_OUTER_WEIGHT(r) + CUBIC_INNER_WEIGHT(f))\
-#define CUBIC_FIELD_G1(f, r) (CUBIC_INNER_WEIGHT(r) + CUBIC_OUTER_WEIGHT(f))\
-#define CUBIC_FIELD_TUPLE(f, r) (float4)( \\\
-    CUBIC_INNER_WEIGHT(f) / CUBIC_FIELD_G0(f, r)@{crates/svpflow2/src/gpu.rs:2429:25:32}, \\\
-    CUBIC_OUTER_WEIGHT(f) / CUBIC_FIELD_G1(f, r)@{crates/svpflow2/src/gpu.rs:2430:25:32}, \\\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}FIELD_G0(f, r) (CUBIC_OUTER_WEIGHT(r) + CUBIC_INNER_WEIGHT(f))\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}FIELD_G1(f, r) (CUBIC_INNER_WEIGHT(r) + CUBIC_OUTER_WEIGHT(f))\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}FIELD_TUPLE(f, r) (float4)( \\\
+    CUBIC_INNER_WEIGHT(f) / CUBIC_FIELD_G0(f, r) - 0.5f, \\\
+    CUBIC_OUTER_WEIGHT(f) / CUBIC_FIELD_G1(f, r) + 1.5f, \\\
     CUBIC_FIELD_G0(f, r), 0.0f)\
-#define CUBIC_FIELD_STEP(n) CUBIC_FIELD_TUPLE((n)/16.0f, (16-(n))/16.0f)\
+@{crates/svpflow2/src/gpu.rs:1360:56:70}FIELD_STEP(n) CUBIC_FIELD_TUPLE((n)/16.0f, (16-(n))/16.0f)\
 \
-static __constant float4 cubic_field_steps[16] = {\
+static __constant@{crates/svpflow2/src/gpu.rs:2409:6:20}field_steps[16] = {\
     CUBIC_FIELD_STEP(0),  CUBIC_FIELD_STEP(1),  CUBIC_FIELD_STEP(2),  CUBIC_FIELD_STEP(3),\
     CUBIC_FIELD_STEP(4),  CUBIC_FIELD_STEP(5),  CUBIC_FIELD_STEP(6),  CUBIC_FIELD_STEP(7),\
     CUBIC_FIELD_STEP(8),  CUBIC_FIELD_STEP(9),  CUBIC_FIELD_STEP(10), CUBIC_FIELD_STEP(11),\
     CUBIC_FIELD_STEP(12), CUBIC_FIELD_STEP(13), CUBIC_FIELD_STEP(14), CUBIC_FIELD_STEP(15)\
 };\
 \
-static inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {\
-    uint2 shifted = convert_uint2(pixel) * convert_uint2((int2)(p->x_ratio, p->y_ratio)) + 8u;\
-    float2 index = convert_float2(shifted >> 4) - 1.0f;\
+static inline RenderFieldCoords render_field_coords(int2 pixel@{crates/svpflow2/src/gpu.rs:2523:51:71}\
+    uint2@{crates/svpflow1/src/analyse/search.cl:916:14:26}onvert_uint2(pixel) * convert_uint2((in@{crates/svpflow2/src/gpu.rs:2596:47:74}) + 8u;\
+@{crates/svpflow2/src/gpu.rs:2411:0:19}convert_float2(shifted >> 4) - 1.0f;\
     float4 x = cubic_field_steps[shifted.x & 15u];\
     float4 y = cubic_field_steps[shifted.y & 15u];\
     RenderFieldCoords coords = {\
-        (float2)(x.x, y.x) + index, (float2)(x.y, y.y) + index, (float2)(x.z, y.z)\
+@{crates/svpflow2/src/gpu.rs:2829:0:18}.x, y.x) + index, (float2)(x.y, y.y) + index, (float2)(x.z, y.z)\
     };\
-    return coords;\
+@{crates/svpflow-host/src/context.rs:255:8:21}ords;\
 }\
 \
-inline float4 render_@{crates/svpflow2/src/gpu.rs:2440:14:54}RenderFieldCoords coords) {\
-    return cubic_tap_sample(image, coords.h0, coords.h1, coords.g0);\
+@{crates/svpflow2/src/gpu.rs:2409:0:14}render_@{crates/svpflow2/src/gpu.rs:2433:14:54}RenderFieldCoords coords) {\
+@{crates/svpflow2/src/gpu.rs:2435:0:17}tap@{crates/svpflow2/src/gpu.rs:2435:16:31}coords.h0, coords.h1, coords.g0);\
 }\
-@{crates/svpflow2/src/gpu.rs:2443}\
+@{crates/svpflow1/src/analyse/gpu.rs:2049}\
 typedef float2 RenderFieldCoords;\
 \
-inline RenderFieldCoords render_field_coords(int2 pixel, const Params *p) {\
-    @{crates/svpflow2/src/gpu.rs:2481}\
-        convert_float2(pixel * (int2)(p->@{crates/svpflow2/src/gpu.rs:2844:21:28}, p->@{crates/svpflow2/src/gpu.rs:2844:45:52}) - (int2)(p->@{crates/svpflow2/src/gpu.rs:2844:31:39}, p->@{crates/svpflow2/src/gpu.rs:2844:55:63})),\
-        convert_float2((int2)(p->@{crates/svpflow2/src/gpu.rs:2845:19:26}, p->@{crates/svpflow2/src/gpu.rs:2845:30:37})));\
+inline RenderFieldCoords render_field_coords(int2 pixel@{crates/svpflow2/src/gpu.rs:2523:51:71}\
+    @{crates/svpflow2/src/gpu.rs:2474}\
+        convert_float2(pixel * (in@{crates/svpflow2/src/gpu.rs:2596:47:74} -@{crates/svpflow2/src/gpu.rs:2525:7:19}rigin_x, p->origin_y)),\
+        convert_float2((int2)(p->block_w, p->block_h)));\
 }\
 \
-inline float4 render_@{crates/svpflow2/src/gpu.rs:2440:14:54}RenderFieldCoords coords) {\
-    return field_sample(image, coords, CUBIC);\
+@{crates/svpflow2/src/gpu.rs:2409:0:14}render_@{crates/svpflow2/src/gpu.rs:2433:14:54}RenderFieldCoords coords) {\
+    retur@{crates/svpflow-wasm/smooth.wgsl:95:1:21}, coords, CUBIC);\
 }\
-@{crates/svpflow2/src/gpu.rs:2445}
-2687i\
+@{crates/svpflow-capi/include/open_svpflow.h:9}
+2672i\
 #if UV_PAIR\
-@{crates/svpflow2/src/gpu.rs:3029}\
-    @{crates/svpflow2/src/gpu.rs:3030}\
-    @{crates/svpflow2/src/gpu.rs:3031:4:83};\
-@{crates/svpflow2/src/gpu.rs:3119:0:82};\
-@{crates/svpflow2/src/gpu.rs:2681}\
+@{crates/svpflow2/src/gpu.rs:3025}\
+    @{crates/svpflow2/src/gpu.rs:3026}\
+@{crates/svpflow2/src/gpu.rs:3027:0:83};\
+@{crates/svpflow2/src/gpu.rs:3108:0:82};\
+@{crates/svpflow-capi/include/open_svpflow.h:9}\
 
-2692i\
+2677i\
 #if UV_PAIR\
-    , @{crates/svpflow2/src/gpu.rs:2688:4:29}_v, int destination_v_stride, int offset_x_v\
-@{crates/svpflow2/src/gpu.rs:2694}
-2843i\
-    RenderFieldCoords coords = render_field_coords((int2)(x, y), &p);\
-    float4 vector = render_field_sample(vectors, coords);
-2843,2846d
-2848s~^(.{18})(.{20}).{23}$~\1render_\2coords);~
-2851i\
+    ,@{crates/svpflow2/src/gpu.rs:2673:3:29}_v@{crates/svpflow2/src/gpu.rs:2673:29:47}v_@{crates/svpflow1/src/analyse/chain.cl:153:86:98}offset_x_v\
+@{crates/svpflow-capi/include/open_svpflow.h:9}
+2828i\
+    RenderFieldCoords coords = render_field_coords(@{crates/svpflow2/src/gpu.rs:4233:23:37}&p);\
+@{crates/svpflow2/src/gpu.rs:2831:0:20}render_@{crates/svpflow2/src/gpu.rs:2702:24:46}coords);
+2828,2831d
+2833i\
+@{crates/svpflow2/src/gpu.rs:2833:0:18}render_@{crates/svpflow-wasm/smooth.wgsl:144:38:58}coords);
+2833d
+2836i\
 #if UV_PAIR\
-    float4 ext = render_field_sample(vectors_ext, coords);\
-    float result_u @{crates/svpflow2/src/gpu.rs:3277:21:78}0.0f, 0.0f, time);\
+@{crates/svpflow2/src/gpu.rs:2715:8:25}render_@{crates/svpflow-wasm/smooth.wgsl:169:14:40}coords);\
+@{crates/svpflow2/src/gpu.rs:2836:0:16}_u@{crates/svpflow2/src/gpu.rs:3266:20:78}@{crates/svpflow2/src/gpu.rs:2669:56:68}@{crates/svpflow-wasm/smooth.wgsl:175}\
     Params other = p;\
     other.offset_x = offset_x_v;\
-    float result_v @{crates/svpflow2/src/gpu.rs:3277:21:56}other, vector, mask, ext, 0.0f, 0.0f, time);\
-    @{crates/svpflow2/src/gpu.rs:2985:4:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3278:22:40}_u@{crates/svpflow2/src/gpu.rs:3278:40:54});\
-    destination_v[y*destination_v_stride+x@{crates/svpflow2/src/gpu.rs:2985:38:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3278:22:40}_v, &other@{crates/svpflow2/src/gpu.rs:3278:44:54});\
-@{crates/svpflow2/src/gpu.rs:2839}
-2914s~^(.{21})(.{26}).{23}$~\1render_\2coords);~
-2928s~^(.{21})(.{26}).{23}$~\1render_\2coords);~
-2988i\
-@{crates/svpflow2/src/gpu.rs:2987}
-3029i\
-@{crates/svpflow2/src/gpu.rs:3026}\
+@{crates/svpflow2/src/gpu.rs:2836:0:16}_v@{crates/svpflow2/src/gpu.rs:3266:20:56}other@{crates/svpflow2/src/gpu.rs:3795:38:59}@{crates/svpflow2/src/gpu.rs:2669:56:68}@{crates/svpflow-wasm/smooth.wgsl:175}\
+@{crates/svpflow2/src/gpu.rs:2970:0:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3193:24:42}_u@{crates/svpflow2/src/gpu.rs:3267:40:54});\
+@{crates/svpflow2/src/gpu.rs:2817:8:23}_v@{crates/svpflow2/src/gpu.rs:2970:15:30}v@{crates/svpflow2/src/gpu.rs:2970:29:42}convert_uchar(@{crates/svpflow2/src/gpu.rs:3193:24:42}_v, &other, 0, x, y));\
+@{crates/svpflow1/src/analyse/gpu.rs:2049}
+2899i\
+@{crates/svpflow2/src/gpu.rs:2715:4:25}render_@{crates/svpflow-wasm/smooth.wgsl:169:14:40}coords);
+2899d
+2913i\
+@{crates/svpflow2/src/gpu.rs:2715:4:25}render_@{crates/svpflow-wasm/smooth.wgsl:169:14:40}coords);
+2913d
+2973i\
+@{crates/svpflow-capi/include/open_svpflow.h:9}
+3025i\
+@{crates/svpflow-capi/include/open_svpflow.h:9}\
 \
-#if (BLEND && DEPTH == 8) || UV_PAIR
-3135i\
-@{crates/svpflow2/src/gpu.rs:3131}\
+#if (BLEND@{crates/svpflow2/src/gpu.rs:2472:12:26}) || UV_PAIR
+3124i\
+@{crates/svpflow-capi/include/open_svpflow.h:9}\
 \
-@{crates/svpflow2/src/gpu.rs:2990}
+@{crates/svpflow2/src/gpu.rs:2986}@{crates/svpflow2/src/gpu.rs:2472:12:26}
 $a\
 \
 fn chroma_pair_supported(\
-    @{crates/svpflow2/src/gpu.rs:472}\
-    y: KernelParams,\
-    u: KernelParams,\
-    mut v: KernelParams,\
-@{crates/svpflow2/src/core.rs:3594}\
+    @{crates/svpflow2/src/gpu.rs:99}\
+    @{crates/svpflow2/src/gpu.rs:1911:9:25}\
+    @{crates/svpflow2/src/gpu.rs:1914:9:25}\
+    mut @{crates/svpflow2/src/gpu.rs:1917:9:25}\
+@{crates/svpflow-core/src/frame_math.rs:201}\
     let v_offset = v.offset_x;\
     v.offset_x = u.offset_x;\
     depth == 8\
         && u == v\
-        && y.algorithm == 23\
-        && u.algorithm == 23\
+        && y@{crates/svpflow2/src/gpu/blend.rs:579:39:55}\
+        && u@{crates/svpflow2/src/gpu/blend.rs:579:39:55}\
         && y.cubic == u.cubic\
         && y.cubic_ref == u.cubic_ref\
         && y.dither == u.dither\
-        && y.has_sad == 0\
-        && u.has_sad == 0\
-        && u.linear_luma == 0\
+        && y@{crates/svpflow2/src/gpu/blend.rs:816:28:41}\
+        && u@{crates/svpflow2/src/gpu/blend.rs:816:28:41}\
+        && u@{crates/svpflow-wasm/smooth.wgsl:101:56:69}== 0\
         && u.x_ratio == 2\
         && u.y_ratio == 2\
-        && y.width % 2 == 0\
-        && y.height % 2 == 0\
+        && y@{crates/svpflow2/src/peel.rs:465:23:38}\
+        && y@{crates/svpflow2/src/peel.rs:465:46:62}\
         && u.width == y.width / 2\
         && u.height == y.height / 2\
-        && u.offset_x == 0\
+        && u.@{crates/svpflow2/src/gpu.rs:2588:44:57}\
         && v_offset == u.width\
-        && u.offset_y == y.height\
+        && u.@{crates/svpflow2/src/gpu.rs:2588:14:26}y.height\
 }\
 \
 #[cfg(test)]\
 mod tests {\
-    use super::{GpuContext, HostBufferPool, KernelParams, Unit, chroma_pair_supported};\
+@{crates/svpflow-core/src/renderer.rs:2147:0:16}@{crates/svpflow2/src/gpu/layer.rs:5:56:68}HostBufferPool@{crates/svpflow2/src/gpu/blend.rs:9:54:70}Unit, chroma_pair_supported};\
 \
     #[test]\
-    fn completed_host_uploads_reuse_staging_allocations() {\
-        let null = std::ptr::null_mut();\
-        let pool = HostBufferPool::new(2);\
-        let mut first = Unit::new(null, null);\
-        first.packed_base = vec![1; 64];\
-        first.packed_ext = vec![2; 48];\
-        first.packed_mask = vec![3; 32];\
-        let owner = std::sync::Arc::new(());\
+@{crates/svpflow-capi/src/host.rs:1080:0:15}d_host_uploads_reuse_staging_allocations() {\
+        let nul@{crates/svpflow2/src/gpu/layer.rs:278:26:51}\
+@{crates/svpflow-core/src/threads.rs:58:0:19}HostBufferPool::new(2);\
+@{crates/svpflow-core/src/smooth_engine.rs:315:4:28}Unit::new(null, null);\
+        firs@{crates/svpflow2/src/gpu.rs:2097:39:52} = vec![1; 64];\
+        firs@{crates/svpflow2/src/gpu.rs:2098:39:51} = vec![2; 48];\
+        firs@{crates/svpflow2/src/gpu.rs:2099:39:52} = vec![3; 32];\
+@{crates/svpflow-core/src/renderer.rs:748:8:24}r@{crates/svpflow1/src/analyse/gpu_chain.rs:1058:16:39}());\
         firs@{crates/svpflow2/src/gpu/cover.rs:172:15:27}super::HeldUpload::Probe {\
-            _owner@{crates/svpflow2/src/gpu.rs:873:16:41}owner),\
+            _owner@{crates/svpflow2/src/gpu.rs:841:16:41}owner),\
         });\
-        let original = (\
-            first.packed_base.as_ptr(),\
-            first.packed_ext.as_ptr(),\
-            first.packed_mask.as_ptr(),\
+@{crates/svpflow1/src/analyse/recalc.rs:208:4:22}al = (\
+            first.@{crates/svpflow2/src/gpu.rs:1470:20:40},\
+            first.@{crates/svpflow2/src/gpu.rs:1496:24:43},\
+            first.@{crates/svpflow2/src/gpu.rs:1590:20:40},\
         );\
-        let submitted = first.take_host_buffers();\
+@{crates/svpflow2/src/gpu.rs:1621:0:18}ted = first.take_host_buffers();\
 \
-        let mut next = Unit::new(null, null);\
+@{crates/svpflow-capi/src/lib.rs:612:4:27}Unit::new(null, null);\
         pool.restore(&mut next);\
-        assert_eq!(next.packed_base.capacity(), 0);\
-        assert_eq!(std::sync::Arc::strong_count(&owner), 2);\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}nex@{crates/svpflow2/src/gpu.rs:2097:39:52}.capacity(), 0);\
+@{crates/svpflow-core/src/smooth.rs:2348:8:28}td::sync::@{crates/svpflow-capi/src/host.rs:614:24:43}owner), 2);\
 \
         pool.recycle(submitted);\
         pool.restore(&mut next);\
-        assert_eq!(\
-            original,\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}\
+    @{crates/svpflow2/src/still.rs:46:0:16},\
             (\
-                next.packed_base.as_ptr(),\
-                next.packed_ext.as_ptr(),\
-                next.packed_mask.as_ptr(),\
+                next.@{crates/svpflow2/src/gpu.rs:1470:20:40},\
+                next.@{crates/svpflow2/src/gpu.rs:1496:24:43},\
+                next.@{crates/svpflow2/src/gpu.rs:1590:20:40},\
             )\
         );\
-@{crates/svpflow-core/src/smooth.rs:2641:4:20}next.held.entri@{crates/svpflow2/src/blend.rs:496:16:29});\
-        assert_eq!(std::sync::Arc::strong_count(&owner), 1);\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}next.held.entri@{crates/svpflow2/src/blend.rs:552:16:29});\
+@{crates/svpflow-core/src/smooth.rs:2348:8:28}td::sync::@{crates/svpflow-capi/src/host.rs:614:24:43}owner), 1);\
     }\
 \
     #[test]\
     fn failed_owned_queue_drain_stays_on_cpu(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
-        unsafe extern "C" fn out_of_resources(_: super::ClCommandQueue) -> super::ClInt {\
-            super::CL_OUT_OF_RESOURCES\
+@{crates/svpflow-host/src/hardware.rs:304:0:26}fn out_of_resources(_: super::@{crates/svpflow2/src/gpu.rs:282:58:77}super::ClInt {\
+            super::@{crates/svpflow2/src/gpu.rs:1639:16:35}\
         }\
 \
-        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
-            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
+@{crates/svpflow2/src/gpu.rs:1317:4:22}ut gpu) =@{crates/svpflow2/src/peel.rs:468:20:37}0, 1, 8, false) else {\
+@{crates/svpflow1/src/analyse/metric.rs:79:0:21}@{crates/svpflow2/src/core.rs:3623:8:25}@{crates/svpflow-capi/include/open_svpflow.h:1:8:21}REQUIRE_TEST_GPU")@{crates/svpflow-capi/src/host.rs:754:64:76}\
             @{crates/svpflow-core/src/smooth_options.rs:242}\
         };\
 \
-@{crates/svpflow1/src/analyse/gpu.rs:1631:4:24}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:73:16:29}@{crates/svpflow-core/src/params.rs:262:40:52}?.queue;\
-        let mark = gpu.mark();\
-        let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_resources);\
-        unsafe { gpu.finish_host_queue(queue) };\
-        gpu.cl.core.Finish = finish;\
+@{crates/svpflow1/src/analyse/gpu.rs:1623:4:24}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:74:16:29}@{crates/svpflow-core/src/params.rs:266:40:52}?.queue;\
+@{crates/svpflow2/src/blend.rs:791:12:37}rk();\
+@{crates/svpflow2/src/gpu.rs:2102:4:22}@{crates/svpflow1/src/analyse/gpu_chain.rs:287:17:43}gpu.test_dispatch()?.core.Finish, out_of_resources);\
+@{crates/svpflow1/src/analyse_filter.rs:246:0:18}pu.finish_host_queue(queue) };\
+        gpu.test_dispatch()?.core.Finish = finish;\
 \
-        assert!(gpu.cpu_render());\
-        assert!(!gpu.exhausted_since(mark));\
-        assert!(gpu.recover(mark));\
-        assert!(!gpu.recover(gpu.mark()));\
-        @{crates/svpflow2/src/reference.rs:1039}\
-        assert!(gpu.cpu_render());\
-        @{crates/svpflow-core/src/params.rs:161}\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/reference.rs:237:74:92}\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/reference.rs:1094:58:86}\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/blend.rs:794:68:86};\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/reference.rs:1086:59:72}gpu.mark()));\
+        @{crates/svpflow2/src/blend.rs:783}\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/reference.rs:237:74:92}\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 \
     #[test]\
     fn failed_render_queue_keeps_host_buffers_until_it_drains(@{crates/svpflow1/src/analyse_filter.rs:222:0:25}\
         @{crates/svpflow-core/src/smooth_engine.rs:11}\
 \
-        unsafe extern "C" fn out_of_host_memory(_: super::ClCommandQueue) -> super::ClInt {\
-            super::CL_OUT_OF_HOST_MEMORY\
+@{crates/svpflow-host/src/hardware.rs:304:0:26}fn out_of_host_memory(_: super::@{crates/svpflow2/src/gpu.rs:282:58:77}super::ClInt {\
+            super::@{crates/svpflow2/src/gpu.rs:1178:69:90}\
         }\
 \
-        let Some(mut gpu) = GpuContext::new(0, 1, 8, false) else {\
-            assert!(std::env::var_os("OPEN_SVPFLOW_REQUIRE_TEST_GPU").is_none());\
+@{crates/svpflow2/src/gpu.rs:1317:4:22}ut gpu) =@{crates/svpflow2/src/peel.rs:468:20:37}0, 1, 8, false) else {\
+@{crates/svpflow1/src/analyse/metric.rs:79:0:21}@{crates/svpflow2/src/core.rs:3623:8:25}@{crates/svpflow-capi/include/open_svpflow.h:1:8:21}REQUIRE_TEST_GPU")@{crates/svpflow-capi/src/host.rs:754:64:76}\
             @{crates/svpflow-core/src/smooth_options.rs:242}\
         };\
 \
-@{crates/svpflow-core/src/renderer.rs:748:8:24}r@{crates/svpflow-capi/src/host.rs:645:16:28}());\
-        let finish = std::mem::replace(&mut gpu.cl.core.Finish, out_of_host_memory);\
+@{crates/svpflow-core/src/renderer.rs:748:8:24}r@{crates/svpflow-capi/src/host.rs:664:16:28}());\
+@{crates/svpflow2/src/gpu.rs:2102:4:22}@{crates/svpflow1/src/analyse/gpu_chain.rs:287:17:43}gpu.test_dispatch()?.core.Finish, out_of_host_memory);\
         {\
-@{crates/svpflow2/src/gpu/blend.rs:878:0:27}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:73:16:29}@{crates/svpflow-core/src/params.rs:262:40:52}?;\
+@{crates/svpflow2/src/gpu/blend.rs:862:0:27}gpu.units[0]@{crates/svpflow2/src/nvof.rs:420:42:59}@{crates/svpflow-capi/src/lib.rs:74:16:29}@{crates/svpflow-core/src/params.rs:266:40:52}?;\
 @{crates/svpflow2/src/gpu/cover.rs:172:0:27}super::HeldUpload::Probe {\
-                _owner@{crates/svpflow-capi/src/host.rs:649:16:30}owner),\
+                _owner@{crates/svpflow-capi/src/host.rs:668:16:30}owner),\
             });\
             gpu.finish_render_queue(&mut unit);\
         }\
-        assert_eq!(@{crates/svpflow-capi/src/host.rs:595:24:43}owner), 2);\
-        assert!(gpu.cpu_render());\
-        gpu.cl.core.Finish = finish;\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}@{crates/svpflow-capi/src/host.rs:614:24:43}owner), 2);\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}@{crates/svpflow2/src/reference.rs:237:74:92}\
+        gpu.test_dispatch()?.core.Finish = finish;\
         drop(gpu);\
-        assert_eq!(@{crates/svpflow-capi/src/host.rs:595:24:43}owner), 1);\
-        @{crates/svpflow-core/src/params.rs:161}\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}@{crates/svpflow-capi/src/host.rs:614:24:43}owner), 1);\
+        @{crates/svpflow-core/src/params.rs:165}\
     }\
 \
     #[test]\
-    fn render_images_skip_the_params_argument() {\
-        let images = [std::ptr::null_mut(); 8];\
-        let expected = [4, 5, 6, 8, 9, 10, 11, 12];\
+@{crates/svpflow-wasm/src/lib.rs:846:0:15}mages_skip_the_params_argument() {\
+@{crates/svpflow2/src/gpu.rs:1299:4:20}@{crates/svpflow-capi/src/host.rs:810:20:48}8];\
+@{crates/svpflow-core/src/smooth.rs:202:0:23}[4, 5, 6@{crates/svpflow-core/src/smooth.rs:3394:56:74}];\
         for count in [3, 4, 7, 8] {\
-            let slots: Vec<_> = GpuContext::render_image_args(&images[..count])\
+@{crates/svpflow2/src/gpu/blend.rs:1225:4:25}: Vec<_> =@{crates/svpflow2/src/peel.rs:468:20:33}render_image_args(&images[..count])\
                 .map(|(index, _)| index)\
-                @{crates/svpflow2/src/gpu/blend.rs:1275}\
-            assert_eq!(slots, expected[..count]);\
+                @{crates/svpflow-capi/src/host.rs:219}\
+@{crates/svpflow-core/src/smooth.rs:2348:4:28}lots, expe@{crates/svpflow-host/src/alloc.rs:162:24:37});\
         }\
     }\
 \
-    fn plane_params() -> [KernelParams; 3] {\
-        let y = KernelParams {\
-            algorithm: 23,\
+@{crates/svpflow-core/src/renderer.rs:1656:0:20}@{crates/svpflow2/src/gpu/blend.rs:244:39:63}\
+        let y = @{crates/svpflow2/src/core.rs:3651:20:34}\
+@{crates/svpflow2/src/core.rs:3652:0:21}: 23,\
             width: 640,\
             height: 360,\
-            x_ratio: 1,\
-            y_ratio: 1,\
+@{crates/svpflow2/src/core.rs:3655:0:21}1,\
+@{crates/svpflow2/src/core.rs:3656:0:21}1,\
             pel: 4,\
-            block_w: 16,\
-            block_h: 16,\
-            origin_x: 0,\
-            origin_y: 0,\
+@{crates/svpflow-core/src/renderer.rs:270:0:21}16,\
+@{crates/svpflow-core/src/renderer.rs:271:0:21}16,\
+@{crates/svpflow-core/src/renderer.rs:272:0:22}0,\
+@{crates/svpflow-core/src/renderer.rs:273:0:22}0,\
             phase: 128,\
-            has_sad: 0,\
-            linear_luma: 1,\
+@{crates/svpflow2/src/core.rs:3663:0:21}0,\
+@{crates/svpflow2/src/core.rs:3664:0:25}1,\
             cubic: 1,\
-            @{crates/svpflow2/src/core.rs:3664}\
-            offset_x: 0,\
-            offset_y: 0,\
-            sad_blend: 0.5,\
-            @{crates/svpflow2/src/core.rs:3668}\
+            @{crates/svpflow2/src/core.rs:3666}\
+@{crates/svpflow2/src/core.rs:3667:0:20}: 0,\
+@{crates/svpflow2/src/core.rs:3668:0:20}: 0,\
+@{crates/svpflow2/src/core.rs:3669:0:25}5,\
+            @{crates/svpflow2/src/core.rs:3670}\
         };\
-        let u = KernelParams {\
+        let u = @{crates/svpflow2/src/core.rs:3651:20:34}\
             width: y.width / 2,\
-            height: y.height / 2,\
-            x_ratio: 2,\
-            y_ratio: 2,\
-            linear_luma: 0,\
-            offset_y: y.height,\
+            height: y@{crates/svpflow2/src/core.rs:1781:39:51}\
+@{crates/svpflow2/src/core.rs:3655:0:21}2,\
+@{crates/svpflow2/src/core.rs:3656:0:21}2,\
+@{crates/svpflow2/src/core.rs:3664:0:25}0,\
+@{crates/svpflow2/src/core.rs:3668:0:20}: y.height,\
             ..y\
         };\
-        let v = KernelParams {\
-            offset_x: u.width,\
+        let v = @{crates/svpflow2/src/core.rs:3651:20:34}\
+@{crates/svpflow2/src/core.rs:3667:0:20}: u.width,\
             ..u\
         };\
-        [y, u, v]\
+@{crates/svpflow2/src/core.rs:1336:0:17}\
     }\
 \
     #[test]\
-    fn cubic_render_selects_a_variant_for_sixteen_pixel_fields() {\
-        let [y, u, v] = plane_params();\
-        let specialized = cfg!(all(target_os = "macos", target_arch = "aarch64"));\
+    fn cubic_@{crates/svpflow-core/src/renderer.rs:887:7:20}s_a_variant_for_sixteen_pixel_fields() {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
+@{crates/svpflow1/src/analyse/gpu.rs:722:0:16}ialized = cfg!(all(@{crates/svpflow-host/src/context.rs:5:31:59}@{crates/svpflow2/src/reference.rs:1775:53:71};\
 \
-        for plane in [y, u, v] {\
-            let variant = GpuContext::variant(&plane, false);\
+@{crates/svpflow-core/src/smooth.rs:1025:4:26}y, u, v] {\
+@{crates/svpflow2/src/gpu/blend.rs:791:0:26}@{crates/svpflow2/src/blend.rs:791:39:51}variant(&plane, false);\
             for generic in [\
-                KernelParams {\
-                    block_w: 8,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow-core/src/renderer.rs:1671:0:25}8,\
                     ..plane\
                 },\
-                KernelParams {\
-                    block_h: 8,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow-core/src/renderer.rs:1672:0:25}8,\
                     ..plane\
                 },\
-                KernelParams {\
-                    origin_x: 1,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow-core/src/smooth.rs:943:0:26}1,\
                     ..plane\
                 },\
-                KernelParams {\
-                    origin_y: 1,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+@{crates/svpflow1/src/analyse/field.rs:988:0:30}1,\
                     ..plane\
                 },\
-                KernelParams {\
-                    x_ratio: 4,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+        @{crates/svpflow2/src/core.rs:3655:0:21}4,\
                     ..plane\
                 },\
-                KernelParams {\
-                    y_ratio: 4,\
+                @{crates/svpflow2/src/core.rs:3651:20:34}\
+        @{crates/svpflow2/src/core.rs:3656:0:21}4,\
                     ..plane\
                 },\
             ] {\
-                assert_eq!(\
-                    variant != GpuContext::variant(&generic, false),\
+@{crates/svpflow-core/src/smooth.rs:2348:0:27}\
+                    variant !=@{crates/svpflow2/src/peel.rs:468:20:33}variant(&generic, false),\
                     specialized,\
                     "{plane:?} versus {generic:?}",\
                 );\
             }\
         }\
 \
-        for plane in [\
-            KernelParams { algorithm: 22, ..y },\
-            KernelParams { cubic: 0, ..y },\
+@{crates/svpflow-core/src/smooth.rs:1025:4:26}\
+            @{crates/svpflow2/src/core.rs:3651:20:34}@{crates/svpflow-core/src/smooth_engine.rs:464:7:19}22, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} cubic: 0, ..y },\
         ] {\
-            assert_eq!(\
-                GpuContext::variant(&plane, false),\
-                GpuContext::variant(\
-                    &KernelParams {\
-                        origin_x: 1,\
+@{crates/svpflow-core/src/smooth.rs:2348:4:27}\
+               @{crates/svpflow2/src/peel.rs:468:20:33}variant(&plane, false),\
+               @{crates/svpflow2/src/peel.rs:468:20:33}variant(\
+                   @{crates/svpflow2/src/gpu.rs:1552:11:25} {\
+        @{crates/svpflow-core/src/smooth.rs:943:0:26}1,\
                         ..plane\
                     },\
-                    @{crates/svpflow2/src/gpu.rs:651}\
+                    @{crates/svpflow-core/src/params.rs:336}\
                 ),\
             );\
         }\
 \
-        assert_eq!(\
-            GpuContext::variant(&y, true),\
-            GpuContext::variant(&KernelParams { origin_x: 1, ..y }, true),\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}\
+           @{crates/svpflow2/src/peel.rs:468:20:33}variant(&y, true),\
+           @{crates/svpflow2/src/peel.rs:468:20:33}variant(&@{crates/svpflow2/src/core.rs:3651:20:34} origin_x: 1, ..y }, true),\
         );\
     }\
 \
     #[test]\
     fn standalone_chroma_respects_the_shared_render_variant() {\
-        let [y, u, _] = plane_params();\
-        let variant = GpuContext::variant(&y, false);\
-        let generic = GpuContext::variant(&KernelParams { block_w: 8, ..y }, false);\
-        let unsupported_ratio = KernelParams { x_ratio: 4, ..u };\
-        assert_eq!(\
-            GpuContext::standalone_chroma_variant(variant, &unsupported_ratio, false),\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:19}_] =@{crates/svpflow-core/src/renderer.rs:1656:6:20});\
+@{crates/svpflow2/src/gpu/blend.rs:791:4:26}@{crates/svpflow2/src/blend.rs:791:39:51}variant(&y, false);\
+    @{crates/svpflow2/src/filter.rs:374:0:13}ic =@{crates/svpflow2/src/peel.rs:468:20:33}variant(&@{crates/svpflow2/src/core.rs:3651:20:34} block_w: 8, ..y }, false);\
+        let unsupported_ratio = @{crates/svpflow2/src/core.rs:3651:20:34} x_ratio: 4, ..u };\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}\
+           @{crates/svpflow2/src/peel.rs:468:20:33}standalone_chroma_variant(variant, &unsupported_ratio, false),\
             generic,\
         );\
-        assert_eq!(\
-            GpuContext::standalone_chroma_variant(generic, &u, false),\
-            @{crates/svpflow2/src/gpu/blend.rs:909}\
+@{crates/svpflow-core/src/smooth.rs:2348:8:27}\
+           @{crates/svpflow2/src/peel.rs:468:20:33}standalone_chroma_variant(generic, &u, false),\
+            @{crates/svpflow2/src/gpu/blend.rs:893}\
         );\
 \
         for luma in [\
-            KernelParams { algorithm: 22, ..y },\
-            KernelParams { cubic: 0, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34}@{crates/svpflow-core/src/smooth_engine.rs:464:7:19}22, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} cubic: 0, ..y },\
         ] {\
-            let variant = GpuContext::variant(&luma, false);\
-            assert_eq!(\
-                GpuContext::standalone_chroma_variant(variant, &u, false),\
-                @{crates/svpflow2/src/gpu/blend.rs:909}\
+@{crates/svpflow2/src/gpu/blend.rs:791:0:26}@{crates/svpflow2/src/blend.rs:791:39:51}variant(&luma, false);\
+@{crates/svpflow-core/src/smooth.rs:2348:4:27}\
+               @{crates/svpflow2/src/peel.rs:468:20:33}standalone_chroma_variant(variant, &u, false),\
+                @{crates/svpflow2/src/gpu/blend.rs:893}\
             );\
         }\
     }\
 \
     #[test]\
-    fn chroma_pair_accepts_matching_eight_bit_420_planes() {\
-        let [y, u, v] = plane_params();\
-        assert!(chroma_pair_supported(8, y, u, v));\
-        let y = KernelParams {\
-            linear_luma: 0,\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_accepts_matching_eight_bit_420_planes() {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
+@{crates/svpflow-core/src/smooth.rs:3044:4:21}hroma_pair_supported(8, y, u, v));\
+        let y = @{crates/svpflow2/src/core.rs:3651:20:34}\
+@{crates/svpflow2/src/core.rs:3664:0:25}0,\
             ..y\
         };\
-        assert!(chroma_pair_supported(8, y, u, v));\
+@{crates/svpflow-core/src/smooth.rs:3044:4:21}hroma_pair_supported(8, y, u, v));\
     }\
 \
     #[test]\
-    fn chroma_pair_accepts_matching_dither() {\
-        let [mut y, mut u, mut v] = plane_params();\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_accepts_matching_dither() {\
+@{crates/svpflow1/src/analyse/pyramid.rs:90:0:17}y, @{crates/svpflow-core/src/smooth.rs:1140:13:25}] =@{crates/svpflow-core/src/renderer.rs:1656:6:20});\
         y.dither = 1;\
         u.dither = 1;\
         v.dither = 1;\
-        assert!(chroma_pair_supported(8, y, u, v));\
+@{crates/svpflow-core/src/smooth.rs:3044:4:21}hroma_pair_supported(8, y, u, v));\
     }\
 \
     #[test]\
-    fn chroma_pair_rejects_high_depth_and_other_chroma_layouts() {\
-        let [y, u, v] = plane_params();\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_rejects_high_depth_and_other_chroma_layouts() {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
         for depth in [10, 16] {\
-            assert!(!chroma_pair_supported(depth, y, u, v));\
+@{crates/svpflow-core/src/smooth.rs:3044:0:20}!chroma_pair_supported(depth, y, u, v));\
         }\
-        for (x_ratio, y_ratio) in [(1, 1), (2, 1)] {\
-            let u = KernelParams {\
-                width: y.width / x_ratio,\
-                height: y.height / y_ratio,\
+        for (@{crates/svpflow2/src/gpu.rs:2388:34:50}) in [(1, 1), (2, 1)] {\
+            let u = @{crates/svpflow2/src/core.rs:3651:20:34}\
+                width: y@{crates/svpflow-core/src/renderer.rs:268:30:47}\
+                height: y@{crates/svpflow-core/src/renderer.rs:269:31:49}\
                 x_ratio,\
                 y_ratio,\
                 ..u\
             };\
-            let v = KernelParams {\
-                offset_x: u.width,\
+            let v = @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3667:0:20}: u.width,\
                 ..u\
             };\
-            assert!(!chroma_pair_supported(8, y, u, v));\
+@{crates/svpflow-core/src/smooth.rs:3044:0:20}!chroma_pair_supported(8, y, u, v));\
         }\
     }\
 \
     #[test]\
-    fn chroma_pair_rejects_mismatched_chroma_parameters() {\
-        let [y, u, v] = plane_params();\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_rejects_mismatched_chroma_parameters() {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
         for changed in [\
-            KernelParams {\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
                 width: v.width - 1,\
                 ..v\
             },\
-            KernelParams {\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
                 height: v.height - 1,\
                 ..v\
             },\
-            KernelParams {\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
                 phase: v.phase + 1,\
                 ..v\
             },\
-            KernelParams {\
-                offset_y: v.offset_y + 1,\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3668:0:20}: v.offset_y + 1,\
                 ..v\
             },\
-            KernelParams { cubic_ref: 1, ..v },\
-            KernelParams {\
-                sad_blend: 0.375,\
+            @{crates/svpflow2/src/core.rs:3651:20:34}@{crates/svpflow-core/src/smooth_engine.rs:478:7:19}1, ..v },\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3669:0:25}375,\
                 ..v\
             },\
         ] {\
-            assert!(!chroma_pair_supported(8, y, u, changed));\
+@{crates/svpflow-core/src/smooth.rs:3044:0:20}!chroma_pair_supported(8, y, u, changed));\
         }\
     }\
 \
     #[test]\
-    fn chroma_pair_rejects_incompatible_luma_sampling_and_masks() {\
-        let [y, u, v] = plane_params();\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_rejects_incompatible_luma_sampling_and_masks() {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
         for changed in [\
-            KernelParams { algorithm: 21, ..y },\
-            KernelParams { cubic: 0, ..y },\
-            KernelParams { cubic_ref: 1, ..y },\
-            KernelParams { dither: 1, ..y },\
-            KernelParams { has_sad: 1, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34}@{crates/svpflow-core/src/smooth_engine.rs:464:7:19}21, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} cubic: 0, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34}@{crates/svpflow-core/src/smooth_engine.rs:478:7:19}1, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} dither: 1, ..y },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} has_sad: 1, ..y },\
         ] {\
-            assert!(!chroma_pair_supported(8, changed, u, v));\
+@{crates/svpflow-core/src/smooth.rs:3044:0:20}!chroma_pair_supported(8, changed, u, v));\
         }\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
             y,\
-            KernelParams { has_sad: 1, ..u },\
-            KernelParams { has_sad: 1, ..v },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} has_sad: 1, ..u },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} has_sad: 1, ..v },\
         ));\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
             y,\
-            KernelParams {\
-                linear_luma: 1,\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3664:0:25}1,\
                 ..u\
             },\
-            KernelParams {\
-                linear_luma: 1,\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3664:0:25}1,\
                 ..v\
             },\
         ));\
     }\
 \
     #[test]\
-    fn chroma_pair_rejects_wrong_offsets_and_odd_luma_dimensions() {\
-        let [y, u, v] = plane_params();\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow1/src/analyse/field.rs:1707:0:14}pair_rejects_wrong_offsets_and_odd_luma_@{crates/svpflow2/src/core.rs:528:55:67} {\
+@{crates/svpflow-wasm/src/smoother.rs:105:0:24}@{crates/svpflow2/src/core.rs:3650:24:37});\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
             y,\
             u,\
-            KernelParams { offset_x: 0, ..v }\
+            @{crates/svpflow2/src/core.rs:3651:20:34} offset_x: 0, ..v }\
         ));\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
             y,\
             u,\
-            KernelParams {\
-                offset_x: v.offset_x + 1,\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
+    @{crates/svpflow2/src/core.rs:3667:0:20}: v@{crates/svpflow2/src/gpu.rs:3315:56:68}1,\
                 ..v\
             }\
         ));\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
             y,\
-            KernelParams { offset_x: 1, ..u },\
+            @{crates/svpflow2/src/core.rs:3651:20:34} offset_x: 1, ..u },\
             v\
         ));\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
-            KernelParams {\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
                 width: y.width + 1,\
                 ..y\
             },\
             u,\
             v\
         ));\
-        assert!(!chroma_pair_supported(\
+@{crates/svpflow-core/src/smooth.rs:3044:4:20}!chroma_pair_supported(\
             8,\
-            KernelParams {\
+            @{crates/svpflow2/src/core.rs:3651:20:34}\
                 height: y.height + 1,\
                 ..y\
             },\

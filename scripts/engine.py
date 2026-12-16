@@ -13,7 +13,7 @@ from typing import Protocol
 from urllib.request import urlopen
 from urllib.response import addinfourl
 
-from build_types import EngineLock, SourceInputs, json_fields
+from build_types import EngineLock, SourceInputs, fields, json_fields
 
 
 REPOSITORY = "https://github.com/Z1xus/open-svpflow"
@@ -181,15 +181,24 @@ def materialize(root: Path, lock: EngineLock, work: Path, cache: Path) -> Path:
 
 def cargo_environment(tree: Path, tools: CargoTools) -> dict[str, str]:
     home = tools.env["CARGO_HOME"]
-    flags = [f"--remap-path-prefix={tree}=/engine", f"--remap-path-prefix={home}=/cargo"]
-    return dict(tools.env, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_NET_OFFLINE="true")
+    flags = ["-Dwarnings", f"--remap-path-prefix={tree}=/engine", f"--remap-path-prefix={home}=/cargo"]
+    return dict(tools.env, CARGO_ENCODED_RUSTFLAGS="\x1f".join(flags), CARGO_NET_OFFLINE="true",
+                OPEN_SVPFLOW_REQUIRE_TEST_GPU="1")
 
 
 def compile_engine(tree: Path, lock: EngineLock, target: Path, tools: CargoTools) -> list[dict[str, object]]:
     verified_tree(tree, lock["outputs"])
     result = subprocess.run(
-        [tools.cargo, "build", "--release", "--offline", "--locked", "--message-format=json-render-diagnostics",
+        [tools.cargo, "build", "--release", "--offline", "--locked", "--message-format=json",
          "--target-dir", target, "-p", "svpflow1", "-p", "svpflow2", "-p", "svpflow-capi"],
         cwd=tree, env=cargo_environment(tree, tools), check=True, stdout=subprocess.PIPE
     )
-    return [json_fields(line) for line in result.stdout.splitlines()]
+    records = [json_fields(line) for line in result.stdout.splitlines()]
+    for record in records:
+        if record.get("reason") == "compiler-message":
+            diagnostic = fields(record.get("message"), "compiler diagnostic")
+            if diagnostic.get("level") not in ("help", "note"):
+                raise ValueError(f"Rust diagnostic: {diagnostic.get('rendered') or diagnostic.get('message')}")
+    if not records or records[-1].get("reason") != "build-finished" or records[-1].get("success") is not True:
+        raise ValueError("Incomplete Cargo build")
+    return records

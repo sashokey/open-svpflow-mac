@@ -7,7 +7,7 @@
     @{crates/svpflow-core/src/metadata.rs:74}\
 }
 $a\
-@{crates/svpflow-core/src/smooth_options.rs:861}\
+@{crates/svpflow-core/src/smooth_options.rs:862}\
     pub(crate) fn classify(&self, samples: impl IntoIterator<Item = (i32, u8)>) -> i32 {\
         @{crates/svpflow-core/src/metadata.rs:395}\
         @{crates/svpflow-core/src/metadata.rs:396}\
