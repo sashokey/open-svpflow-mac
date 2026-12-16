@@ -7,13 +7,14 @@ import tempfile
 
 
 class VideoInfo(ctypes.Structure):
-    _fields_ = [
-        ("format", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
-        ("fps_num", ctypes.c_int64), ("fps_den", ctypes.c_int64), ("num_frames", ctypes.c_int32),
-    ]
-
     def __init__(self, pixel_format: int, width: int, height: int, numerator: int, denominator: int, frames: int) -> None:
         super().__init__(pixel_format, width, height, numerator, denominator, frames)
+
+
+VideoInfo._fields_ = [
+    ("format", ctypes.c_int32), ("width", ctypes.c_int32), ("height", ctypes.c_int32),
+    ("fps_num", ctypes.c_int64), ("fps_den", ctypes.c_int64), ("num_frames", ctypes.c_int32),
+]
 
 
 ReadFrame = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_int32,
@@ -49,7 +50,7 @@ def check_sparse_access(api: ctypes.CDLL, context: int) -> None:
         try:
             assert reads == [100], reads
             plane: object = api.osvp_frame_data(frame, 0)
-            if not isinstance(plane, ctypes.POINTER(ctypes.c_uint8)) or not plane:
+            if not isinstance(plane, ctypes.POINTER(ctypes.c_uint8)) or ctypes.cast(plane, ctypes.c_void_p).value is None:
                 raise AssertionError("Missing luma plane")
             pixel: object = plane[0]
             assert pixel == 100

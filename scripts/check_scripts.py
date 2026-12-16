@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from typing import override
 
 from build_types import fields, json_fields
 from check_rust import line_mapping
@@ -28,6 +29,7 @@ class Finding:
     code: str
     message: str
 
+    @override
     def __str__(self) -> str:
         return f"{self.file}:{self.line}:{self.column}: {self.code} {self.message}"
 

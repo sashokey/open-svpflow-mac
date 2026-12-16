@@ -1,5 +1,5 @@
 from collections.abc import Callable, Sequence
-from typing import ClassVar
+from typing import ClassVar, override
 from graph_api import VideoGraph, integer_property, load_graph, video_format
 from fractions import Fraction
 import json
@@ -33,6 +33,7 @@ class GraphTests(unittest.TestCase):
         self.assertIn("video_in", str(failure))
 
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         cls.graph = load_graph(ROOT / "player" / "graph.vpy")
         vs.core.max_cache_size = 128

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -43,6 +44,7 @@ class RuntimeDiscoveryTests(unittest.TestCase):
 
 
 class LaunchTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

@@ -2,10 +2,12 @@ import smoke_mpv
 import smoke_plugins
 from pathlib import Path
 import sys
+from typing import override
 import unittest
 
 
 class IntermediateTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.previous = bytes([32] * 4 + [180] * 4 + [32] * 8)
         self.following = bytes([32] * 8 + [180] * 4 + [32] * 4)

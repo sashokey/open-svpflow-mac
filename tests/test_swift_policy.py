@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from typing import override
 import unittest
 
 
@@ -30,6 +31,7 @@ class RuntimePolicyTests(unittest.TestCase):
 
 
 class SwiftPolicyTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ UNUSED = "kernel void test() { int unused = 0; }"
 
 
 class OpenCLTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

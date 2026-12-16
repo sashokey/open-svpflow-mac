@@ -251,6 +251,7 @@ class SettingsTests(unittest.TestCase):
             options = policy.engine_options(settings, Fraction(60), Fraction(100), 8)
             expected_rate = {"num": 100, "den": 1, "abs": True}
             self.assertEqual(decoded(options["smooth"])["rate"], expected_rate)
+        settings = copy.deepcopy(policy.DEFAULT_SETTINGS)
         settings["interpolation_mode"] = 2
         with self.assertRaisesRegex(ValueError, "mode 2"):
             policy.engine_options(settings, Fraction(60), Fraction(100), 8)

@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 class LuaTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

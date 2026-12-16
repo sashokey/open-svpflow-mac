@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -28,6 +29,7 @@ class SessionTests(unittest.TestCase):
             self.assertTrue(sentinel.is_file())
             self.assertFalse((state / "session.json").exists())
 
+    @override
     def setUp(self) -> None:
         self.assertEqual(Path(session.__file__).resolve(), ROOT / "player/session.py")
         self.directory = tempfile.TemporaryDirectory()

@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 
 class PythonPolicyTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -24,6 +26,17 @@ class PythonPolicyTests(unittest.TestCase):
             [sys.executable, "-B", "-Werror", ROOT / "scripts/check_python.py", self.root, self.checks],
             cwd=self.root, capture_output=True, text=True, timeout=60
         )
+
+    def test_flow_and_override_errors_are_fatal(self) -> None:
+        (self.root / "probe.py").write_text(
+            "class Base:\n    value: object\n    def width(self) -> int: return 1\n"
+            "class Child(Base):\n    value: int\n    def width(self) -> int: return 2\n"
+            "def resolution(valid: bool) -> int:\n    if valid: size = 1\n    return size\n"
+        )
+        result = self.check()
+        self.assertNotEqual(result.returncode, 0)
+        for code in ("possibly-undefined", "mutable-override", "explicit-override"):
+            self.assertIn(code, result.stdout)
 
     def test_any_rejected_in_each_source_group(self) -> None:
         for directory in ("player", "scripts", "tests", "new"):

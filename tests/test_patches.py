@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 
 
@@ -54,6 +55,7 @@ class HelpTests(unittest.TestCase):
 
 
 class LocalWorkflow(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -110,6 +112,7 @@ class LocalWorkflow(unittest.TestCase):
 
 
 class GeneratorTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.upstream = "let source_value = sample(source_coordinate, order);\n"
         self.line = "let interpolation_phase = sample(data, position);"

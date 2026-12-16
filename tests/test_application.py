@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ import session
 
 
 class ApplicationTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.assertEqual(Path(application.__file__).resolve(), ROOT / "player/application.py")
         self.directory = tempfile.TemporaryDirectory()

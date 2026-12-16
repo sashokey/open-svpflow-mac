@@ -6,6 +6,7 @@ import stat
 import sys
 import tarfile
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 import zipfile
@@ -29,6 +30,7 @@ class ToolTests(unittest.TestCase):
             check_tools.install_shader_checker(archive, target, "0.6.2")
         self.assertFalse((target / "build/postinstall.js").exists())
 
+    @override
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

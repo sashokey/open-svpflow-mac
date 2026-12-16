@@ -11,6 +11,11 @@ from check_tools import CheckTools
 
 
 CONFIG = Path(__file__).resolve().parents[1] / "mypy.ini"
+ERROR_CODES = (
+    "deprecated", "exhaustive-match", "explicit-override", "ignore-without-code", "mutable-override",
+    "possibly-undefined", "redundant-expr", "redundant-self", "truthy-bool", "truthy-iterable",
+    "unimported-reveal", "unused-awaitable",
+)
 FLAGS = (
     "--strict", "--disallow-any-expr", "--disallow-any-explicit", "--disallow-any-unimported",
     "--disallow-any-decorated", "--disallow-any-generics", "--disallow-subclassing-any",
@@ -80,6 +85,7 @@ def inputs(root: Path) -> Iterator[Path]:
 
 def run_mypy(root: Path, python: Path) -> int:
     lines = ["[mypy]", *(flag[2:].replace("-", "_") + " = True" for flag in FLAGS)]
+    lines.append("enable_error_code = " + ", ".join(ERROR_CODES))
     if CONFIG.read_text().splitlines() != lines:
         raise ValueError("Unexpected mypy configuration")
     modules = os.pathsep.join(str(root / part) for part in ("player", "scripts", "tests", "checks/python"))
@@ -87,7 +93,7 @@ def run_mypy(root: Path, python: Path) -> int:
     result = subprocess.run(
         [sys.executable, "-B", "-P", "-S", "-Werror", "-m", "mypy", "--config-file", CONFIG,
          "--no-site-packages", "--no-incremental", "--cache-dir", os.devnull, "--python-version", "3.15",
-         *FLAGS, *inputs(root)],
+         *FLAGS, *("--enable-error-code=" + code for code in ERROR_CODES), *inputs(root)],
         cwd=root, env=env, timeout=180
     )
     return result.returncode

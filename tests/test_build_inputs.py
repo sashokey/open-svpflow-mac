@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +22,7 @@ def sha(data: bytes) -> str:
 
 
 class BuildInputs(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -141,6 +143,7 @@ class Probe(unittest.TestCase):
 
 
 class RegistryTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 from urllib.response import addinfourl
@@ -32,6 +33,7 @@ def digest(data: bytes) -> str:
 
 
 class EngineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         self.assertTrue((ROOT / "dependencies.lock").is_file(), "Missing engine manifest")
         directory = tempfile.TemporaryDirectory()

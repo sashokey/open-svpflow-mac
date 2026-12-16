@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 from unittest.mock import patch
 
@@ -26,6 +27,7 @@ class DependencyTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.strip(), "Install Dependencies")
 
+    @override
     def setUp(self) -> None:
         self.assertEqual(Path(dependencies.__file__).resolve(), root / "player/dependencies.py")
 

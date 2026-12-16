@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import override
 import unittest
 
 
@@ -31,6 +32,7 @@ const special = shader.replaceAll("options.selection", "1u");
 
 
 class WgslPolicyTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
