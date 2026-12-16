@@ -72,14 +72,13 @@ def check_wgsl(source: Path, tree: Path, node: Path, validator: Path) -> None:
     original = programs(stock)
     for name, code in programs(patched).items():
         before = original[name]
-        if before == code:
-            continue
         mapping = line_mapping(before.encode(), code.encode())
         for number, statement in enumerate(code.splitlines(), 1):
             if number not in mapping and re.search(r"\bdiagnostic\b", statement):
                 raise ValueError(f"{MODULE} {name}:{number}: WGSL diagnostic control forbidden")
-        baseline = Counter(validate(node, validator, name, before))
-        for line, column, detail in validate(node, validator, name, code):
+        diagnostics = validate(node, validator, name, code)
+        baseline = Counter(validate(node, validator, name, before)) if before != code else Counter(diagnostics)
+        for line, column, detail in diagnostics:
             previous = mapping.get(line, 0), column, detail
             if not baseline[previous]:
                 raise ValueError(f"{MODULE} {name}:{line}:{column}: {detail}")

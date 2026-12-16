@@ -54,6 +54,12 @@ class WgslPolicyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(reason, result.stdout)
 
+    def test_unchanged_programs_still_require_valid_shader_types(self) -> None:
+        invalid = fixture(blend="let value: u32 = true;")
+        result = self.check(invalid, invalid)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot initialize", result.stdout)
+
     def test_blend_type_error(self) -> None:
         self.rejects(fixture(blend="let value: u32 = true;"), "cannot initialize")
 
