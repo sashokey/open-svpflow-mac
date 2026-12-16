@@ -17,6 +17,7 @@ let package = Package(
 
 for target in package.targets where target.type != .plugin {
     target.swiftSettings = (target.swiftSettings ?? []) + [
-        .strictMemorySafety(), .treatAllWarnings(as: .error), .unsafeFlags(["-strict-concurrency=complete"])
+        .strictMemorySafety(), .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+        .unsafeFlags(["-strict-concurrency=complete", "-require-explicit-sendable", "-enforce-exclusivity=checked"])
     ]
 }

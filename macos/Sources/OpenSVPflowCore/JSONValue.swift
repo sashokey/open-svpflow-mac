@@ -14,7 +14,7 @@ public enum JSONValue: Codable, Hashable, Sendable {
     case bool(Bool)
     case null
 
-    public init(from decoder: Decoder) throws {
+    public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() { self = .null }
         else if let value = try? container.decode(Bool.self) { self = .bool(value) }
@@ -25,7 +25,7 @@ public enum JSONValue: Codable, Hashable, Sendable {
         else { self = .array(try container.decode([JSONValue].self)) }
     }
 
-    public func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
         case .object(let value): try container.encode(value)

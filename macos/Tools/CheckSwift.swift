@@ -7,6 +7,8 @@ func reject(_ message: String) -> Never {
     exit(1)
 }
 
+let safetyFlags = ["-strict-concurrency=complete", "-require-explicit-sendable", "-enforce-exclusivity=checked"]
+
 func checkCompilerFlags(_ flags: [String], origin: String) {
     for (index, flag) in flags.enumerated() {
         if (flag == "-swift-version" && flags.dropFirst(index + 1).first != "6") ||
@@ -15,6 +17,9 @@ func checkCompilerFlags(_ flags: [String], origin: String) {
         }
         if flag.hasPrefix("-strict-concurrency") && flag != "-strict-concurrency=complete" {
             reject("\(origin): complete concurrency checking is required")
+        }
+        if flag.hasPrefix("-enforce-exclusivity") && flag != "-enforce-exclusivity=checked" {
+            reject("\(origin): checked exclusivity is required")
         }
         if flag == "-suppress-warnings" || flag == "-no-warnings-as-errors" || flag.hasPrefix("-Wwarning")
             || flag.hasPrefix("-strict-memory-safety:") || flag.hasPrefix("-disable-") || flag == "-Ounchecked"
@@ -41,6 +46,7 @@ struct Manifest: Decodable {
             case treatAllWarnings(String)
             case treatWarning(String, String)
             case swiftLanguageMode(String)
+            case enableUpcomingFeature(String)
             case unsafeFlags([String])
             case define(String)
         }
@@ -54,6 +60,8 @@ func checkTarget(_ target: Manifest.Target) {
     let origin = "Package.swift: \(target.name)"
     var enforcesWarnings = false
     var enforcesMemorySafety = false
+    var explicitExistentials = false
+    var missingFlags = Set(safetyFlags)
     for setting in target.settings where setting.tool == "swift" {
         switch setting.kind {
         case .strictMemorySafety:
@@ -65,12 +73,17 @@ func checkTarget(_ target: Manifest.Target) {
             guard level == "error" else { reject("\(origin): warning group downgraded") }
         case .swiftLanguageMode(let mode):
             guard mode == "6" else { reject("\(origin): Swift 6 is required") }
+        case .enableUpcomingFeature(let feature):
+            if feature == "ExistentialAny" && setting.condition == nil { explicitExistentials = true }
         case .unsafeFlags(let flags):
             checkCompilerFlags(flags, origin: origin)
+            if setting.condition == nil { missingFlags.subtract(flags) }
         case .define:
             break
         }
     }
+    if let missing = missingFlags.sorted().first { reject("\(origin): missing unconditional \(missing)") }
+    guard explicitExistentials else { reject("\(origin): ExistentialAny is required unconditionally") }
     guard enforcesMemorySafety else { reject("\(origin): strict memory safety is required unconditionally") }
     guard enforcesWarnings else { reject("\(origin): all warnings must be errors unconditionally") }
 }
@@ -107,6 +120,23 @@ struct Exception: Decodable, Hashable {
     let file: String
     let declaration: String
     let kind: String
+}
+
+struct Approval: Decodable {
+    let operation: Exception
+
+    private enum CodingKeys: String, CodingKey {
+        case reason
+    }
+
+    init(from decoder: any Decoder) throws {
+        operation = try Exception(from: decoder)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let reason = try container.decodeIfPresent(String.self, forKey: .reason)
+        guard reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else {
+            reject("\(operation.file): missing justification for \(operation.kind)")
+        }
+    }
 }
 
 func declaration(containing node: some SyntaxProtocol) -> String {
@@ -152,6 +182,12 @@ final class SourceCheck: SyntaxVisitor {
     }
 
     override func visit(_ token: TokenSyntax) -> SyntaxVisitorContinueKind {
+        if token.tokenKind == .exclamationMark, let parent = token.parent,
+           parent.is(ForceUnwrapExprSyntax.self) || parent.is(ImplicitlyUnwrappedOptionalTypeSyntax.self)
+            || parent.is(AsExprSyntax.self) || parent.is(UnresolvedAsExprSyntax.self)
+            || parent.is(TryExprSyntax.self) || parent.is(InitializerDeclSyntax.self) {
+            reject("\(file): forced operation in \(declaration(containing: token))")
+        }
         if token.tokenKind == .keyword(.Any) {
             reject("\(file): type erasure through Any in \(declaration(containing: token))")
         }
@@ -190,7 +226,7 @@ final class SourceCheck: SyntaxVisitor {
 
 func checkSources(root: URL, paths: [String]) throws {
     let data = try Data(contentsOf: root.appending(path: "SwiftExceptions.json"))
-    let approvals = try JSONDecoder().decode([Exception].self, from: data)
+    let approvals = try JSONDecoder().decode([Approval].self, from: data).map(\.operation)
     var unused = Set(approvals)
     guard unused.count == approvals.count else { reject("duplicate approval in SwiftExceptions.json") }
     for path in paths {
@@ -219,8 +255,8 @@ do {
     checkCompilerFlags(flags.split(whereSeparator: \.isWhitespace).map(String.init), origin: "OTHER_SWIFT_FLAGS")
     try checkManifest(root: root, work: work)
     let flagsForTools = ["swiftc", "-typecheck", "-swift-version", "6", "-warnings-as-errors",
-                         "-strict-concurrency=complete", "-strict-memory-safety",
-                         "-package-description-version", "6.2.0", "-module-cache-path", work.appending(path: "Modules").path]
+                         "-strict-memory-safety", "-enable-upcoming-feature", "ExistentialAny",
+                         "-package-description-version", "6.2.0", "-module-cache-path", work.appending(path: "Modules").path] + safetyFlags
     let manifestAPI = URL(fileURLWithPath: pluginAPI).deletingLastPathComponent().appending(path: "ManifestAPI")
     let manifest = root.appending(path: "Package.swift").path
     _ = try xcrun(flagsForTools + ["-I", manifestAPI.path, manifest])

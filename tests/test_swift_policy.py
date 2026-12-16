@@ -22,7 +22,8 @@ class RuntimePolicyTests(unittest.TestCase):
             result = subprocess.run(
                 ["/usr/bin/xcrun", "swiftc", "-typecheck", "-parse-as-library", "-swift-version", "6",
                  "-strict-memory-safety", "-strict-concurrency=complete", "-warnings-as-errors",
-                 "-module-cache-path", cache, core / "Runtime.swift", core / "JSONValue.swift"],
+                 "-require-explicit-sendable", "-enforce-exclusivity=checked",
+                 "-enable-upcoming-feature", "ExistentialAny", "-module-cache-path", cache, core / "Runtime.swift", core / "JSONValue.swift"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120
             )
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -64,7 +65,9 @@ class SwiftPolicyTests(unittest.TestCase):
             result = self.swift("build", "--build-tests", "-c", configuration, "-v")
             self.assertEqual(result.returncode, 0, result.stdout)
             lines = result.stdout.replace("\\=", "=").splitlines()
-            required = ("-swift-version 6", "-strict-memory-safety", "-strict-concurrency=complete", "-warnings-as-errors")
+            required = ("-swift-version 6", "-strict-memory-safety", "-strict-concurrency=complete",
+                        "-warnings-as-errors", "-require-explicit-sendable", "-enforce-exclusivity=checked",
+                        "-enable-upcoming-feature ExistentialAny")
             for name in ("OpenSVPflow", "OpenSVPflowCore", "OpenSVPflowCoreTests", "OpenSVPflowUITests"):
                 with self.subTest(target=name, configuration=configuration):
                     commands = [line for line in lines
@@ -105,6 +108,46 @@ class SwiftPolicyTests(unittest.TestCase):
             with self.subTest(source=source):
                 file.write_text("#if false\n" + source + "\n#endif\n")
                 self.assert_rejected(self.swift("build"), CORE, reason)
+
+    def test_forced_operations_fail_but_negation_and_inequality_pass(self) -> None:
+        file = self.package / CORE
+        file.write_text('func valid(_ flag: Bool, _ n: Int) -> Bool { !flag && n != 0 }\n')
+        result = self.swift("build")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for expression in (
+            "func read(_ value: Int?) -> Int { value! }",
+            "struct Box { var x: Int! }",
+            "func read(_ value: any Error) -> Int { value as! Int }",
+            "func read(_ operation: () throws -> Int) -> Int { try! operation() }",
+            "struct Box { init!() {} }",
+        ):
+            with self.subTest(expression=expression):
+                file.write_text("#if false\n" + expression + "\n#endif\n")
+                self.assert_rejected(self.swift("build"), CORE, "forced")
+
+    def test_requires_unconditional_safety_settings(self) -> None:
+        manifest = self.package / "Package.swift"
+        source = manifest.read_text()
+        for setting in ('"-strict-concurrency=complete", ', ', "-enforce-exclusivity=checked"',
+                        '"-require-explicit-sendable", ', '.enableUpcomingFeature("ExistentialAny"),'):
+            with self.subTest(setting=setting):
+                self.assertIn(setting, source)
+                manifest.write_text(source.replace(setting, ""))
+                self.assert_rejected(self.swift("build"), "Package.swift")
+
+    def test_implicit_existential_fails_typechecking(self) -> None:
+        (self.package / CORE).write_text("func decode(_ input: Decoder) {}\n")
+        result = self.swift("build")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("any Decoder", result.stdout)
+
+    def test_requires_justification_for_unsafe_approvals(self) -> None:
+        (self.package / CORE).write_text(APPROVED + " {}\n")
+        for reason in ("", "  "):
+            approval = dict(file=CORE, declaration=APPROVED, kind="@unchecked Sendable", reason=reason)
+            approvals = [approval]
+            (self.package / "SwiftExceptions.json").write_text(json.dumps(approvals))
+            self.assert_rejected(self.swift("build"), "justification")
 
     def test_warnings_fail_in_every_target(self) -> None:
         for folder in ("Sources", "Tests"):
@@ -192,7 +235,8 @@ exec /usr/bin/xcrun "$@"
         self.assertEqual(baseline.returncode, 0, baseline.stdout)
         for flags in (["-no-warnings-as-errors"], ["-suppress-warnings"], ["-swift-version", "5"],
                       ["-Wwarning", "DeprecatedDeclaration"], ["-strict-concurrency=minimal"],
-                      ["-strict-memory-safety:migrate"]):
+                      ["-strict-memory-safety:migrate"], ["-enforce-exclusivity=unchecked"],
+                      ["-disable-upcoming-feature", "ExistentialAny"]):
             with self.subTest(flags=flags):
                 result = self.swift("build", *(item for flag in flags for item in ("-Xswiftc", flag)))
                 self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -220,6 +264,8 @@ exec /usr/bin/xcrun "$@"
             target + ".swiftSettings = [.treatAllWarnings(as: .error)]",
             target + ".swiftSettings = [.treatAllWarnings(as: .error), .strictMemorySafety(.when(configuration: .debug))]",
             target + '.swiftSettings?.append(.unsafeFlags(["-strict-concurrency=targeted"]))',
+            target + '.swiftSettings?.append(.unsafeFlags(["-enforce-exclusivity=unchecked"]))',
+            target + '.swiftSettings?.append(.unsafeFlags(["-disable-upcoming-feature", "ExistentialAny"]))',
             target + ".swiftSettings?.append(.swiftLanguageMode(.v5))",
             target + ".swiftSettings?.append(.treatAllWarnings(as: .warning))",
             target + '.swiftSettings?.append(.treatWarning("DeprecatedDeclaration", as: .warning))',
@@ -251,7 +297,7 @@ exec /usr/bin/xcrun "$@"
                     file.write_text("")
 
     def test_approval_is_specific_to_file_and_declaration_even_at_equal_count(self) -> None:
-        approval = dict(file=CORE, declaration=APPROVED, kind="@unchecked Sendable")
+        approval = dict(file=CORE, declaration=APPROVED, kind="@unchecked Sendable", reason="Immutable empty fixture")
         approvals = [approval]
         (self.package / "SwiftExceptions.json").write_text(json.dumps(approvals))
         source = self.package / CORE

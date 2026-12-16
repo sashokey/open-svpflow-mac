@@ -5,7 +5,7 @@ import PackagePlugin
 struct SwiftPolicy: BuildToolPlugin {
     private let xcrun = URL(fileURLWithPath: "/usr/bin/xcrun")
 
-    func createBuildCommands(context: PluginContext, target: Target) throws -> [Command] {
+    func createBuildCommands(context: PluginContext, target: any Target) throws -> [Command] {
         let root = context.package.directoryURL
         let work = context.pluginWorkDirectoryURL
         let script = root.appending(path: "Tools/CheckSwift.swift")
@@ -22,7 +22,8 @@ struct SwiftPolicy: BuildToolPlugin {
             displayName: "Checking Swift policy",
             executable: xcrun,
             arguments: ["swift", "-swift-version", "6", "-strict-memory-safety", "-strict-concurrency=complete",
-                        "-warnings-as-errors", "-I", host, "-L", host,
+                        "-Xfrontend", "-require-explicit-sendable", "-Xfrontend", "-enforce-exclusivity=checked",
+                        "-enable-upcoming-feature", "ExistentialAny", "-warnings-as-errors", "-I", host, "-L", host,
                         "-module-cache-path", work.appending(path: "Modules").path,
                         script.path, root.path, output.path, pluginAPI, plugin.path] + sources.map(\.path),
             inputFiles: inputs + [root.appending(path: "Package.swift"), root.appending(path: "SwiftExceptions.json")],
