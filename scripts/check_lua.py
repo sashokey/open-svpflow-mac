@@ -13,7 +13,7 @@ from check_tools import CheckTools
 
 DEFINITIONS = Path(__file__).resolve().parents[1] / "checks/lua"
 CONFIG = DEFINITIONS / ".luarc.json"
-CONFIG_DIGEST = "ee95370a27b160a30e95550e957a85e0ebf3dafcb1933d20ba8d84d62e32d2dc"
+CONFIG_DIGEST = "64d696450e3a5d7ca66a6aab43d2a47f65c42a6034ed70bc6d2b48eb1c90b8e6"
 PROBE = "print(__svp_coverage)\n"
 
 
@@ -101,7 +101,7 @@ def analyze(root: Path, lua: Path) -> None:
         report = work / "result.json"
         command = [str(lua), "--check=" + str(workspace), "--logpath=" + str(work / "logs"),
                    "--metapath=" + str(work / "meta"), "--configpath=" + str(CONFIG),
-                   "--checklevel=Warning", "--check_format=json", "--check_out_path=" + str(report)]
+                   "--checklevel=Hint", "--check_format=json", "--check_out_path=" + str(report)]
         env = {"PATH": os.defpath, "HOME": str(work), "TMPDIR": str(work)}
         result = subprocess.run(command, cwd=work, env=env, timeout=90, capture_output=True, text=True)
         if result.returncode != 1:

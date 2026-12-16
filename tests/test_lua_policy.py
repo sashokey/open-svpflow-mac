@@ -34,6 +34,9 @@ class LuaTests(unittest.TestCase):
         self.assertIn(reason, result.stdout)
         self.assertIn("new.lua", result.stdout)
 
+    def test_unused_arguments_are_checked_in_unopened_files(self) -> None:
+        self.rejects("local function width(...) return 1 end\nprint(width(), mp.get_time())", "unused-vararg")
+
     def test_unknown_global(self) -> None:
         self.rejects("mp_typo.get_time()", "undefined-global")
 
