@@ -324,12 +324,12 @@ def decode_saved_settings(raw: bytes) -> object:
     document: object = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs)
     if engine.is_record(document) and document.get("schema") == 2:
         document.pop("stream", None)
-    _upgrade_retired_shaders(document)
+    _upgrade_saved_profiles(document)
     return document
 
 
-def _upgrade_retired_shaders(document: object) -> None:
-    def upgrade(section: object, key: str) -> None:
+def _upgrade_saved_profiles(document: object) -> None:
+    def upgrade_shader(section: object, key: str) -> None:
         if not engine.is_record(section):
             return
         shader = section.get(key)
@@ -347,10 +347,20 @@ def _upgrade_retired_shaders(document: object) -> None:
         profiles.extend([(legacy.get("controls"), "fi_shader"), (legacy.get("settings"), "shader")])
     for profile, key in profiles:
         if engine.is_record(profile):
-            upgrade(profile, key)
+            upgrade_shader(profile, key)
             native = profile.get("native")
             if engine.is_record(native):
-                upgrade(native.get("smooth"), "algo")
+                upgrade_shader(native.get("smooth"), "algo")
+                _upgrade_saved_gpu_options(native)
+
+
+def _upgrade_saved_gpu_options(native: engine.Record) -> None:
+    analysis = native.get("analyse")
+    if engine.is_record(analysis):
+        analysis.pop("gpuid", None)
+    for stage in (analysis, native.get("smooth")):
+        if engine.is_record(stage) and not engine.valid_gpu_stripe(stage.get("gpu_stripe")):
+            stage.pop("gpu_stripe")
 
 
 def save_document(path: str | Path, document: object) -> Document:

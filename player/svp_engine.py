@@ -81,7 +81,7 @@ DITHER_TYPES = ("none", "ordered", "random", "error_diffusion")
 NATIVE_INT_MAX = 2147483647
 NATIVE_ALGORITHMS = (1, 2, 11, 13, 21, 22, 23)
 NATIVE_BLOCKS = ((4, 4), (8, 4), (8, 8), (16, 8), (16, 16), (32, 16), (32, 32))
-NATIVE_RESERVED = {"super": ("gpu",), "analyse": ("gpu",), "smooth": ("rate", "api", "gpuid", "render")}
+NATIVE_RESERVED = {"super": ("gpu",), "analyse": ("gpu", "gpuid"), "smooth": ("rate", "api", "gpuid", "render")}
 
 
 def need(value: object, message: str) -> None:
@@ -145,12 +145,22 @@ def merged_options(base: NativeOptions, change: NativeOptions) -> NativeOptions:
     return {key: merged(options, change[key]) for key, options in base.items()}
 
 
+def valid_gpu_stripe(value: object) -> bool:
+    if value is None:
+        return True
+    if type(value) is float and value.is_integer():
+        value = int(value)
+    return type(value) is int and 1 <= value <= 0xFFFF_FFFF
+
+
 def _native_sections(value: object) -> NativeOptions:
     native = closed(value, NATIVE_RESERVED, "native options")
     sections = {}
     for key, reserved in NATIVE_RESERVED.items():
         options = record(native[key], "Native " + key + " options must be an object")
         need(not set(options).intersection(reserved), "Native " + key + " timing/backend keys are reserved: " + ", ".join(reserved))
+        if key in ("analyse", "smooth"):
+            need(valid_gpu_stripe(options.get("gpu_stripe")), "Invalid " + key + " gpu_stripe")
         sections[key] = options
     smooth = sections["smooth"]
     if "mask" in smooth:
@@ -365,16 +375,18 @@ def legacy_options(settings: object, source: object, target: object, bits: int, 
     grid, radius = value["motion_grid"], value["search_radius"]
     relative = ratio.denominator == 1 and source.numerator * ratio.numerator <= 9223372036854775807 and source.numerator * ratio.numerator * source.denominator <= 18446744073709551615
     rate = {"num": ratio.numerator, "den": 1, "abs": False} if relative else {"num": target.numerator, "den": target.denominator, "abs": True}
+    device = value["gpu_device"] if gpu else -1
     options: NativeOptions = {
         "super": {"pel": value["motion_precision"], "gpu": 1 if gpu else 0, "full": True, "scale": {"up": 0}, "rc": True},
         "analyse": {
             "block": {"w": grid["block"], "h": grid["block"], "overlap": grid["overlap"]},
+            "gpuid": device,
             "exact": not gpu,
             "main": {"search": {"type": 4, "distance": radius["fine"], "coarse": {"type": 4, "distance": radius["coarse"], "width": value["coarse_width"], "satd": True, "bad": {"sad": 1000, "range": -24 if value["wide_search"] else 0}}}},
             "refine": [{"thsad": 200} for _ in range(value["decrease_grid_step"])],
         },
         "smooth": {
-            "rate": rate, "algo": value["shader"], "api": 0, "gpuid": value["gpu_device"] if gpu else -1, "gpu_qn": 2,
+            "rate": rate, "algo": value["shader"], "api": 0, "gpuid": device, "gpu_qn": 2,
             "scene": {"mode": value["interpolation_mode"], "blend": value["scene_changes"] == "blend", "adaptive": 210, "force13": True, "luma": 1.5, "limits": {"blocks": 20, "blocks13": 0, "ignore": 4, "zero": 200, "m1": 1600, "m2": 2800, "scene": 4000}},
             "mask": {"cover": value["artifacts_masking"]["cover"], "area": value["artifacts_masking"]["area"], "still": False, "peel": False},
             "dedup": int(value["duplicate_frames_removal"]), "block": False,

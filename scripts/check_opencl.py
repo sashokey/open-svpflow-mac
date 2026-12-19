@@ -51,11 +51,11 @@ DIRECTIVE = re.compile(rb"^\s*#\s*(?:pragma|line|include|\d)|\b(?:_Pragma|__prag
 REVIEWED_SOURCES = {
     ANALYSIS: (
         (ANALYSIS, "crates/svpflow1/src/analyse/gpu_chain.rs", "crates/svpflow1/src/analyse/recalc.rs"),
-        "7550b31ec488885ad4e179d0bcb5e305e9d5621238ed9f7c093bb3e269718869",
+        "de019aeb88b4f2c8876d0de6d4d18a14f12a93399717e820ecc6fae97686614c",
     ),
     RENDER: (
         (RENDER, "crates/svpflow2/src/gpu/render.rs"),
-        "82af0abfde7a1d2c84a511ea0a7adb46c3f9a6de5672b4fa464c8b7f9c2d2498",
+        "fca1673c9c3d2be06e19cccf35fc3a679ed900e5dd242ccf42bbabdc7738667a",
     ),
 }
 type Access = tuple[tuple[int, int], ...]

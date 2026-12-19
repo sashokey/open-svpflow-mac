@@ -307,6 +307,7 @@ class SettingsTests(unittest.TestCase):
     def test_configured_backend_and_gpu_device_reach_native_options(self) -> None:
         gpu = policy.engine_options({"gpu_device": 12}, Fraction(24), Fraction(120), 8)
         self.assertEqual(decoded(gpu["super"])["gpu"], 1)
+        self.assertEqual(decoded(gpu["analyse"])["gpuid"], 12)
         self.assertEqual(decoded(gpu["smooth"])["gpuid"], 12)
         cpu = policy.engine_options({"backend": "cpu"}, Fraction(24), Fraction(120), 8)
         self.assertEqual(decoded(cpu["super"])["gpu"], 0)
@@ -365,7 +366,7 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(len(refinements(options["analyse"]["refine"])), 3)
 
     def test_native_structural_timing_and_backend_keys_are_reserved(self) -> None:
-        for section, key, value in (("super", "gpu", 0), ("analyse", "gpu", 0), ("smooth", "rate", {"num": 100000000000}), ("smooth", "api", 2), ("smooth", "gpuid", -1), ("smooth", "render", "null")):
+        for section, key, value in (("super", "gpu", 0), ("analyse", "gpu", 0), ("analyse", "gpuid", 1), ("smooth", "rate", {"num": 100000000000}), ("smooth", "api", 2), ("smooth", "gpuid", -1), ("smooth", "render", "null")):
             with self.subTest(section=section, key=key), self.assertRaisesRegex(ValueError, "reserved"):
                 policy.validate_settings({"native": {section: {key: value}}})
 

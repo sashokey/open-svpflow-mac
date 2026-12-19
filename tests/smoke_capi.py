@@ -74,6 +74,8 @@ def last_error(api: ctypes.CDLL) -> bytes:
 
 def load_api(directory: Path) -> ctypes.CDLL:
     api = ctypes.CDLL(str(directory / "libopen_svpflow.dylib"))
+    api.osvp_gpu_info.argtypes = [ctypes.c_int32, ctypes.c_void_p]
+    api.osvp_gpu_info.restype = ctypes.c_int32
     api.osvp_create.argtypes = [ctypes.c_char_p]
     api.osvp_create.restype = ctypes.c_void_p
     api.osvp_destroy.argtypes = [ctypes.c_void_p]
@@ -103,6 +105,40 @@ def load_api(directory: Path) -> ctypes.CDLL:
     return api
 
 
+class GpuInfo(ctypes.Structure):
+    size: int
+    index: int
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.size = ctypes.sizeof(self)
+
+
+GpuInfo._fields_ = [
+    ("size", ctypes.c_uint32), ("index", ctypes.c_int32),
+    ("vendor", ctypes.c_uint32), ("units", ctypes.c_uint32),
+    ("unified", ctypes.c_int32), ("flags", ctypes.c_uint32),
+    ("name", ctypes.c_char * 256), ("driver", ctypes.c_char * 128),
+    ("uuid", ctypes.c_ubyte * 16), ("pci", ctypes.c_uint32 * 4),
+]
+
+
+def check_gpu_devices(api: ctypes.CDLL) -> None:
+    count: object = api.osvp_gpu_info(0, None)
+    assert isinstance(count, int) and count > 0, "No GPU reported"
+    devices: set[int] = set()
+    for rank in range(count):
+        info = GpuInfo()
+        status: object = api.osvp_gpu_info(rank, ctypes.byref(info))
+        assert status == 1 and info.size == ctypes.sizeof(info)
+        assert info.index >= 0 and info.index not in devices
+        devices.add(info.index)
+    short = GpuInfo()
+    short.size = ctypes.sizeof(short) - 1
+    rejected: object = api.osvp_gpu_info(0, ctypes.byref(short))
+    assert rejected == 0 and short.size == ctypes.sizeof(short) - 1
+
+
 class Options(argparse.Namespace):
     plugin_dir: Path
 
@@ -112,6 +148,7 @@ def main() -> None:
     parser.add_argument("--plugin-dir", type=Path, required=True)
     directory = parser.parse_args(namespace=Options()).plugin_dir.resolve()
     api = load_api(directory)
+    check_gpu_devices(api)
     pixels = (ctypes.c_uint8 * 4)(0, 0, 255, 255)
     with tempfile.TemporaryDirectory() as folder:
         shutil.copyfile(directory / "libsvpflow2_vs.dylib", Path(folder) / "libsvpflow1_vs.dylib")

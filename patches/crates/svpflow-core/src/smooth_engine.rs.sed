@@ -1,8 +1,8 @@
 20i\
-@{crates/svpflow-core/src/smooth_engine.rs:20:0:64}@{crates/svpflow-core/src/smooth_options.rs:240:78:93}};
+@{crates/svpflow-core/src/smooth_engine.rs:20:0:64}@{crates/svpflow-core/src/smooth_options.rs:244:78:93}};
 20d
 164i\
-    (@{crates/svpflow2/src/reference.rs:493:31:52}
+    (@{crates/svpflow2/src/reference.rs:536:31:52}
 164,169d
 183i\
 @{crates/svpflow-core/src/smooth_engine.rs:183:0:65}@{crates/svpflow-core/src/smooth_engine.rs:183:79:92}
@@ -16,11 +16,11 @@
 645i\
         options\
             .validate(0)\
-@{crates/svpflow2/src/gpu.rs:2009:4:29}@{crates/svpflow-core/src/smooth_engine.rs:645:41:77})\
+@{crates/svpflow2/src/gpu.rs:1005:8:33}@{crates/svpflow-core/src/smooth_engine.rs:645:41:77})\
 @{crates/svpflow-capi/src/host.rs:1196:8:37}match error {\
-                @{crates/svpflow-core/src/smooth_options.rs:246:48:63}RateOverflow => "frame rate or ratio exceeds 64-bit limits",\
+                @{crates/svpflow-core/src/smooth_options.rs:250:48:63}RateOverflow => "frame rate or ratio exceeds 64-bit limits",\
                 _ => @{crates/svpflow-core/src/smooth_engine.rs:646:23:47},\
-            @{crates/svpflow-host/src/hardware.rs:83}
+            @{crates/svpflow-core/src/params.rs:118}
 645,647d
 826d
 828i\

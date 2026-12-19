@@ -88,7 +88,10 @@ def verify(app: str | Path) -> None:
         if entitlements.strip():
             privileges: object = plistlib.loads(entitlements.encode())
             assert not fields(privileges, "entitlements"), relative
-        assert b"/Users/" not in path.read_bytes(), "Private user path in " + relative
+        binary = path.read_bytes()
+        assert b"/Users/" not in binary, "Private user path in " + relative
+        if path.suffix == ".dylib":
+            assert b"open-svpflow: " not in binary, "GPU diagnostics in " + relative
     command("/usr/bin/codesign", "--verify", "--deep", "--strict", str(app))
     for path in app.rglob("*"):
         assert not path.is_symlink(), path

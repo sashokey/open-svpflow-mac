@@ -209,6 +209,19 @@ class GraphTests(unittest.TestCase):
             self.assertEqual((integer_property(frame, "_DurationNum"), integer_property(frame, "_DurationDen")), (1001, 72000))
             self.assertNotIn("_PTS", frame.props)
 
+    def test_both_motion_stages_reject_ambiguous_gpu_routing(self) -> None:
+        core = vs.core
+        self.graph.load_plugins(core, self.plugins())
+        clip = self.source(vs.YUV420P8)
+        sup = core.svp1.Super(clip, "{gpu:0}")
+        vectors = core.svp1.Analyse(sup["clip"], sup["data"], clip, "{}")
+        for routes, reason in (("gpuid:[0,0]", "duplicate gpuid"), ("gpu_stripe:0", "gpu_stripe")):
+            with self.subTest(stage="analysis", routes=routes), self.assertRaisesRegex(vs.Error, reason):
+                core.svp1.Analyse(sup["clip"], sup["data"], clip, "{" + routes + "}")
+            with self.subTest(stage="synthesis", routes=routes), self.assertRaisesRegex(vs.Error, reason):
+                core.svp2.SmoothFps(clip, sup["clip"], sup["data"], vectors["clip"], vectors["data"],
+                                    "{rate:{num:3,den:1}," + routes + "}")
+
     def test_plugin_rejects_unrepresentable_frame_rate_before_rendering(self) -> None:
         core = vs.core
         self.graph.load_plugins(core, self.plugins())

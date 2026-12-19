@@ -25,20 +25,20 @@ impl Pending {\
 257d
 259,260d
 263i\
-@{crates/svpflow-capi/src/host.rs:997:0:20}_@{crates/svpflow2/src/gpu.rs:590:61:99}
+@{crates/svpflow-capi/src/host.rs:997:0:20}_@{crates/svpflow2/src/gpu.rs:644:57:95}
 263,266d
 272i\
 @{crates/svpflow2/src/gpu/blend.rs:272:0:27}@{crates/svpflow2/src/gpu/blend.rs:272:35:64}
 272d
 415i\
 @{crates/svpflow2/src/gpu/blend.rs:821:8:42}@{crates/svpflow2/src/gpu/blend.rs:414:32:45}\
-@{crates/svpflow2/src/gpu.rs:2102:4:27}keep ||@{crates/svpflow2/src/frame.rs:194:11:27}inish_host_queue@{crates/svpflow2/src/gpu/blend.rs:416:47:59} };\
-        @{crates/svpflow2/src/gpu.rs:2106}\
+@{crates/svpflow2/src/gpu.rs:2174:4:27}keep ||@{crates/svpflow2/src/frame.rs:194:11:27}inish_host_queue@{crates/svpflow2/src/gpu.rs:617:48:60} };\
+        @{crates/svpflow2/src/gpu.rs:2178}\
             @{crates/svpflow2/src/gpu/blend.rs:418}\
             @{crates/svpflow-capi/src/host.rs:693}\
         @{crates/svpflow-capi/src/host.rs:207}\
             let Pending { frames, layers@{crates/svpflow-wasm/src/lib.rs:841:61:76}, .. } = pending;\
-    @{crates/svpflow1/src/analyse/gpu.rs:927:0:18}_host_buffers(\
+    @{crates/svpflow1/src/analyse/gpu.rs:1002:0:18}_host_buffers(\
                 @{crates/svpflow2/src/gpu/blend.rs:388}\
                 unit.take_host_buffers(),\
 @{crates/svpflow2/src/gpu/blend.rs:587:0:27}s, layers@{crates/svpflow-wasm/src/lib.rs:841:61:77}),\
@@ -56,7 +56,7 @@ impl Pending {\
             @{crates/svpflow-core/src/metadata.rs:307}\
         }
 603i\
-@{crates/svpflow2/src/gpu.rs:1621:0:18}ted = @{crates/svpflow2/src/gpu/vram.rs:57:24:36}
+@{crates/svpflow2/src/gpu.rs:1670:0:18}ted = @{crates/svpflow1/src/analyse/gpu.rs:492:24:36}
 603d
 656i\
             @{crates/svpflow-host/src/avs.rs:508}\
@@ -72,11 +72,11 @@ impl Pending {\
 @{crates/svpflow2/src/gpu/blend.rs:357:4:24}s = HostTransfers::new(self, queue);
 1254d
 1294i\
-@{crates/svpflow2/src/gpu.rs:907:12:46}reads.events[index]).cast(),
+@{crates/svpflow2/src/gpu.rs:957:12:46}reads.events[index]).cast(),
 1294,1298d
 1301d
 1305d
 1310i\
-@{crates/svpflow2/src/gpu.rs:2102:4:27}reads.wait();\
+@{crates/svpflow2/src/gpu.rs:2174:4:27}reads.wait();\
 @{crates/svpflow2/src/gpu/blend.rs:1310:0:26}|| !finished {
 1310,1314d

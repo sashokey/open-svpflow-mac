@@ -35,6 +35,50 @@ class SettingsApiTests(unittest.TestCase):
         self.assertEqual(decoded(options["smooth"])["algo"], 22)
         self.assertEqual(section(decoded(options["analyse"]), "main", "search")["distance"], -16)
 
+    def test_smooth_uses_the_selected_gpu_for_analysis_and_synthesis(self) -> None:
+        settings = {"schema": 2, "fi_mode": 5, "fi_precision": 4, "mv_grid": 16,
+                    "output_bits": 8, "scene_threshold": 12000, "gpu_device": 3}
+        for gpu, expected in ((True, 3), (False, -1)):
+            with self.subTest(gpu=gpu):
+                options = settings_api.native_options(settings, Fraction(24000, 1001), Fraction(72000, 1001), 8, gpu=gpu)
+                self.assertEqual(options["analyse"]["gpuid"], expected)
+                self.assertEqual(options["smooth"]["gpuid"], expected)
+
+    def test_saved_gpu_options_keep_the_device_and_unrelated_overrides(self) -> None:
+        old = {"gpu_device": 2, "native": {"analyse": {"gpuid": 7, "fast": 1}, "smooth": {"gpu_stripe": 0}}}
+        for profile in (old, {"schema": 2, "interpolation": old},
+                        {"schema": 2, "interpolation": old, "legacy": {"controls": old, "settings": old}}):
+            with self.subTest(profile=profile):
+                document = settings_api.decode_document(json.dumps(profile).encode())
+                options = settings_api.native_options(settings_api.playback_settings(document), 24, 72, 8)
+                self.assertEqual(options["analyse"]["gpuid"], 2)
+                self.assertEqual(options["smooth"]["gpuid"], 2)
+                self.assertEqual(options["analyse"]["fast"], 1)
+                self.assertNotIn("gpu_stripe", options["smooth"])
+
+    def test_invalid_gpu_stripe_never_replaces_saved_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            document = settings_api.default_document()
+            settings_api.save_document(path, document)
+            original = path.read_bytes()
+            for stage in ("analyse", "smooth"):
+                controls = document["interpolation"]["native"][stage]
+                for value in (0, -1, 1.5, 4294967296, True, "2"):
+                    with self.subTest(stage=stage, value=value):
+                        controls["gpu_stripe"] = value
+                        with self.assertRaisesRegex(ValueError, "gpu_stripe"):
+                            settings_api.save_document(path, document)
+                        self.assertEqual(path.read_bytes(), original)
+                controls.pop("gpu_stripe")
+
+    def test_gpu_stripe_preserves_valid_sizes_in_either_stage(self) -> None:
+        for stage in ("analyse", "smooth"):
+            for value in (None, 1, 2.0, 4294967295):
+                with self.subTest(stage=stage, value=value):
+                    options = self.options(native={stage: {"gpu_stripe": value}})
+                    self.assertEqual(options[stage]["gpu_stripe"], value)
+
     def test_exact_and_fast_level_are_shared_playback_controls(self) -> None:
         fields = [field for field in settings_api.describe_settings()["fields"] if field["group"] == "Playback"]
         paths = tuple(field["path"] for field in fields)
