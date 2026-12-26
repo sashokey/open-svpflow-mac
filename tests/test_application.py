@@ -138,7 +138,7 @@ class ApplicationTests(unittest.TestCase):
     def test_status_poll_does_not_load_the_settings_schema(self) -> None:
         player = self.root / "player"
         player.mkdir()
-        for module in ("application.py", "session.py"):
+        for module in ("application.py", "session.py", "playback_events.py"):
             shutil.copyfile(ROOT / "player" / module, player / module)
         result = subprocess.run(
             [sys.executable, "-B", "-Werror", player / "application.py", "status",

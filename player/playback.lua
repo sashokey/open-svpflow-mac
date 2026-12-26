@@ -46,6 +46,7 @@ local buffer_options = {
 ---@field status "error"
 ---@field message string
 ---@field failure_id? string
+---@field recorded? boolean
 ---@field after_start? PlaybackPresentation
 ---@field file_title? string
 ---@field rate_error? boolean
@@ -366,7 +367,9 @@ local function start_session(config, viewport_active)
         local temporary = config.state .. "/.error-" .. config.identity
         local raw = utils.format_json(failure)
         if raw then
-            if write_document(temporary, raw) then os.rename(temporary, config.state .. "/event.json") end
+            if write_document(temporary, raw) then
+                failure.recorded = os.rename(temporary, config.state .. "/event-" .. config.identity .. ".json") == true
+            end
             os.remove(temporary)
         end
         mp.set_property_native(property .. "status", failure)

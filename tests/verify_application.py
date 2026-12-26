@@ -75,7 +75,7 @@ def verify(app: str | Path) -> None:
     assert not (contents / "Helpers").exists(), "The application bundles a separate helper"
     usage_descriptions = {key for key in metadata if key.startswith("NS") and key.endswith("UsageDescription")}
     assert not usage_descriptions, usage_descriptions
-    for name in ("OpenSVPflow.icns", "StatusIconTemplate.png", "player/application.py", "player/settings_api.py", "player/session.py", "player/launch.py", "player/dependencies.py", "player/compat.lua", "player/graph.vpy", "player/playback.lua", "player/playback_quality.lua"):
+    for name in ("OpenSVPflow.icns", "StatusIconTemplate.png", "player/application.py", "player/settings_api.py", "player/session.py", "player/playback_events.py", "player/launch.py", "player/dependencies.py", "player/compat.lua", "player/graph.vpy", "player/playback.lua", "player/playback_quality.lua"):
         assert (contents / "Resources" / name).is_file(), name
     for relative in ("MacOS/OpenSVPflow", "Frameworks/libsvpflow1_vs.dylib", "Frameworks/libsvpflow2_vs.dylib"):
         path = contents / relative

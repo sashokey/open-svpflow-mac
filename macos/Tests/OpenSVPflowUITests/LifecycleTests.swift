@@ -630,3 +630,34 @@ private func installBackend(_ name: String, in player: URL) throws {
     #expect(issue.needsDependencies)
     #expect(!issue.needsHomebrew)
 }
+
+@Test(arguments: ["open", "status"])
+@MainActor func previousFailureKeepsTheNewMovieActiveAndVisible(command: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let player = fixture.state.appendingPathComponent("player")
+    try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
+    try installBackend("lifecycle_previous_failure.py", in: player)
+    let client = BackendClient(python: fixture.client.python, resources: fixture.state, stateDirectory: fixture.state)
+    let model = AppModel(backend: client)
+    model.phase = .ready
+    model.presentation.setReady(true)
+    var effects = [PresentationEffect]()
+    model.performEffect = { effects.append($0) }
+    if command == "open" {
+        model.enqueue([fixture.state.appendingPathComponent("current.mkv")])
+        try await waitForOpenToFinish(model)
+    } else {
+        await model.refreshStatus()
+    }
+    #expect(model.playbackActive)
+    #expect(model.playbackStatus?.title == "current.mkv")
+    #expect(model.showInterpolationFailure)
+    #expect(model.interpolationFailure?.title == "previous.mkv")
+    #expect(model.interpolationFailure?.rateError == true)
+    #expect(!effects.contains(.terminateGUI))
+    model.showInterpolationFailure = false
+    await model.refreshStatus()
+    #expect(!model.showInterpolationFailure)
+    #expect(model.playbackActive)
+}

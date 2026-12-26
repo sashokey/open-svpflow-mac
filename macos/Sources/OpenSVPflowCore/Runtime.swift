@@ -8,6 +8,14 @@ public struct PlaybackFailure: LocalizedError, Sendable {
     public let message: String
     public let rateError: Bool
     public var errorDescription: String? { message }
+
+    public init?(_ value: JSONValue) {
+        guard let id = value["failure_id"]?.string else { return nil }
+        self.id = id
+        title = value["file_title"]?.string ?? ""
+        message = value["message"]?.string ?? "The playback helper could not complete the operation."
+        rateError = value["rate_error"]?.boolean == true
+    }
 }
 
 public enum ProcessFailure: LocalizedError, Sendable {
@@ -249,11 +257,8 @@ public struct BackendClient: Sendable {
             throw ProcessFailure.backend(diagnostics.isEmpty ? "The playback helper returned an unreadable response." : String(diagnostics.suffix(4096)))
         }
         guard result.exitCode == 0, value["ok"]?.boolean == true else {
+            if let failure = PlaybackFailure(value) { throw failure }
             let message = value["message"]?.string ?? "The playback helper could not complete the operation."
-            if let id = value["failure_id"]?.string {
-                throw PlaybackFailure(id: id, title: value["file_title"]?.string ?? "", message: message,
-                                      rateError: value["rate_error"]?.boolean == true)
-            }
             if command == "settings-save", let path = value["field"]?.string {
                 throw ProcessFailure.invalidSetting(path: path, message: message)
             }

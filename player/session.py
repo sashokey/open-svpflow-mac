@@ -393,15 +393,14 @@ def _playback_status(value: object) -> dict[str, object]:
     return value
 
 
-def playback_failure(state_dir: Path, *, consume: bool = False) -> dict[str, object] | None:
-    path = state_dir / "event.json"
-    try:
-        event = read_json(path)
-        if consume:
-            path.unlink()
-        return _playback_status(event)
-    except (OSError, ValueError):
-        return None
+def _deliver(state_dir: Path, result: dict[str, object], output: contextlib.ExitStack | None, *,
+             idle: bool = False) -> dict[str, object]:
+    from playback_events import delivery
+    with contextlib.ExitStack() as immediate:
+        receipt = immediate if output is None else output
+        receipt.enter_context(locked(state_dir, "events.lock"))
+        current = saved_session(state_dir).get("identity")
+        return receipt.enter_context(delivery(state_dir, read_json, result, current=current, idle=idle))
 
 
 def check_startup_reservation(record: Mapping[str, object]) -> None:
@@ -410,21 +409,23 @@ def check_startup_reservation(record: Mapping[str, object]) -> None:
         raise TimeoutError("The playback session is starting; try again shortly")
 
 
-def status(state_dir: str | Path) -> dict[str, object]:
+def status(state_dir: str | Path, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
     state_dir = private_directory(state_dir)
     with locked(state_dir, "startup.lock"):
         record = saved_session(state_dir)
         client = connect_player(record)
         if client is not None:
             try:
-                return _playback_status(client.get(PLAYER_PROPERTY + "status"))
+                result = _playback_status(client.get(PLAYER_PROPERTY + "status"))
             finally:
                 client.close()
-        if "token" in record and connect_existing(state_dir):
-            return rpc(record, "status", timeout=5)
-        check_startup_reservation(record)
-        clear_stale_player(state_dir, record)
-        return playback_failure(state_dir, consume=True) or {"ok": True, "status": "idle"}
+        elif "token" in record and connect_existing(state_dir):
+            result = rpc(record, "status", timeout=5)
+        else:
+            check_startup_reservation(record)
+            clear_stale_player(state_dir, record)
+            result = {"ok": True, "status": "idle"}
+    return _deliver(state_dir, result, output, idle=result.get("status") == "idle")
 
 
 def stop_process(process: subprocess.Popen[bytes]) -> None:
@@ -653,12 +654,21 @@ class PlaybackChannel(Protocol):
 
 
 def player_open_request(client: PlaybackChannel, state_dir: Path, files: list[str], action: str,
-                        ask_id: str | None = None) -> dict[str, object]:
+                        ask_id: str | None = None, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
+    result = _player_reply(client, state_dir, files, action, ask_id)
+    if "failure_id" in result:
+        return _deliver(state_dir, result, output)
+    return result
+
+
+def _player_reply(client: PlaybackChannel, state_dir: Path, files: list[str], action: str,
+                  ask_id: str | None) -> dict[str, object]:
     request_id = uuid4().hex
     request = {"id": request_id, "files": files, "action": action}
     if ask_id is not None:
         request["ask_id"] = ask_id
     encoded = json.dumps(request, ensure_ascii=False)
+    identity = saved_session(state_dir).get("identity")
     interrupted = None
     try:
         client.command(["script-message", "open-svpflow-open", encoded], timeout=3)
@@ -673,7 +683,8 @@ def player_open_request(client: PlaybackChannel, state_dir: Path, files: list[st
             time.sleep(0.025)
     except (OSError, RuntimeError) as error:
         interrupted = error
-    failure = playback_failure(state_dir)
+    from playback_events import for_session
+    failure = for_session(state_dir, identity, read_json)
     if failure is not None:
         return failure
     if action == "cancel" and client.closed:
@@ -684,7 +695,7 @@ def player_open_request(client: PlaybackChannel, state_dir: Path, files: list[st
 
 
 def open_files(state_dir: str | Path, bundle_root: Path, files: object, action: object = "auto",
-               ask_id: object = None) -> dict[str, object]:
+               ask_id: object = None, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
     if type(action) is not str or action not in ("auto", "append", "replace", "cancel"):
         raise ValueError("Unsupported new-file action")
     if ask_id is not None and (type(ask_id) is not str or not ask_id or action == "auto"):
@@ -707,12 +718,13 @@ def open_files(state_dir: str | Path, bundle_root: Path, files: object, action: 
                     return {"ok": True, "status": "idle"}
                 check_startup_reservation(record)
                 clear_stale_player(state_dir, record)
-                playback_failure(state_dir, consume=True)
                 client = start_player(state_dir, bundle_root)
         completed = False
         try:
-            result = player_open_request(client, state_dir, sources, action, ask_id)
+            result = player_open_request(client, state_dir, sources, action, ask_id, output=output)
             completed = result.get("ok") is True
+            if completed and output is not None and action != "cancel" and result.get("status") in ("started", "queued"):
+                return _deliver(state_dir, result, output)
             return result
         finally:
             if started and not completed:

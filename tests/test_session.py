@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -168,7 +169,7 @@ class SessionTests(unittest.TestCase):
             return Player()
 
         def request(client: Player, state_dir: Path, files: list[str], action: str,
-                    ask_id: str | None = None) -> dict[str, object]:
+                    ask_id: str | None = None, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
             requested.extend(files)
             return {"ok": True, "status": "queued"}
 
@@ -286,7 +287,7 @@ class SessionTests(unittest.TestCase):
             server.settimeout(4)
             server.bind(address)
             server.listen(1)
-            with subprocess.Popen([sys.executable, "-B", str(ROOT / "player/session.py"), address],
+            with subprocess.Popen([sys.executable, "-I", "-B", str(ROOT / "player/session.py"), address],
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
                 try:
                     connection, _ = server.accept()

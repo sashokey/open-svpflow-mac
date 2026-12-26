@@ -289,7 +289,9 @@ final class AppModel {
             var request: [String: JSONValue] = ["action": .string(action)]
             if let askID { request["ask_id"] = .string(askID) }
             else if action != "cancel" { request["files"] = .array(files.map(JSONValue.string)) }
-            return try await client.call("open", request: .object(request), timeout: 60)
+            let result = try await client.call("open", request: .object(request), timeout: 60)
+            receivePreviousFailure(result)
+            return result
         } catch let failure as PlaybackFailure {
             presentInterpolationFailure(failure)
         } catch { present(error.localizedDescription) }
@@ -301,6 +303,7 @@ final class AppModel {
         let generation = playback.invalidateStatus()
         do {
             let result = try await client.call("status", timeout: 5)
+            receivePreviousFailure(result)
             guard generation == playback.generation else { return }
             handle(result, userInitiated: false)
         } catch let failure as PlaybackFailure {
@@ -342,7 +345,7 @@ final class AppModel {
         }
         lastSessionError = nil
         let after = result["after_start"]?.string ?? document.value(at: "preferences.after_start")?.string ?? "quit_app"
-        let effect = presentation.handle(status: status, afterStart: after, userInitiated: userInitiated)
+        let effect = presentation.handle(status: status, afterStart: after, userInitiated: userInitiated && !showInterpolationFailure)
         if effect != .none { performEffect?(effect) }
     }
 
@@ -350,6 +353,12 @@ final class AppModel {
         errorMessage = AppDiagnostic(message)
         showError = true
         showMainWindow?()
+    }
+
+    private func receivePreviousFailure(_ result: JSONValue) {
+        if let failure = result["previous_failure"].flatMap(PlaybackFailure.init) {
+            presentInterpolationFailure(failure, updatePlayback: false)
+        }
     }
 
     private func presentInterpolationFailure(_ failure: PlaybackFailure, updatePlayback: Bool = true) {

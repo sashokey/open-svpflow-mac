@@ -279,9 +279,9 @@ def interpolation_failures(resources: Path, directory: Path, files: list[Path], 
         client.command(["playlist-next", "force"])
         failed_client = client
         wait_for(lambda: failed_client.closed, "The session continued after failing to interpolate the next file")
-        failure = read_json(state / "event.json")
-        assert failure["file_title"] == files[1].name, failure
-        assert failure["rate_error"] and "must be higher" in text_field(failure, "message"), failure
+        previous = read_json(state / ("event-" + text_field(record, "identity") + ".json"))
+        assert previous["file_title"] == files[1].name, previous
+        assert previous["rate_error"] and "must be higher" in text_field(previous, "message"), previous
     finally:
         stop_session(state, record, client)
 
@@ -289,11 +289,14 @@ def interpolation_failures(resources: Path, directory: Path, files: list[Path], 
     save_document(settings, document)
     record = client = None
     try:
-        assert backend(resources, state, "open", {"files": [str(files[2])]}, environment)["status"] == "started"
+        opened = backend(resources, state, "open", {"files": [str(files[2])]}, environment)
+        assert opened["status"] == "started" and opened.get("previous_failure") == previous, opened
+        status = backend(resources, state, "status", environment=environment)
+        assert status["status"] == "started" and "previous_failure" not in status, status
         record, client = client_for(state)
         client.command(["vf", "remove", "@svp-interpolate"])
         wait_for(lambda: client.closed, "The session continued after losing the interpolation filter")
-        failure = read_json(state / "event.json")
+        failure = read_json(state / ("event-" + text_field(record, "identity") + ".json"))
         assert failure["file_title"] == files[2].name, failure
         assert "filter failed or was disabled" in text_field(failure, "message"), failure
     finally:
