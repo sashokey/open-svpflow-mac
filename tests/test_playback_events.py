@@ -178,6 +178,61 @@ class PlaybackEvents(unittest.TestCase):
                 self.publish("b", self.second)
                 self.assertEqual(session.status(self.root), self.second)
 
+    def test_extra_failure_fields_cannot_break_the_current_movie_response(self) -> None:
+        previous = dict(self.first, after_start="menu_bar")
+        for status in ("started", "queued"):
+            current = dict(self.started, status=status, after_start="keep_open")
+            expected: dict[str, object] = {**current, "previous_failure": previous}
+            self.publish("a", dict(previous, ignored=10**400, recorded=True))
+            with (self.subTest(status=status), patch.object(session, "start_player"),
+                  patch.object(session, "player_open_request", return_value=current)):
+                result = application.dispatch("open", {"files": [str(self.movie)]}, self.root, ROOT)
+                self.assertEqual(result, expected)
+                self.assertEqual(session.status(self.root)["status"], "idle")
+
+    def test_standalone_failures_only_return_known_fields(self) -> None:
+        event = dict(self.first, after_start="quit_app")
+        for path in (self.slot, self.root / ("event-" + "a" * 32 + ".json")):
+            with self.subTest(path=path.name):
+                session.atomic_json(path, dict(event, nested=[{"value": -(10**400)}], playback=self.started))
+                self.assertEqual(session.status(self.root), event)
+                self.assertEqual(session.status(self.root)["status"], "idle")
+
+    def test_failed_output_keeps_the_original_record_until_retry(self) -> None:
+        event = dict(self.first, after_start="keep_open")
+        path = self.publish("a", dict(event, extra="ignored"))
+        original = path.read_bytes()
+        with patch.object(sys, "stdin", io.StringIO("{}")), patch.object(sys, "stdout", BrokenOutput()):
+            with self.assertRaises(BrokenPipeError):
+                application.main(["status", "--state-dir", str(self.root), "--bundle-root", str(ROOT)])
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(session.status(self.root), event)
+        self.assertFalse(path.exists())
+
+    def test_interrupted_open_preserves_extra_fields_on_disk_until_delivery(self) -> None:
+        path = self.publish("b", dict(self.second, ignored=10**400))
+        original = path.read_bytes()
+        session.atomic_json(self.root / "session.json", {"identity": "b" * 32})
+        request: dict[str, object] = {"files": [str(self.movie)]}
+        with patch.object(session, "connect_player", return_value=Disconnected()):
+            with (patch.object(sys, "stdin", io.StringIO(json.dumps(request))), patch.object(sys, "stdout", BrokenOutput()),
+                  self.assertRaises(BrokenPipeError)):
+                application.main(["open", "--state-dir", str(self.root), "--bundle-root", str(ROOT)])
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(application.dispatch("open", request, self.root, ROOT), self.second)
+        self.assertEqual(session.status(self.root)["status"], "idle")
+
+    def test_invalid_after_start_does_not_block_the_next_failure(self) -> None:
+        for value in (10**400, "unknown", None):
+            with self.subTest(value=value):
+                invalid = self.publish("a", dict(self.first, after_start=value))
+                os.utime(invalid, (1, 1))
+                self.publish("b", self.second)
+                self.assertEqual(session.status(self.root), self.second)
+                self.assertTrue(invalid.exists())
+
     def test_failed_output_retains_failure_for_next_client(self) -> None:
         self.publish("b", self.second)
         with patch.object(sys, "stdin", io.StringIO("{}")), patch.object(sys, "stdout", BrokenOutput()):

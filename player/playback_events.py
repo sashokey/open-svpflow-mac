@@ -49,6 +49,11 @@ def _entries(directory: Path) -> list[tuple[_Version, Path]]:
     return sorted(entries, key=order)
 
 
+def _failure_fields(event: dict[str, object]) -> dict[str, object]:
+    fields = ("ok", "status", "failure_id", "message", "file_title", "rate_error", "after_start")
+    return {key: event[key] for key in fields if key in event}
+
+
 def _validated(path: Path, event: dict[str, object]) -> dict[str, object] | None:
     try:
         json.dumps(event, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -63,6 +68,8 @@ def _validated(path: Path, event: dict[str, object]) -> dict[str, object] | None
         return None
     if "rate_error" in event and type(event["rate_error"]) is not bool:
         return None
+    if "after_start" in event and event["after_start"] not in ("quit_app", "menu_bar", "keep_open"):
+        return None
     if path.name.startswith("event-"):
         owner, _, attempt = identifier.rpartition("-")
         if owner != path.stem.removeprefix("event-") or not re.fullmatch("[0-9]{1,10}", attempt):
@@ -72,7 +79,8 @@ def _validated(path: Path, event: dict[str, object]) -> dict[str, object] | None
 
 def _read(path: Path, read: Callable[[Path], dict[str, object]]) -> dict[str, object] | None:
     try:
-        return _validated(path, read(path))
+        event = _validated(path, read(path))
+        return _failure_fields(event) if event is not None else None
     except (OSError, ValueError, RecursionError):
         return None
 
@@ -158,7 +166,7 @@ def _prepare(path: Path, read: Callable[[Path], dict[str, object]], write: Calla
         identifier = saved.get("failure_id")
         if type(identifier) is str and re.fullmatch("[0-9a-f]{32}-[0-9]{1,10}", identifier) and identifier != live["failure_id"]:
             return "skip"
-        if saved != live or _validated(path, saved) is None:
+        if _validated(path, saved) is None or _failure_fields(saved) != live:
             if _version(path) != version:
                 return "preserve"
             write(path, live)
@@ -180,9 +188,8 @@ def delivery(directory: Path, read: Callable[[Path], dict[str, object]], result:
             yield {"ok": True, "status": "idle"}
             return
         path = directory / ("event-" + current + ".json")
-        fields = ("ok", "status", "failure_id", "message", "file_title", "rate_error", "after_start")
-        live = _validated(path, {key: result[key] for key in fields if key in result})
-        if live is None or live.get("after_start", "quit_app") not in ("quit_app", "menu_bar", "keep_open"):
+        live = _validated(path, _failure_fields(result))
+        if live is None:
             yield {"ok": True, "status": "idle"}
             return
         if result.get("recorded") is not True:
