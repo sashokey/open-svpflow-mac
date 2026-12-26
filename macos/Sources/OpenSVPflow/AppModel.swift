@@ -284,15 +284,17 @@ final class AppModel {
         if action != "cancel" {
             guard await flushSettings(), closeTask == nil else { return nil }
         }
-        if action != "auto" { pendingAsk = nil }
+        if action == "cancel" { pendingAsk = nil }
         do {
             var request: [String: JSONValue] = ["action": .string(action)]
             if let askID { request["ask_id"] = .string(askID) }
             else if action != "cancel" { request["files"] = .array(files.map(JSONValue.string)) }
             let result = try await client.call("open", request: .object(request), timeout: 60)
+            if action != "auto" { pendingAsk = nil }
             receivePreviousFailure(result)
             return result
         } catch let failure as PlaybackFailure {
+            pendingAsk = nil
             presentInterpolationFailure(failure)
         } catch { present(error.localizedDescription) }
         return nil

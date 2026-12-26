@@ -7,6 +7,7 @@ import zipfile
 PAYLOAD = (
     "player/playback.lua",
     "player/playback_quality.lua",
+    "player/playlist.lua",
     "player/launch.py",
     "player/graph.vpy",
     "player/settings.json",

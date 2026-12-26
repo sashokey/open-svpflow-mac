@@ -139,6 +139,7 @@ def lua_playback_contract(resources: Path, directory: Path, files: list[Path]) -
     subtitle.touch()
     config = {
         "state": str(scratch), "runtime": str(scratch), "identity": "isolated-probe",
+        "playlist": str(resources / "player/playlist.lua"),
         "quality": str(resources / "player/playback_quality.lua"), "module": str(resources / "player/playback.lua"),
         "graph": str(resources / "player/graph.vpy"), "plugins": str(resources.parent / "Frameworks"),
         "normalizer": "fixture", "defaults": INTERPOLATION_DEFAULTS,

@@ -223,6 +223,8 @@
 "mpv concurrent frames" = "Fotogramas simultáneos de mpv";
 "mpv could not decode or process the selected movie" = "mpv no ha podido decodificar o procesar la película seleccionada";
 "mpv could not execute the required Lua playback hooks." = "mpv no ha podido ejecutar los enlaces de reproducción de Lua necesarios.";
+"mpv could not open the selected movie." = "mpv no ha podido abrir la película seleccionada.";
+"mpv could not restore the playlist. Check the queue before retrying." = "mpv no ha podido restaurar la lista de reproducción. Comprueba la cola antes de volver a intentarlo.";
 "mpv could not verify Lua playback hooks: %@" = "mpv no ha podido comprobar los enlaces de reproducción de Lua: %@";
 "mpv did not answer in time" = "mpv no ha respondido a tiempo";
 "mpv did not create its local control channel" = "mpv no ha creado su canal de control local";

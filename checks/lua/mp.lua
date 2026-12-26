@@ -46,7 +46,7 @@
 ---@field get_property_native (fun(name: 'vf', default: table): PlayerFilter[])|(fun(name: 'vf'): PlayerFilter[]?)|(fun(name: 'track-list', default: table): PlayerTrack[])|(fun(name: 'options/sub-auto-exts', default: table): string|string[])|(fun(name: 'video-out-params'|'video-target-params'|'osd-dimensions', default: table): PlayerGeometry)|(fun(name: 'video-out-params'|'video-dec-params'): PlayerGeometry?)
 ---@field set_property fun(name: string, value: string): boolean?
 ---@field set_property_native fun(name: string, value: boolean|table): boolean?
----@field commandv fun(command: string, ...: string|number)
+---@field commandv fun(command: string, ...: string|number): boolean?, string?
 ---@field command_native fun(command: string[]): LoadResult?, string?
 ---@field command_native_async fun(command: {name: string, playback_only: boolean, detach: boolean, args: string[]}, callback: fun())
 ---@field register_event fun(name: string, callback: fun(event: PlayerEvent))

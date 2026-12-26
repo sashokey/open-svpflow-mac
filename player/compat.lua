@@ -415,6 +415,7 @@ end
 ---@field runtime string
 ---@field state string
 ---@field quality string
+---@field playlist string
 ---@field plugins string
 ---@field graph string
 ---@field normalizer string
@@ -435,6 +436,7 @@ if session_config then
     local config = {
         identity = session_string(data.identity), runtime = session_string(data.runtime),
         state = session_string(data.state), quality = session_string(data.quality),
+        playlist = session_string(data.playlist),
         plugins = session_string(data.plugins), graph = session_string(data.graph),
         normalizer = session_string(data.normalizer), defaults = data.defaults,
     }

@@ -30,6 +30,7 @@ local function read_config()
     end
     return {
         state = text("state"), runtime = text("runtime"), identity = text("identity"),
+        playlist = text("playlist"),
         quality = text("quality"), module = text("module"), graph = text("graph"),
         plugins = text("plugins"), normalizer = text("normalizer"), defaults = defaults,
         first = text("first"), second = text("second"), subtitle = text("subtitle"),
@@ -62,6 +63,8 @@ end
 ---@field ["video-out-params"] PlayerGeometry
 ---@field ["options/sub-auto-exts"] string[]
 ---@field ["playlist-count"] integer
+---@field ["playlist-pos"]? integer
+---@field ["playlist-playing-pos"]? integer
 ---@field ["options/framedrop"]? string
 ---@field ["frame-drop-count"]? integer
 ---@field ["media-title"]? string
@@ -90,6 +93,13 @@ end
 ---@field observers QueueProbeObservers
 ---@field messages table<string, fun(payload:string)>
 ---@field commands (string|number)[][]
+---@field entries {id:integer, path:string}[]
+---@field reject? string
+---@field reject_remove? boolean
+---@field reject_play? boolean
+---@field reorder? boolean
+---@field omit_id? string
+---@field unknown_count? boolean
 ---@field sample? fun()
 ---@field clock number
 
@@ -98,7 +108,7 @@ local function start_queue(config)
     ---@type QueueProbe
     local probe = {
         properties = {["video-out-params"] = {w = 320}, ["options/sub-auto-exts"] = {"srt"}, ["playlist-count"] = 0},
-        events = {}, hooks = {}, observers = {}, messages = {}, commands = {}, clock = 0,
+        events = {}, hooks = {}, observers = {}, messages = {}, commands = {}, entries = {}, clock = 0,
     }
     local properties, commands = probe.properties, probe.commands
     local fake = {}
@@ -107,6 +117,15 @@ local function start_queue(config)
     ---@param fallback? QueueProbeValue
     ---@return QueueProbeValue?
     function fake.get_property(name, fallback)
+        if name == "playlist-count" and probe.unknown_count then
+            probe.unknown_count = false
+            return fallback
+        end
+        local position = tonumber(name:match("^playlist/(%d+)/id$"))
+        if position then
+            local entry = probe.entries[position + 1]
+            return entry and entry.id or fallback
+        end
         local value = properties[name]
         if value == nil then return fallback end
         return value
@@ -138,17 +157,50 @@ local function start_queue(config)
     function fake.add_periodic_timer(_, callback) probe.sample = callback end
     function fake.add_timeout() end
     function fake.get_time() return probe.clock end
+    ---@param name string
     ---@param ... string|number
-    function fake.commandv(...) commands[#commands + 1] = {...}; return true end
+    function fake.commandv(name, ...)
+        commands[#commands + 1] = {name, ...}
+        local path, mode = ...
+        if name == "loadfile" then
+            if type(path) ~= "string" or path == probe.reject then
+                if probe.reorder then
+                    probe.entries[1], probe.entries[2] = probe.entries[2], probe.entries[1]
+                    properties["playlist-pos"] = 1
+                end
+                return nil, "rejected"
+            end
+            if mode == "replace" then probe.entries = {} end
+            probe.entries[#probe.entries + 1] = {id = #commands, path = path}
+            properties["playlist-count"] = #probe.entries
+            if mode == "replace" or mode == "append+play" then
+                properties.path = path
+                properties["playlist-pos"] = #probe.entries - 1
+            end
+        elseif name == "playlist-remove" then
+            if probe.reject_remove then return nil, "remove failed" end
+            local index = math.floor(assert(tonumber(path)))
+            assert(index == path)
+            table.remove(probe.entries, index + 1)
+            properties["playlist-count"] = #probe.entries
+            local current = properties["playlist-pos"]
+            if current and current > index then properties["playlist-pos"] = current - 1 end
+            local playing = properties["playlist-playing-pos"]
+            if playing and playing > index then properties["playlist-playing-pos"] = playing - 1 end
+        elseif name == "playlist-play-index" then
+            if probe.reject_play then return nil, "play failed" end
+            local index = math.floor(assert(tonumber(path)))
+            assert(index == path)
+            properties["playlist-pos"] = index
+            properties.path = probe.entries[index + 1].path
+        end
+        return true, nil
+    end
     ---@param command string[]
     function fake.command_native(command)
-        fake.commandv(unpack(command))
-        if command[3] == "replace" then
-            properties.path = command[2]
-            properties["playlist-count"] = 1
-        else
-            properties["playlist-count"] = properties["playlist-count"] + 1
-        end
+        local ok, err = fake.commandv(unpack(command))
+        if not ok then return nil, err end
+        if command[2] == probe.omit_id then return {} end
         return {playlist_entry_id = #commands}
     end
 
@@ -304,9 +356,225 @@ local function exercise_queue(config)
     end
 end
 
+---@param config PlaybackProbe
+local function exercise_batch(config)
+    local probe = start_queue(config)
+    local send = assert(probe.messages["open-svpflow-open"])
+    local properties = probe.properties
+    local function submit(id, action, files, ask_id)
+        send(assert(utils.format_json({id = id, action = action, files = files, ask_id = ask_id})))
+    end
+    local function rejected(id)
+        local reply = assert(properties["user-data/open-svpflow/reply"])
+        assert(reply.id == id and not reply.result.ok and reply.result.status == "error",
+            "Rejected batch was acknowledged as queued or started")
+    end
+    submit("seed", "replace", {config.first})
+    local original = probe.entries[1].id
+    probe.reject = config.second
+    submit("partial", "append", {config.first, config.second, config.first})
+    rejected("partial")
+    assert(#probe.entries == 1 and probe.entries[1].id == original, "Partial append changed the original queue")
+    assert(probe.commands[4][1] == "playlist-remove" and #probe.commands == 4, "Attempted an unaccepted suffix")
+    submit("replacement", "replace", {config.first, config.second})
+    rejected("replacement")
+    assert(#probe.entries == 1 and probe.entries[1].id == original, "Partial replacement lost the playing file")
+    probe.reject = nil
+    submit("retry", "append", {config.first, config.second, config.first})
+    local reply = assert(properties["user-data/open-svpflow/reply"])
+    assert(reply.id == "retry" and reply.result.status == "queued")
+    assert(#probe.entries == 4 and probe.entries[1].id == original)
+    assert(probe.entries[2].path == config.first and probe.entries[3].path == config.second
+        and probe.entries[4].path == config.first, "Retry duplicated or reordered files")
+    probe.reject_play = true
+    submit("start-failed", "replace", {config.second, config.first})
+    rejected("start-failed")
+    assert(#probe.entries == 4 and probe.entries[1].id == original)
+end
+
+---@param config PlaybackProbe
+local function exercise_drop_errors(config)
+    for _, scenario in ipairs({"rejected", "invalid", "rollback", "reordered"}) do
+        local probe = start_queue(config)
+        local properties = probe.properties
+        properties["playlist-count"] = 1
+        properties["playlist-pos"] = 0
+        properties.path = config.first
+        probe.entries[1] = {id = 42, path = config.first}
+        probe.reject = config.second
+        probe.reject_remove = scenario == "rollback"
+        probe.reorder = scenario == "reordered"
+        local dropped = assert(probe.observers["dropped-files"])
+        local target = scenario == "invalid" and config.runtime .. "/absent.mkv" or config.second
+        dropped("dropped-files", {time = 1, files = {config.first, target}})
+        local last = assert(probe.commands[#probe.commands])
+        assert(last[1] == "show-text" and type(last[2]) == "string" and last[2] ~= "",
+            "Dropped batch did not report a nonfatal error: " .. scenario)
+        for _, command in ipairs(probe.commands) do
+            assert(command[1] ~= "quit" and command[1] ~= "playlist-play-index")
+            if scenario == "reordered" then assert(command[1] ~= "playlist-remove") end
+        end
+        local playing = assert(properties["playlist-pos"])
+        assert(probe.entries[playing + 1].id == 42 and properties.path == config.first)
+        if scenario == "rejected" or scenario == "invalid" then
+            assert(#probe.entries == 1, "Dropped batch left a duplicate")
+        else
+            assert(#probe.entries == 2, "An unsuccessful rollback silently discarded an entry")
+            probe.reject = nil
+            probe.reject_remove = false
+            probe.reorder = false
+            dropped("dropped-files", {time = 2, files = {config.first, target}})
+            assert(#probe.entries == 3 and probe.entries[1].id == 42
+                and probe.entries[2].path == config.first and probe.entries[3].path == target,
+                "A retry after interrupted rollback duplicated a staged file")
+        end
+    end
+end
+
+---@param config PlaybackProbe
+local function exercise_interrupted_cleanup(config)
+    local probe = start_queue(config)
+    local properties = probe.properties
+    local send = assert(probe.messages["open-svpflow-open"])
+    local function submit(id, action, files, status)
+        send(assert(utils.format_json({id = id, action = action, files = files})))
+        local reply = assert(properties["user-data/open-svpflow/reply"])
+        assert(reply.id == id and reply.result.status == status and reply.result.ok == (status ~= "error"),
+            "Unexpected response for " .. id)
+    end
+    properties["playlist-count"] = 1
+    properties["playlist-pos"] = 0
+    properties.path = config.first
+    probe.entries[1] = {id = 42, path = config.first}
+    local batch = {config.first, config.second}
+    probe.unknown_count = true
+    submit("unknown playlist", "append", {config.second}, "error")
+    assert(#probe.entries == 1 and probe.entries[1].id == 42 and #probe.commands == 0,
+        "A missing playlist count must not turn append into replace")
+    probe.reject = config.second
+    probe.reject_remove = true
+    submit("first failure", "append", batch, "error")
+    local staged = probe.entries[2].id
+    submit("other batch", "append", {config.first, config.first, config.second}, "error")
+    assert(#probe.entries == 2 and probe.entries[2].id == staged, "A new batch displaced unfinished cleanup")
+    probe.reject_remove = false
+    probe.reject = nil
+    probe.unknown_count = true
+    submit("unknown cleanup state", "append", batch, "error")
+    assert(#probe.entries == 2 and probe.entries[2].id == staged, "Missing count silently discarded cleanup")
+    properties["playlist-pos"] = 1
+    submit("playing", "append", batch, "error")
+    assert(#probe.entries == 2 and probe.entries[2].id == staged, "Cleanup removed the currently playing item")
+    properties["playlist-pos"] = 0
+    properties["playlist-playing-pos"] = 1
+    submit("still playing", "append", batch, "error")
+    assert(#probe.entries == 2 and probe.entries[2].id == staged, "Cleanup removed a playing file during a switch")
+    properties["playlist-playing-pos"] = 0
+    submit("clean retry", "append", batch, "queued")
+    assert(#probe.entries == 3 and probe.entries[1].id == 42 and probe.entries[2].id ~= staged)
+    probe.reject_remove = true
+    send(assert(utils.format_json({id = "late failure", action = "replace", files = {config.second, config.first}})))
+    local playing = assert(properties["playlist-pos"])
+    local active_id = probe.entries[playing + 1].id
+    assert(playing == 3 and properties.path == config.second)
+    assert(probe.commands[#probe.commands][1] == "playlist-play-index", "Cleaned up the old playlist before playback started")
+    assert(assert(properties["user-data/open-svpflow/reply"]).id == "clean retry")
+    properties["playlist-playing-pos"] = playing
+    probe.events["start-file"]({playlist_entry_id = active_id})
+    probe.hooks.on_load()
+    local report = assert(io.open(config.runtime .. "/graph-1.json", "w"))
+    report:write('{"target_fps":48}')
+    report:close()
+    probe.events["playback-restart"]()
+    local failure = assert(properties["user-data/open-svpflow/reply"])
+    assert(failure.id == "late failure" and not failure.result.ok and failure.result.status == "error")
+    submit("blocked", "append", batch, "error")
+    assert(#probe.entries == 5 and probe.entries[playing + 1].id == active_id)
+    probe.reject_remove = false
+    submit("after cleanup", "append", {config.first}, "queued")
+    assert(#probe.entries == 3 and probe.entries[1].id == active_id and properties["playlist-pos"] == 0,
+        "Replacement cleanup removed a new file or kept old records")
+end
+
+---@param config PlaybackProbe
+local function exercise_answer_cleanup(config)
+    local settings = assert(io.open(config.state .. "/settings.json", "w"))
+    settings:write('{"schema":2,"preferences":{"new_files":"ask"}}')
+    settings:close()
+    local probe = start_queue(config)
+    local properties = probe.properties
+    local send = assert(probe.messages["open-svpflow-open"])
+    local function result() return assert(properties["user-data/open-svpflow/reply"]).result end
+    properties["playlist-count"] = 1
+    properties["playlist-pos"] = 0
+    properties["playlist-playing-pos"] = 0
+    probe.entries[1] = {id = 42, path = config.first}
+    probe.unknown_count = true
+    send(assert(utils.format_json({id = "missing count", action = "auto", files = {config.first}})))
+    assert(not result().ok and #probe.commands == 0, "A missing playlist count bypassed the question")
+    send(assert(utils.format_json({id = "offer", action = "auto", files = {config.first, config.second}})))
+    local question = result()
+    assert(question.ok and question.status == "ask")
+    local key = assert(question.ask_id)
+    local function answer(id)
+        send(assert(utils.format_json({id = id, action = "replace", files = {}, ask_id = key})))
+    end
+    probe.reject_remove = true
+    answer("accepted")
+    local first, second = probe.entries[2].id, probe.entries[3].id
+    properties["playlist-playing-pos"] = 1
+    probe.events["start-file"]({playlist_entry_id = first})
+    probe.hooks.on_load()
+    local report = assert(io.open(config.runtime .. "/graph-1.json", "w"))
+    report:write('{"target_fps":48}')
+    report:close()
+    probe.events["playback-restart"]()
+    assert(not result().ok and #probe.entries == 3)
+    answer("blocked retry")
+    assert(not result().ok and #probe.entries == 3, "An accepted answer hid unfinished cleanup")
+    probe.reject_remove = false
+    local before = #probe.commands
+    send(assert(utils.format_json({id = "foreign", action = "replace", files = {}, ask_id = "unrelated"})))
+    assert(#probe.commands == before and #probe.entries == 3, "A foreign answer changed the playlist")
+    answer("complete retry")
+    assert(result().ok and #probe.entries == 2 and probe.entries[1].id == first and probe.entries[2].id == second,
+        "Retry must finish cleanup without loading the same files again")
+    answer("stale retry")
+    assert(#probe.entries == 2 and probe.entries[1].id == first and probe.entries[2].id == second)
+    assert(os.remove(config.state .. "/settings.json"))
+end
+
+---@param config PlaybackProbe
+local function exercise_missing_id(config)
+    for _, files in ipairs({{config.first, config.second}, {config.second}}) do
+        local probe = start_queue(config)
+        local properties = probe.properties
+        local send = assert(probe.messages["open-svpflow-open"])
+        properties["playlist-count"] = 1
+        properties["playlist-pos"] = 0
+        probe.entries[1] = {id = 42, path = config.first}
+        probe.omit_id = config.second
+        local function submit(id)
+            send(assert(utils.format_json({id = id, action = "append", files = files})))
+            local reply = assert(properties["user-data/open-svpflow/reply"])
+            assert(reply.id == id and not reply.result.ok, "Accepted an unidentifiable playlist edit")
+        end
+        submit("missing")
+        probe.omit_id = nil
+        submit("retry")
+        assert(#probe.entries == 2 and probe.entries[1].id == 42 and probe.entries[2].path == config.second,
+            "An ambiguous load duplicated a file or removed a foreign entry")
+    end
+end
+
 local ok, failure = pcall(function()
     local config = read_config()
     exercise_quality(config)
+    exercise_drop_errors(config)
+    exercise_interrupted_cleanup(config)
+    exercise_answer_cleanup(config)
+    exercise_missing_id(config)
+    exercise_batch(config)
     exercise_queue(config)
     local probe = start_queue(config)
     probe.events["end-file"]({reason = "error"})

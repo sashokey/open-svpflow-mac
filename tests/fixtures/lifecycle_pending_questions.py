@@ -18,6 +18,12 @@ if command == "settings-save":
         respond({"ok": False, "message": "Invalid target frame rate"})
 else:
     if command == "open" and pending and value.get("ask_id") == pending[0]:
+        rejection = state / "reject-once"
+        if rejection.is_file():
+            message = rejection.read_text()
+            rejection.unlink()
+            respond({"ok": False, "status": "error", "message": message})
+            raise SystemExit(1)
         with answers.open("a") as stream:
             stream.write(text(value["action"]) + ":" + pending.pop(0) + "\n")
     if pending:

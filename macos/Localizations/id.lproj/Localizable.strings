@@ -223,6 +223,8 @@
 "mpv concurrent frames" = "Bingkai yang diproses serentak oleh mpv";
 "mpv could not decode or process the selected movie" = "mpv tidak dapat mendekode atau memproses film yang dipilih";
 "mpv could not execute the required Lua playback hooks." = "mpv tidak dapat menjalankan kait pemutaran Lua yang diperlukan.";
+"mpv could not open the selected movie." = "mpv tidak dapat membuka film yang dipilih.";
+"mpv could not restore the playlist. Check the queue before retrying." = "mpv tidak dapat memulihkan daftar putar. Periksa antrean sebelum mencoba lagi.";
 "mpv could not verify Lua playback hooks: %@" = "mpv tidak dapat memverifikasi kait pemutaran Lua: %@";
 "mpv did not answer in time" = "mpv tidak menjawab dalam batas waktu";
 "mpv did not create its local control channel" = "mpv tidak dapat membuat kanal kontrol lokalnya";

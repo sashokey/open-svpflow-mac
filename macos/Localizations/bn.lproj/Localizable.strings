@@ -223,6 +223,8 @@
 "mpv concurrent frames" = "mpv-এর একযোগে প্রসেস করা ফ্রেম";
 "mpv could not decode or process the selected movie" = "mpv বাছাই করা সিনেমাটি ডিকোড বা প্রসেস করতে পারেনি";
 "mpv could not execute the required Lua playback hooks." = "mpv প্রয়োজনীয় Lua প্লেব্যাক হুকগুলি চালাতে পারেনি।";
+"mpv could not open the selected movie." = "mpv বাছাই করা সিনেমাটি খুলতে পারেনি।";
+"mpv could not restore the playlist. Check the queue before retrying." = "mpv প্লেলিস্ট ফিরিয়ে আনতে পারেনি। আবার চেষ্টা করার আগে কিউ দেখুন।";
 "mpv could not verify Lua playback hooks: %@" = "mpv-এর Lua প্লেব্যাক হুকগুলি যাচাই করা যায়নি: %@";
 "mpv did not answer in time" = "mpv সময়মতো সাড়া দেয়নি";
 "mpv did not create its local control channel" = "mpv-এর লোকাল কন্ট্রোল চ্যানেল তৈরি হয়নি";

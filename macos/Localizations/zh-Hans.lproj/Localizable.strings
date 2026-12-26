@@ -223,6 +223,8 @@
 "mpv concurrent frames" = "mpv 并发帧数";
 "mpv could not decode or process the selected movie" = "mpv 无法解码或处理所选影片";
 "mpv could not execute the required Lua playback hooks." = "mpv 未能执行所需的 Lua 播放钩子。";
+"mpv could not open the selected movie." = "mpv 无法打开所选影片。";
+"mpv could not restore the playlist. Check the queue before retrying." = "mpv 无法恢复播放列表。请检查队列后再试。";
 "mpv could not verify Lua playback hooks: %@" = "mpv 未能验证 Lua 播放钩子：%@";
 "mpv did not answer in time" = "mpv 未及时响应";
 "mpv did not create its local control channel" = "mpv 未能创建本地控制通道";

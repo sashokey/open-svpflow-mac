@@ -13,6 +13,7 @@ local buffer_options = {
 ---@field runtime string
 ---@field identity string
 ---@field quality string
+---@field playlist string
 ---@field graph string
 ---@field plugins string
 ---@field normalizer string
@@ -250,6 +251,10 @@ end
 ---@return PlaybackSession
 local function start_session(config, viewport_active)
     local quality = load_quality(config.quality)
+    ---@module 'player.playlist'
+    local playlist = assert(loadfile(config.playlist))()
+    assert(type(playlist) == "table" and type(playlist.enqueue) == "function" and type(playlist.finish) == "function"
+        and type(playlist.count) == "function" and type(playlist.rejected) == "string", "Invalid playlist module")
     local played, failed = false, false
     local attempt, ask_sequence = 0, 0
     ---@type integer?
@@ -336,6 +341,16 @@ local function start_session(config, viewport_active)
     ---@param value PlaybackSnapshot|PlaybackError
     local function reply(id, value)
         if id then mp.set_property_native(property .. "reply", {id = id, result = value}) end
+    end
+
+    ---@param id string?
+    ---@param message string
+    local function reject_files(id, message)
+        if id then
+            reply(id, {ok = false, status = "error", message = message})
+        else
+            mp.commandv("show-text", message)
+        end
     end
 
     local function notify_launcher()
@@ -478,7 +493,9 @@ local function start_session(config, viewport_active)
         played = true
         sample_target(target)
         if start_request and (start_request.entry == nil or start_request.entry == loading_entry) then
-            reply(start_request.id, snapshot("started"))
+            local problem = playlist.finish()
+            if problem then reject_files(start_request.id, problem)
+            else reply(start_request.id, snapshot("started")) end
             start_request = nil
         end
         while not failed and not start_request and #queued_drops > 0 do
@@ -499,6 +516,8 @@ local function start_session(config, viewport_active)
         local pending = pending_asks[1]
         if ask_id then
             if not pending or pending.id ~= ask_id then
+                local problem = playlist.finish(ask_id)
+                if problem then reject_files(id, problem); return end
                 local result = snapshot()
                 result.stale_ask = true
                 reply(id, result)
@@ -517,14 +536,14 @@ local function start_session(config, viewport_active)
         if #files == 0 then reply(id, {ok = false, status = "error", message = "Choose at least one movie"}); return end
         local settings, reason = inspect_settings()
         if not settings then
-            local message = assert(reason)
-            if id then reply(id, {ok = false, status = "error", message = message}) else fail(message) end
+            reject_files(id, assert(reason))
             return
         end
         after_start = settings.after_start
         local selected = action == "auto" and settings.new_files or action
-        local has_playlist = mp.get_property_number("playlist-count", 0) > 0
-        if has_playlist and selected == "ask" then
+        local count = selected == "ask" and playlist.count()
+        if selected == "ask" and not count then reject_files(id, playlist.rejected); return end
+        if count and count > 0 then
             ask_sequence = ask_sequence + 1
             pending_asks[#pending_asks + 1] = {files = files, id = config.identity .. "-" .. ask_sequence}
             publish()
@@ -533,17 +552,15 @@ local function start_session(config, viewport_active)
             return
         end
         local acknowledges = pending and (ask_id or action ~= "auto" and same_values(pending.files, files))
-        if acknowledges then
-            table.remove(pending_asks, 1)
+        local resume = acknowledges and mp.get_property_bool("idle-active", false) or false
+        local entry, starts, err = playlist.enqueue(files, selected == "replace", resume, ask_id)
+        if not entry then
+            reject_files(id, assert(err))
+            return
         end
-        local replace = not has_playlist or selected == "replace"
-        local starts = replace or acknowledges and mp.get_property_bool("idle-active", false)
-        local mode = replace and "replace" or starts and "append-play" or "append"
-        local loaded, err = mp.command_native({"loadfile", files[1], mode})
-        if err then fail("mpv could not open the selected movie."); return end
-        for index = 2, #files do mp.commandv("loadfile", files[index], "append") end
+        if acknowledges then table.remove(pending_asks, 1) end
         if starts then
-            start_request = {id = id, entry = type(loaded) == "table" and loaded.playlist_entry_id or nil}
+            start_request = {id = id, entry = entry}
         else
             reply(id, snapshot("queued"))
         end
@@ -571,7 +588,7 @@ local function start_session(config, viewport_active)
             else
                 local info = utils.file_info(path)
                 if path == "" or path:find("%c") or not info or not info.is_file then
-                    fail("A readable local movie file is required: " .. path)
+                    reject_files(nil, "A readable local movie file is required: " .. video_title(path))
                     return
                 end
                 videos[#videos + 1] = path

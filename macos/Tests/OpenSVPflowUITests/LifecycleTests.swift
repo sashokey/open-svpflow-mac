@@ -142,6 +142,41 @@ private func installBackend(_ name: String, in player: URL) throws {
     #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
 }
 
+@Test(arguments: ["append", "replace", "close"])
+@MainActor func rejectedPlaylistChangeRestoresTheQuestionAfterTheAlert(action: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first"])
+    var effects = [PresentationEffect]()
+    model.performEffect = { effects.append($0) }
+    let message = "mpv could not open the selected movie."
+    try Data(message.utf8).write(to: fixture.state.appendingPathComponent("reject-once"))
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.resolveAsk(action == "close" ? "append" : action)
+    try await waitForOpenToFinish(model)
+    try #require(model.showError)
+    #expect(model.errorMessage == AppDiagnostic(message))
+    #expect(model.needsClosePreparation)
+    if action == "close" {
+        #expect(await model.prepareToClose())
+        #expect(try String(contentsOf: answers, encoding: .utf8) == "cancel:first\n")
+        return
+    }
+    await model.refreshStatus()
+    #expect(!model.showAsk)
+    #expect(model.needsClosePreparation)
+    #expect(effects.isEmpty)
+    model.showError = false
+    try #require(model.showAsk)
+    model.resolveAsk(action)
+    try await waitForOpenToFinish(model)
+    await model.refreshStatus()
+    #expect(!model.showError && !model.showAsk)
+    #expect(try String(contentsOf: answers, encoding: .utf8) == "\(action):first\n")
+    #expect(!effects.contains(.terminateGUI))
+}
+
 @MainActor private func waitForOpenToFinish(_ model: AppModel) async throws {
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
     while model.busy && ContinuousClock.now < deadline {

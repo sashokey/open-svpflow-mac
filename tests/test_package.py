@@ -38,6 +38,10 @@ class PackageTests(unittest.TestCase):
             sys.path.pop(0)
         description = describe_settings()
         labels = set(description["limitations"])
+        playlist = (root / "player/playlist.lua").read_text(encoding="utf-8")
+        errors = {match[1] for match in re.finditer(r'"(mpv could not [^"]+)"', playlist)}
+        self.assertEqual(len(errors), 2)
+        labels.update(errors)
         for field in description["fields"]:
             labels.add(field["label"])
             labels.update(option["label"] for option in field.get("options", []))
@@ -60,6 +64,8 @@ class PackageTests(unittest.TestCase):
                     self.assertEqual(key.count("%@"), value.count("%@"), key)
                 if locale != "en":
                     self.assertNotEqual(translations["Playback"], "Playback")
+                    for message in errors:
+                        self.assertNotEqual(translations[message], message)
 
     def test_distribution_contains_one_app_with_external_runtime_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -104,6 +110,7 @@ class PackageTests(unittest.TestCase):
                     self.assertNotIn(prefix + "Resources/" + name, names)
                 self.assertIn(prefix + "Resources/player/playback.lua", names)
                 self.assertIn(prefix + "Resources/player/playback_quality.lua", names)
+                self.assertIn(prefix + "Resources/player/playlist.lua", names)
                 self.assertFalse(any("docs/" in name or "__pycache__" in name for name in names))
                 self.assertFalse(any(name.endswith("/mpv") or name.endswith("/python3") or "libvsscript" in name for name in names))
                 self.assertFalse(any(name.startswith(prefix + "Helpers/") for name in names))

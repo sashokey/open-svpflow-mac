@@ -4,7 +4,7 @@ local host = require "mp"
 ---@param fields string
 ---@param reason string
 local function reject_session(compat, fields, reason)
-    local document = '{"identity":"test","runtime":"local","state":"state","quality":"quality.lua",'
+    local document = '{"identity":"test","runtime":"local","state":"state","quality":"quality.lua","playlist":"playlist.lua",'
         .. '"plugins":"plugins","graph":"graph.vpy","normalizer":"scale",' .. fields .. '}'
     ---@param name string
     local function getenv(name)

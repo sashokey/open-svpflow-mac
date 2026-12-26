@@ -599,6 +599,7 @@ def start_player(state_dir: Path, bundle_root: Path) -> MpvClient:
         application = gui_bundle(bundle_root)
         config: dict[str, object] = {
             "identity": identity, "runtime": str(directory), "state": str(state_dir),
+            "playlist": str(player / "playlist.lua"),
             "module": str(player / "playback.lua"), "quality": str(player / "playback_quality.lua"),
             "plugins": str(plugin_directory(bundle_root)), "graph": str(player / "graph.vpy"),
             "normalizer": input_video_graph(), "application": str(application) if application else None,
