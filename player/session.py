@@ -4,6 +4,7 @@ from collections.abc import Iterator, Mapping, Sequence
 import contextlib
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -113,6 +114,13 @@ def media_files(values: object) -> list[str]:
     return result
 
 
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("mpv did not answer in time")
+    return remaining
+
+
 class MpvClient:
     def __init__(self, address: str | Path, timeout: float = 5) -> None:
         self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -122,41 +130,94 @@ class MpvClient:
         except OSError:
             self.socket.close()
             raise
-        self.socket.settimeout(None)
+        self.socket.setblocking(False)
         self.pending: dict[int, queue.Queue[dict[str, object]]] = {}
         self.lock = threading.Lock()
+        self.writer = threading.Lock()
         self.sequence = 0
         self.closed = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
 
+    def _lines(self) -> Iterator[bytes]:
+        readable = select.poll()
+        readable.register(self.socket, select.POLLIN)
+        partial = b""
+        while not self.closed:
+            readable.poll()
+            try:
+                data = self.socket.recv(32768)
+            except BlockingIOError:
+                continue
+            if not data:
+                if partial:
+                    yield partial
+                return
+            lines = (partial + data).split(b"\n")
+            partial = lines.pop()
+            for line in lines:
+                if len(line) >= MAX_MESSAGE:
+                    return
+                yield line
+            if len(partial) > MAX_MESSAGE:
+                return
+
     def _read(self) -> None:
         try:
-            with self.socket.makefile("rb") as stream:
-                while True:
-                    line = stream.readline(MAX_MESSAGE + 1)
-                    if not line or len(line) > MAX_MESSAGE:
-                        break
-                    message: object = json.loads(line)
-                    value = require_object(message, "Invalid mpv response")
-                    identifier = value.get("request_id")
-                    if type(identifier) is not int:
-                        continue
-                    with self.lock:
-                        reply = self.pending.pop(identifier, None)
-                    if reply is not None:
-                        reply.put(value)
+            for line in self._lines():
+                message: object = json.loads(line)
+                value = require_object(message, "Invalid mpv response")
+                identifier = value.get("request_id")
+                if type(identifier) is not int:
+                    continue
+                with self.lock:
+                    reply = self.pending.pop(identifier, None)
+                if reply is not None:
+                    reply.put(value)
         except (OSError, ValueError):
             pass
         finally:
-            with self.lock:
-                self.closed = True
-                pending = list(self.pending.values())
-                self.pending.clear()
-            for waiting in pending:
-                waiting.put({"error": "mpv disconnected"})
+            self._disconnect()
+
+    def _disconnect(self) -> None:
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            pending = list(self.pending.values())
+            self.pending.clear()
+        with contextlib.suppress(OSError):
+            self.socket.shutdown(socket.SHUT_RDWR)
+        for waiting in pending:
+            waiting.put({"error": "mpv disconnected"})
+
+    def _send(self, encoded: bytes, deadline: float) -> None:
+        if not self.writer.acquire(timeout=_remaining(deadline)):
+            raise TimeoutError("mpv did not answer in time")
+        offset = 0
+        try:
+            if self.closed:
+                raise RuntimeError("mpv disconnected")
+            writable = select.poll()
+            writable.register(self.socket, select.POLLOUT)
+            data = memoryview(encoded)
+            while offset < len(data):
+                _remaining(deadline)
+                try:
+                    count = self.socket.send(data[offset:])
+                except BlockingIOError:
+                    writable.poll(math.ceil(_remaining(deadline) * 1000))
+                    continue
+                if not count:
+                    raise RuntimeError("mpv disconnected")
+                offset += count
+        finally:
+            if 0 < offset < len(encoded):
+                self._disconnect()
+            self.writer.release()
 
     def command(self, command: Sequence[str | int | float | bool], timeout: float = 5) -> object:
+        deadline = time.monotonic() + timeout
         reply: queue.Queue[dict[str, object]] = queue.Queue(maxsize=1)
         with self.lock:
             if self.closed:
@@ -164,19 +225,16 @@ class MpvClient:
             self.sequence += 1
             identifier = self.sequence
             self.pending[identifier] = reply
+        try:
             request = {"command": command, "request_id": identifier}
             encoded = (json.dumps(request, ensure_ascii=False) + "\n").encode()
-            try:
-                self.socket.sendall(encoded)
-            except OSError:
-                self.pending.pop(identifier, None)
-                raise
-        try:
-            result = reply.get(timeout=timeout)
+            self._send(encoded, deadline)
+            result = reply.get(timeout=_remaining(deadline))
         except queue.Empty as error:
+            raise TimeoutError("mpv did not answer in time") from error
+        finally:
             with self.lock:
                 self.pending.pop(identifier, None)
-            raise TimeoutError("mpv did not answer in time") from error
         if result.get("error") != "success":
             raise RuntimeError("mpv: " + str(result.get("error", "invalid response")))
         return result.get("data")
@@ -188,11 +246,11 @@ class MpvClient:
             return default
 
     def close(self) -> None:
-        with contextlib.suppress(OSError):
-            self.socket.shutdown(socket.SHUT_RDWR)
-        self.socket.close()
+        self._disconnect()
         if threading.current_thread() is not self.reader:
             self.reader.join(timeout=1)
+        with self.writer:
+            self.socket.close()
 
 
 def rpc(record: Mapping[str, object], command: str, payload: dict[str, object] | None = None,
