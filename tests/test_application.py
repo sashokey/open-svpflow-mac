@@ -80,6 +80,7 @@ class ApplicationTests(unittest.TestCase):
 
         class Player:
             closed = False
+            identity = None
 
             def command(self, command: list[str], timeout: float) -> None:
                 raw: object = json.loads(command[2])
@@ -108,6 +109,7 @@ class ApplicationTests(unittest.TestCase):
     def test_cancel_answers_idle_when_the_player_exits_without_replying(self) -> None:
         class Player:
             closed = False
+            identity = None
 
             def command(self, command: list[str], timeout: float) -> None:
                 self.closed = True

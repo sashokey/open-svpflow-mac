@@ -135,6 +135,7 @@ class MpvClient:
         self.lock = threading.Lock()
         self.writer = threading.Lock()
         self.sequence = 0
+        self.identity: str | None = None
         self.closed = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -308,11 +309,14 @@ PLAYER_PROPERTY = "user-data/open-svpflow/"
 
 
 @contextlib.contextmanager
-def locked(state_dir: Path, name: str) -> Iterator[None]:
+def locked(state_dir: Path, name: str) -> Iterator[int]:
     descriptor = os.open(state_dir / name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(descriptor, "r+") as guard:
+    with os.fdopen(descriptor, "r+b") as guard:
+        info = os.fstat(guard.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("Invalid application state file")
         fcntl.flock(guard, fcntl.LOCK_EX)
-        yield
+        yield guard.fileno()
 
 
 def saved_session(state_dir: Path) -> dict[str, object]:
@@ -350,9 +354,10 @@ def connect_player(record: Mapping[str, object]) -> MpvClient | None:
             return None
         client = MpvClient(socket_path, timeout=1)
         identity = client.command(["get_property", PLAYER_PROPERTY + "identity"], timeout=1)
-        if identity == record["identity"]:
+        if type(identity) is str and identity == record["identity"]:
             pid = client.command(["get_property", "pid"], timeout=1)
             if _matching_pid(pid, record.get("pid", pid)):
+                client.identity = identity
                 return client
     except TimeoutError as error:
         if client is not None:
@@ -394,13 +399,14 @@ def _playback_status(value: object) -> dict[str, object]:
 
 
 def _deliver(state_dir: Path, result: dict[str, object], output: contextlib.ExitStack | None, *,
-             idle: bool = False) -> dict[str, object]:
+             sender: object = None, idle: bool = False) -> dict[str, object]:
     from playback_events import delivery
     with contextlib.ExitStack() as immediate:
         receipt = immediate if output is None else output
-        receipt.enter_context(locked(state_dir, "events.lock"))
-        current = saved_session(state_dir).get("identity")
-        return receipt.enter_context(delivery(state_dir, read_json, result, current=current, idle=idle))
+        guard = receipt.enter_context(locked(state_dir, "events.lock"))
+        current = sender if "failure_id" in result else saved_session(state_dir).get("identity")
+        return receipt.enter_context(delivery(state_dir, read_json, result, current=current, idle=idle,
+                                              write=atomic_json, guard=guard, limit=MAX_MESSAGE))
 
 
 def check_startup_reservation(record: Mapping[str, object]) -> None:
@@ -425,7 +431,7 @@ def status(state_dir: str | Path, *, output: contextlib.ExitStack | None = None)
             check_startup_reservation(record)
             clear_stale_player(state_dir, record)
             result = {"ok": True, "status": "idle"}
-    return _deliver(state_dir, result, output, idle=result.get("status") == "idle")
+    return _deliver(state_dir, result, output, sender=record.get("identity"), idle=result.get("status") == "idle")
 
 
 def stop_process(process: subprocess.Popen[bytes]) -> None:
@@ -649,6 +655,9 @@ def start_player(state_dir: Path, bundle_root: Path) -> MpvClient:
 class PlaybackChannel(Protocol):
     closed: bool
 
+    @property
+    def identity(self) -> str | None: ...
+
     def command(self, command: list[str], timeout: float) -> object: ...
 
     def get(self, name: str) -> object: ...
@@ -658,7 +667,7 @@ def player_open_request(client: PlaybackChannel, state_dir: Path, files: list[st
                         ask_id: str | None = None, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
     result = _player_reply(client, state_dir, files, action, ask_id)
     if "failure_id" in result:
-        return _deliver(state_dir, result, output)
+        return _deliver(state_dir, result, output, sender=client.identity)
     return result
 
 
@@ -669,7 +678,6 @@ def _player_reply(client: PlaybackChannel, state_dir: Path, files: list[str], ac
     if ask_id is not None:
         request["ask_id"] = ask_id
     encoded = json.dumps(request, ensure_ascii=False)
-    identity = saved_session(state_dir).get("identity")
     interrupted = None
     try:
         client.command(["script-message", "open-svpflow-open", encoded], timeout=3)
@@ -685,7 +693,7 @@ def _player_reply(client: PlaybackChannel, state_dir: Path, files: list[str], ac
     except (OSError, RuntimeError) as error:
         interrupted = error
     from playback_events import for_session
-    failure = for_session(state_dir, identity, read_json)
+    failure = for_session(state_dir, client.identity, read_json)
     if failure is not None:
         return failure
     if action == "cancel" and client.closed:

@@ -127,6 +127,7 @@ class SessionTests(unittest.TestCase):
 
         class Player:
             closed = False
+            identity = None
 
             def command(self, command: list[str], timeout: float) -> None:
                 self.command_name = command[:2]
@@ -203,6 +204,7 @@ class SessionTests(unittest.TestCase):
     def test_open_rejects_malformed_nested_playback_result(self) -> None:
         class Player:
             closed = False
+            identity = None
 
             def command(self, command: list[str], timeout: float) -> None:
                 raw: object = json.loads(command[2])

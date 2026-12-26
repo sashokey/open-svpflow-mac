@@ -155,6 +155,7 @@ class PlaybackEvents(unittest.TestCase):
                 pass
 
         self.publish("a", self.first)
+        session.atomic_json(self.root / "session.json", {"identity": "a" * 32})
         with patch.object(session, "connect_player", return_value=Live()), ThreadPoolExecutor(max_workers=2) as pool:
             calls = [pool.submit(application.dispatch, "status", {}, self.root, ROOT) for _ in range(2)]
             results = [call.result(timeout=3) for call in calls]
@@ -217,6 +218,7 @@ class BrokenOutput(io.StringIO):
 
 class Disconnected:
     closed = True
+    identity = "b" * 32
 
     def command(self, command: list[str], timeout: float) -> None:
         raise ConnectionResetError("new player disconnected")
