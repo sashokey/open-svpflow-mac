@@ -53,7 +53,7 @@ final class AppModel {
     var performEffect: ((PresentationEffect) -> Void)?
     var showMainWindow: (() -> Void)?
     private var client: BackendClient?
-    private var pendingAsk: (id: String?, files: [String])?
+    private var questions = PlaybackQuestions()
     private var openTask: Task<Void, Never>?
     private var closeTask: Task<Bool, Never>?
     private var settings = SettingsStore()
@@ -72,7 +72,7 @@ final class AppModel {
     var playbackActive: Bool { presentation.playbackActive }
     var hasUnsavedChanges: Bool { settings.hasUnsavedChanges }
     var needsClosePreparation: Bool {
-        busy || closeTask != nil || hasUnsavedChanges || pendingAsk != nil
+        busy || closeTask != nil || hasUnsavedChanges || questions.pending != nil
     }
     var openMovieTitle: String { AppText("Open File…") }
 
@@ -155,7 +155,7 @@ final class AppModel {
     }
 
     private func openQueuedFiles() {
-        guard phase == .ready, client != nil, !busy, pendingAsk == nil, closeTask == nil else { return }
+        guard phase == .ready, client != nil, !busy, questions.pending == nil, closeTask == nil else { return }
         let files = presentation.takeReadyFiles()
         if !files.isEmpty { open(files) }
     }
@@ -228,7 +228,10 @@ final class AppModel {
         playback.invalidateStatus()
         presentation.discardPendingFiles()
         let task = Task {
-            defer { closeTask = nil }
+            defer {
+                closeTask = nil
+                restoreUnansweredQuestion()
+            }
             return await finishClosing()
         }
         closeTask = task
@@ -237,29 +240,32 @@ final class AppModel {
 
     private func finishClosing() async -> Bool {
         await openTask?.value
-        while let pendingAsk {
-            self.pendingAsk = nil
-            showAsk = false
-            if let result = await requestOpen(pendingAsk.files, action: "cancel", askID: pendingAsk.id) {
-                handle(result, userInitiated: false)
-            }
+        showAsk = false
+        while let question = questions.automaticCancellation() {
+            guard let result = await requestOpen(question.files, action: "cancel", askID: question.id) else { break }
+            handle(result, userInitiated: false)
         }
         _ = await flushSettings()
-        return true
+        return questions.pending == nil
     }
 
     func resolveAsk(_ action: String) {
-        guard let pendingAsk, !busy, closeTask == nil else { return }
+        guard let question = questions.pending, !busy, closeTask == nil else { return }
         showAsk = false
-        open(pendingAsk.files, action: action, askID: pendingAsk.id)
+        open(question.files, action: action, askID: question.id)
     }
 
     func cancelDismissedAsk() {
-        if !showAsk && !showError { resolveAsk("cancel") }
+        guard !showAsk, !showError, !busy, closeTask == nil else { return }
+        if let question = questions.automaticCancellation() {
+            open(question.files, action: "cancel", askID: question.id)
+        } else {
+            openQueuedFiles()
+        }
     }
 
     private func restoreUnansweredQuestion() {
-        guard pendingAsk != nil, !showError, !busy, closeTask == nil else { return }
+        guard questions.pending != nil, !showError, !busy, closeTask == nil else { return }
         showAsk = true
     }
 
@@ -284,24 +290,23 @@ final class AppModel {
         if action != "cancel" {
             guard await flushSettings(), closeTask == nil else { return nil }
         }
-        if action == "cancel" { pendingAsk = nil }
         do {
             var request: [String: JSONValue] = ["action": .string(action)]
             if let askID { request["ask_id"] = .string(askID) }
             else if action != "cancel" { request["files"] = .array(files.map(JSONValue.string)) }
             let result = try await client.call("open", request: .object(request), timeout: 60)
-            if action != "auto" { pendingAsk = nil }
+            if let askID { questions.finish(askID) }
             receivePreviousFailure(result)
             return result
         } catch let failure as PlaybackFailure {
-            pendingAsk = nil
+            questions = PlaybackQuestions()
             presentInterpolationFailure(failure)
         } catch { present(error.localizedDescription) }
         return nil
     }
 
     func refreshStatus() async {
-        guard let client, !busy, closeTask == nil, pendingAsk == nil else { return }
+        guard let client, !busy, closeTask == nil, questions.pending == nil else { return }
         let generation = playback.invalidateStatus()
         do {
             let result = try await client.call("status", timeout: 5)
@@ -324,24 +329,22 @@ final class AppModel {
             if playbackStatus != nil {
                 _ = presentation.handle(status: "started", afterStart: "keep_open", userInitiated: false)
             }
-            if !showAsk {
-                let files = result["files"]?.array.compactMap(\.string) ?? fallbackFiles
-                if !files.isEmpty {
-                    pendingAsk = (id: result["ask_id"]?.string, files: files)
-                    if closeTask == nil {
-                        showMainWindow?()
-                        showAsk = true
-                    }
-                }
+            guard let id = result["ask_id"]?.string, !id.isEmpty, !id.utf8.contains(0) else {
+                if closeTask == nil, !showError { presentSessionError("The playback helper returned an unreadable response.") }
+                return
+            }
+            lastSessionError = nil
+            let files = result["files"]?.array.compactMap(\.string) ?? fallbackFiles
+            questions.offer(id: id, files: files, stale: result["stale_ask"]?.boolean == true)
+            if questions.pending != nil, !showAsk, closeTask == nil {
+                showMainWindow?()
+                showAsk = true
             }
             return
         }
+        questions = PlaybackQuestions()
         if status == "error" {
-            let message = result["message"]?.string ?? "Playback could not continue."
-            if lastSessionError != message {
-                lastSessionError = message
-                present(message)
-            }
+            presentSessionError(result["message"]?.string ?? "Playback could not continue.")
             _ = presentation.handle(status: status, afterStart: "keep_open", userInitiated: false)
             return
         }
@@ -349,6 +352,12 @@ final class AppModel {
         let after = result["after_start"]?.string ?? document.value(at: "preferences.after_start")?.string ?? "quit_app"
         let effect = presentation.handle(status: status, afterStart: after, userInitiated: userInitiated && !showInterpolationFailure)
         if effect != .none { performEffect?(effect) }
+    }
+
+    private func presentSessionError(_ message: String) {
+        guard lastSessionError != message else { return }
+        lastSessionError = message
+        present(message)
     }
 
     func present(_ message: String) {

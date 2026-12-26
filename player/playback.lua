@@ -514,19 +514,20 @@ local function start_session(config, viewport_active)
     ---@param ask_id? string
     local function open_files(files, action, id, ask_id)
         local pending = pending_asks[1]
-        if ask_id then
-            if not pending or pending.id ~= ask_id then
+        if ask_id and pending and pending.id == ask_id then
+            files = pending.files
+        elseif ask_id or action == "cancel" or pending and action ~= "auto" and same_values(pending.files, files) then
+            if ask_id then
                 local problem = playlist.finish(ask_id)
                 if problem then reject_files(id, problem); return end
-                local result = snapshot()
-                result.stale_ask = true
-                reply(id, result)
-                return
             end
-            files = pending.files
+            local result = snapshot()
+            result.stale_ask = true
+            reply(id, result)
+            return
         end
         if action == "cancel" then
-            if pending then table.remove(pending_asks, 1) end
+            table.remove(pending_asks, 1)
             publish()
             reply(id, snapshot(playback and "queued" or "idle"))
             quit_if_idle(mp.get_property_bool("idle-active", false))
@@ -551,14 +552,13 @@ local function start_session(config, viewport_active)
             if not id and not pending then notify_launcher() end
             return
         end
-        local acknowledges = pending and (ask_id or action ~= "auto" and same_values(pending.files, files))
-        local resume = acknowledges and mp.get_property_bool("idle-active", false) or false
+        local resume = ask_id ~= nil and mp.get_property_bool("idle-active", false)
         local entry, starts, err = playlist.enqueue(files, selected == "replace", resume, ask_id)
         if not entry then
             reject_files(id, assert(err))
             return
         end
-        if acknowledges then table.remove(pending_asks, 1) end
+        if ask_id then table.remove(pending_asks, 1) end
         if starts then
             start_request = {id = id, entry = entry}
         else

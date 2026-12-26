@@ -106,6 +106,18 @@ class ApplicationTests(unittest.TestCase):
         self.assertEqual(result["status"], "idle")
         start.assert_not_called()
 
+    def test_an_unidentified_cancel_cannot_reach_the_player(self) -> None:
+        for request in ({"action": "cancel"}, {"action": "cancel", "ask_id": ""},
+                        {"action": "cancel", "ask_id": "bad\0id"}):
+            with (self.subTest(request=request), patch.object(session, "connect_player", return_value=None) as connect,
+                  patch.object(session, "start_player") as start):
+                code, result = self.call("open", dict(request))
+                self.assertEqual(code, 1)
+                self.assertIs(result["ok"], False)
+                self.assertEqual(result["message"], "Invalid playback question")
+                connect.assert_not_called()
+                start.assert_not_called()
+
     def test_cancel_answers_idle_when_the_player_exits_without_replying(self) -> None:
         class Player:
             closed = False

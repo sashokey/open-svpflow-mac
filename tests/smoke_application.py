@@ -70,8 +70,8 @@ def alive(pid: int) -> bool:
         return False
 
 
-def backend(resources: Path, state: Path, command: str, request: Mapping[str, object] | None = None,
-            environment: Mapping[str, str] | None = None) -> dict[str, object]:
+def backend_response(resources: Path, state: Path, command: str, request: Mapping[str, object] | None,
+                     environment: Mapping[str, str] | None) -> tuple[subprocess.CompletedProcess[str], dict[str, object]]:
     from session import require_object
 
     payload: Mapping[str, object] = {} if request is None else request
@@ -81,6 +81,12 @@ def backend(resources: Path, state: Path, command: str, request: Mapping[str, ob
         value = require_object(response)
     except ValueError as error:
         raise AssertionError("The application backend returned invalid JSON: " + result.stderr[-4096:]) from error
+    return result, value
+
+
+def backend(resources: Path, state: Path, command: str, request: Mapping[str, object] | None = None,
+            environment: Mapping[str, str] | None = None) -> dict[str, object]:
+    result, value = backend_response(resources, state, command, request, environment)
     if result.returncode or not value.get("ok"):
         raise AssertionError("The application backend failed: " + json.dumps(value) + result.stderr[-4096:])
     return value
@@ -228,7 +234,19 @@ def headless_session(resources: Path, directory: Path, files: list[Path], enviro
         requested = backend(resources, state, "open", {"files": [str(files[2])]}, environment)
         assert requested["status"] == "ask"
         assert_playlist(client, files[:2])
-        backend(resources, state, "open", {"action": "cancel"}, environment)
+        question = text_field(requested, "ask_id")
+        cancellation, rejected = backend_response(resources, state, "open", {"action": "cancel"}, environment)
+        assert cancellation.returncode == 1 and rejected.get("ok") is False
+        assert rejected.get("message") == "Invalid playback question"
+        assert backend(resources, state, "status", environment=environment)["ask_id"] == question
+        assert_playlist(client, files[:2])
+        for action in ("append", "replace"):
+            stale = backend(resources, state, "open", {"files": [str(files[2])], "action": action}, environment)
+            assert stale.get("stale_ask") is True and stale.get("ask_id") == question
+            assert_playlist(client, files[:2])
+        cancelled = backend(resources, state, "open", {"action": "cancel", "ask_id": question}, environment)
+        assert cancelled["status"] == "queued" and "ask_id" not in cancelled
+        assert backend(resources, state, "status", environment=environment)["status"] == "started"
         assert_playlist(client, files[:2])
         backend(resources, state, "open", {"files": [str(files[2])], "action": "append"}, environment)
         assert_playlist(client, files)

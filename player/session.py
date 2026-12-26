@@ -707,10 +707,12 @@ def open_files(state_dir: str | Path, bundle_root: Path, files: object, action: 
                ask_id: object = None, *, output: contextlib.ExitStack | None = None) -> dict[str, object]:
     if type(action) is not str or action not in ("auto", "append", "replace", "cancel"):
         raise ValueError("Unsupported new-file action")
-    if ask_id is not None and (type(ask_id) is not str or not ask_id or action == "auto"):
+    if action == "cancel" and ask_id is None:
         raise ValueError("Invalid playback question")
-    sources = [] if action == "cancel" or ask_id is not None else media_files(files)
-    if not sources and action != "cancel" and ask_id is None:
+    if ask_id is not None and (type(ask_id) is not str or not ask_id or "\0" in ask_id or action == "auto"):
+        raise ValueError("Invalid playback question")
+    sources = [] if ask_id is not None else media_files(files)
+    if not sources and ask_id is None:
         raise ValueError("Choose at least one movie")
     state_dir = private_directory(state_dir)
     with locked(state_dir, "requests.lock"):
@@ -723,8 +725,6 @@ def open_files(state_dir: str | Path, bundle_root: Path, files: object, action: 
                 return rpc(record, "open", {"files": sources, "action": action})
             started = client is None
             if client is None:
-                if action == "cancel":
-                    return {"ok": True, "status": "idle"}
                 check_startup_reservation(record)
                 clear_stale_player(state_dir, record)
                 client = start_player(state_dir, bundle_root)

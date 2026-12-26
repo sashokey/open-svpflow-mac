@@ -142,7 +142,7 @@ private func installBackend(_ name: String, in player: URL) throws {
     #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
 }
 
-@Test(arguments: ["append", "replace", "close"])
+@Test(arguments: ["append", "replace", "cancel", "close"])
 @MainActor func rejectedPlaylistChangeRestoresTheQuestionAfterTheAlert(action: String) async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
@@ -281,13 +281,145 @@ private func installBackend(_ name: String, in player: URL) throws {
     #expect(!model.showAsk)
 }
 
-@MainActor private func makeAskBackend(_ fixture: SettingsFixture, ids: [String]) throws -> (AppModel, URL) {
+@Test(arguments: [
+    (["first", "first"], "cancel:first\n"),
+    (["first", "second", "first"], "cancel:first\ncancel:second\n"),
+    (["first", "second"], "cancel:first\ncancel:second\n"),
+    (["first", "stale:second"], "cancel:first\n"),
+    (["first", "missing"], "cancel:first\n"),
+    (["first", ""], "cancel:first\n"),
+])
+@MainActor func closingAnswersOnlyDistinctCurrentQuestions(ids: [String], expected: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ids, script: "lifecycle_question_replies.py")
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    #expect(await model.prepareToClose())
+    #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
+    #expect(!model.needsClosePreparation)
+    #expect(!model.showAsk)
+}
+
+@Test(arguments: ["missing", "", "bad\0id"])
+@MainActor func anUnidentifiedQuestionCannotBeAnswered(id: String) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: [id], script: "lifecycle_question_replies.py")
+    await model.refreshStatus()
+    #expect(!model.showAsk)
+    #expect(model.showError)
+    #expect(model.errorMessage == AppDiagnostic("The playback helper returned an unreadable response."))
+    model.showError = false
+    await model.refreshStatus()
+    #expect(!model.showError)
+    #expect(!model.showAsk)
+    #expect(await model.prepareToClose())
+    #expect(try String(contentsOf: answers, encoding: .utf8).isEmpty)
+    try JSONEncoder().encode(["identified"]).write(to: fixture.state.appendingPathComponent("questions.json"))
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.resolveAsk("append")
+    try await waitForOpenToFinish(model)
+    #expect(try String(contentsOf: answers, encoding: .utf8) == "append:identified\n")
+}
+
+@Test @MainActor func staleAnswerAllowsAUserToResolveTheNewQuestion() async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first", "stale:second"], script: "lifecycle_question_replies.py")
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.resolveAsk("append")
+    try await waitForOpenToFinish(model)
+    try #require(model.showAsk)
+    model.resolveAsk("cancel")
+    try await waitForOpenToFinish(model)
+    #expect(try String(contentsOf: answers, encoding: .utf8) == "append:first\ncancel:second\n")
+    #expect(!model.showAsk)
+    #expect(!model.needsClosePreparation)
+}
+
+@Test(arguments: [
+    (["first", "first"], "cancel:first\n"),
+    (["first", "stale:second"], "cancel:first\n"),
+    (["first", "second", "first"], "cancel:first\ncancel:second\n"),
+], [false, true])
+@MainActor func closingDoesNotRepeatACancel(sequence: ([String], String), completed: Bool) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (ids, expected) = sequence
+    let (model, answers) = try makeAskBackend(fixture, ids: ids, script: "lifecycle_question_replies.py")
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.resolveAsk("cancel")
+    if completed { try await waitForOpenToFinish(model) }
+    #expect(await model.prepareToClose())
+    #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
+    #expect(!model.showAsk && !model.needsClosePreparation)
+}
+
+@Test(arguments: [false, true])
+@MainActor func failedCloseKeepsTheQuestionForAnExplicitRetry(dismissDuringClose: Bool) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first"])
+    let message = "mpv could not open the selected movie."
+    try Data(message.utf8).write(to: fixture.state.appendingPathComponent("reject-once"))
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    if dismissDuringClose {
+        model.showMainWindow = { [unowned model] in
+            if model.showError { model.showError = false }
+        }
+    }
+    #expect(await model.prepareToClose() == false)
+    #expect(try String(contentsOf: answers, encoding: .utf8).isEmpty)
+    #expect(model.needsClosePreparation)
+    #expect(model.errorMessage == AppDiagnostic(message))
+    if !dismissDuringClose {
+        try #require(model.showError)
+        model.showError = false
+    }
+    try #require(model.showAsk)
+    #expect(await model.prepareToClose())
+    #expect(try String(contentsOf: answers, encoding: .utf8) == "cancel:first\n")
+    #expect(!model.needsClosePreparation)
+}
+
+@Test(arguments: [false, true])
+@MainActor func dismissingAStaleQuestionCannotCancelItForAnotherClient(withPendingFile: Bool) async throws {
+    let fixture = try await SettingsFixture()
+    defer { fixture.remove() }
+    let (model, answers) = try makeAskBackend(fixture, ids: ["first", "stale:second"], script: "lifecycle_question_replies.py")
+    model.presentation.setReady(true)
+    await model.refreshStatus()
+    try #require(model.showAsk)
+    model.resolveAsk("append")
+    try await waitForOpenToFinish(model)
+    try #require(model.showAsk)
+    if withPendingFile {
+        model.enqueue([fixture.state.appendingPathComponent("independent.mkv")])
+        try #require(model.presentation.hasPendingFiles)
+    }
+    model.showAsk = false
+    model.cancelDismissedAsk()
+    try await waitForOpenToFinish(model)
+    #expect(!model.presentation.hasPendingFiles)
+    await model.refreshStatus()
+    #expect(await model.prepareToClose())
+    let expected = withPendingFile ? "append:first\nauto:missing\n" : "append:first\n"
+    #expect(try String(contentsOf: answers, encoding: .utf8) == expected)
+}
+
+@MainActor private func makeAskBackend(_ fixture: SettingsFixture, ids: [String],
+                                       script: String = "lifecycle_pending_questions.py") throws -> (AppModel, URL) {
     let player = fixture.state.appendingPathComponent("ask-fixture/player")
     try FileManager.default.createDirectory(at: player, withIntermediateDirectories: true)
     let answers = fixture.state.appendingPathComponent("answers")
     try Data().write(to: answers)
     try JSONEncoder().encode(ids).write(to: fixture.state.appendingPathComponent("questions.json"))
-    try installBackend("lifecycle_pending_questions.py", in: player)
+    try installBackend(script, in: player)
     let resources = player.deletingLastPathComponent()
     let backend = BackendClient(python: fixture.client.python, resources: resources, stateDirectory: fixture.state)
     let model = AppModel(resources: resources, stateDirectory: fixture.state, backend: backend)
