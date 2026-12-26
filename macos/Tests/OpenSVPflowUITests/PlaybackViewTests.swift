@@ -120,9 +120,10 @@ import Testing
     #expect(status.avOffsetMilliseconds == nil)
 }
 
-@Test func differentCounterWindowsNeverShareOneCaption() throws {
+@Test(arguments: [0.0, 9.0])
+func differentCounterWindowsNeverShareOneCaption(sharedSeconds: Double) throws {
     let status = try #require(PlaybackStatus(.object([
-        "output_drops": .number(6), "decoder_drops": .number(18), "window_seconds": .number(9),
+        "output_drops": .number(6), "decoder_drops": .number(18), "window_seconds": .number(sharedSeconds),
         "counter_seconds": .object(["output_drops": .number(9), "decoder_drops": .number(4)])
     ])))
     #expect(status.windowSeconds == nil)

@@ -102,8 +102,11 @@ function Quality:sample(values, now)
         end
     end
     result.quality = affected >= 2 and largest >= 5 and "attention" or affected > 0 and "good" or "excellent"
-    result.window_seconds = math.floor(age)
-    if shortest < age then result.counter_seconds = durations end
+    if shortest < age then
+        result.counter_seconds = durations
+    else
+        result.window_seconds = math.floor(age)
+    end
     if values.avsync then result.av_offset_ms = math.floor(values.avsync * 1000 + 0.5) end
     return result
 end
