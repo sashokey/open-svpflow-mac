@@ -120,6 +120,35 @@ import Testing
     #expect(status.avOffsetMilliseconds == nil)
 }
 
+@Test func differentCounterWindowsNeverShareOneCaption() throws {
+    let status = try #require(PlaybackStatus(.object([
+        "output_drops": .number(6), "decoder_drops": .number(18), "window_seconds": .number(9),
+        "counter_seconds": .object(["output_drops": .number(9), "decoder_drops": .number(4)])
+    ])))
+    #expect(status.windowSeconds == nil)
+    #expect(status.outputDrops == 6)
+    #expect(status.decoderDrops == 18)
+    #expect(status.outputWindowSeconds == 9)
+    #expect(status.decoderWindowSeconds == 4)
+    #expect(status.displayWindowSeconds == nil)
+}
+
+@Test func counterWindowsStayWithTheirCounts() throws {
+    let shared = try #require(PlaybackStatus(.object([
+        "output_drops": .number(0), "decoder_drops": .number(0), "window_seconds": .number(9)
+    ])))
+    #expect(shared.windowSeconds == 9)
+    #expect(shared.outputWindowSeconds == nil && shared.decoderWindowSeconds == nil)
+    let partial = try #require(PlaybackStatus(.object([
+        "decoder_drops": .number(0), "display_delays": .number(1), "window_seconds": .number(9),
+        "counter_seconds": .object(["output_drops": .number(9), "decoder_drops": .number(0), "display_delays": .number(4)])
+    ])))
+    #expect(partial.windowSeconds == nil)
+    #expect(partial.decoderDrops == 0)
+    #expect(partial.outputWindowSeconds == nil && partial.decoderWindowSeconds == nil)
+    #expect(partial.displayWindowSeconds == 4)
+}
+
 @Test @MainActor func statusButtonExcludesOnlyItsOwnWindow() throws {
     _ = NSApplication.shared
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100),

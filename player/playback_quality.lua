@@ -14,6 +14,7 @@ local counters = {"output_drops", "decoder_drops", "display_delays"}
 ---@class QualityResult
 ---@field quality "checking"|"attention"|"good"|"excellent"
 ---@field window_seconds integer
+---@field counter_seconds? table<QualityCounter, integer>
 ---@field av_offset_ms? integer
 ---@field output_drops? number
 ---@field decoder_drops? number
@@ -54,40 +55,55 @@ function Quality:sample(values, now)
     end
     local points = self.points
     local previous = points[#points]
-    if previous then
-        local reset = now - previous.time > sample_gap
-        for _, name in ipairs(counters) do
-            local before, after = counter(previous.values, name), counter(values, name)
-            reset = reset or (before == nil) ~= (after == nil) or before ~= nil and after ~= nil and after < before
-        end
-        if reset then self:reset(); points = self.points end
+    if previous and now - previous.time > sample_gap then
+        self:reset()
+        points = self.points
     end
     points[#points + 1] = {time = now, values = values}
     while now - points[1].time > window do table.remove(points, 1) end
-    local age = now - points[1].time
-    if age < warmup then return result end
-    local largest, present, affected = 0, false, 0
+    ---@type table<QualityCounter, integer>
+    local starts = {}
+    ---@type table<QualityCounter, integer>
+    local durations = {}
+    local shortest = window
+    local largest, age, affected = 0, 0, 0
     for _, name in ipairs(counters) do
-        local current, first = counter(values, name), counter(points[1].values, name)
-        if current and first then
-            present = true
-            local delta = current - first
-            result[name] = delta
-            largest = math.max(largest, delta)
+        local current = counter(values, name)
+        if current then
+            local start, first = #points, current
+            while start > 1 do
+                local prior = counter(points[start - 1].values, name)
+                if not prior or prior > first then break end
+                start, first = start - 1, prior
+            end
+            local duration = math.floor(now - points[start].time)
+            if duration >= warmup then
+                starts[name] = start
+                durations[name] = duration
+                shortest = math.min(shortest, duration)
+                local delta = current - first
+                result[name] = delta
+                largest = math.max(largest, delta)
+                age = math.max(age, duration)
+            end
         end
     end
-    if not present then return result end
+    if age == 0 then return result end
     for index = 2, #points do
         for _, name in ipairs(counters) do
-            local current, prior = counter(points[index].values, name), counter(points[index - 1].values, name)
-            if current and prior and current > prior then
-                affected = affected + 1
-                break
+            local start = starts[name]
+            if start and index > start then
+                local current, prior = counter(points[index].values, name), counter(points[index - 1].values, name)
+                if current and prior and current > prior then
+                    affected = affected + 1
+                    break
+                end
             end
         end
     end
     result.quality = affected >= 2 and largest >= 5 and "attention" or affected > 0 and "good" or "excellent"
     result.window_seconds = math.floor(age)
+    if shortest < age then result.counter_seconds = durations end
     if values.avsync then result.av_offset_ms = math.floor(values.avsync * 1000 + 0.5) end
     return result
 end

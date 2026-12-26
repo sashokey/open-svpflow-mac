@@ -16,6 +16,9 @@ struct PlaybackStatus: Equatable {
     let displayDelays: Int?
     let avOffsetMilliseconds: Double?
     let windowSeconds: Int?
+    let outputWindowSeconds: Int?
+    let decoderWindowSeconds: Int?
+    let displayWindowSeconds: Int?
     let displayLimited: Bool
 
     init?(_ value: JSONValue) {
@@ -30,7 +33,11 @@ struct PlaybackStatus: Equatable {
         decoderDrops = Self.count(value["decoder_drops"])
         displayDelays = Self.count(value["display_delays"])
         avOffsetMilliseconds = Self.finite(value["av_offset_ms"]?.number)
-        windowSeconds = Self.count(value["window_seconds"]).flatMap { $0 > 0 ? $0 : nil }
+        let windows = value["counter_seconds"]
+        windowSeconds = windows == nil ? Self.duration(value["window_seconds"]) : nil
+        outputWindowSeconds = outputDrops == nil ? nil : Self.duration(windows?["output_drops"])
+        decoderWindowSeconds = decoderDrops == nil ? nil : Self.duration(windows?["decoder_drops"])
+        displayWindowSeconds = displayDelays == nil ? nil : Self.duration(windows?["display_delays"])
         displayLimited = value["display_limited"]?.boolean == true
     }
 
@@ -41,6 +48,10 @@ struct PlaybackStatus: Equatable {
     private static func count(_ value: JSONValue?) -> Int? {
         guard let number = value?.number, number >= 0 else { return nil }
         return Int(exactly: number)
+    }
+
+    private static func duration(_ value: JSONValue?) -> Int? {
+        count(value).flatMap { $0 > 0 ? $0 : nil }
     }
 
     private static func finite(_ value: Double?) -> Double? {
@@ -112,21 +123,19 @@ struct PlaybackStatusView: View {
                     DisclosureGroup(AppText("Details")) {
                         VStack(alignment: .leading, spacing: 5) {
                             if let count = status.outputDrops {
-                                LabeledContent(AppText("Output Drops"), value: integer(count))
+                                metric(AppText("Output Drops"), value: integer(count), seconds: status.outputWindowSeconds)
                             }
                             if let count = status.decoderDrops {
-                                LabeledContent(AppText("Decoder Drops"), value: integer(count))
+                                metric(AppText("Decoder Drops"), value: integer(count), seconds: status.decoderWindowSeconds)
                             }
                             if let count = status.displayDelays {
-                                LabeledContent(AppText("Display Delays"), value: integer(count))
+                                metric(AppText("Display Delays"), value: integer(count), seconds: status.displayWindowSeconds)
                             }
                             if let offset = status.avOffsetMilliseconds {
-                                LabeledContent(AppText("Audio/Video Offset"), value: decimal(offset) + " ms")
+                                metric(AppText("Audio/Video Offset"), value: decimal(offset) + " ms")
                             }
                             if let seconds = status.windowSeconds {
-                                Text("Recent Playback: \(integer(seconds)) s", bundle: .main)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                period(seconds)
                             }
                         }
                         .padding(.top, 6)
@@ -162,6 +171,24 @@ struct PlaybackStatusView: View {
                 .strokeBorder(Color.primary.opacity(0.12))
                 .allowsHitTesting(false)
         }
+    }
+
+    private func metric(_ title: String, value: String, seconds: Int? = nil) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                if let seconds { period(seconds) }
+            }
+            Spacer(minLength: 8)
+            Text(value).monospacedDigit()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func period(_ seconds: Int) -> some View {
+        Text("Recent Playback: \(integer(seconds)) s", bundle: .main)
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     private func qualityTitle(_ quality: PlaybackStatus.Quality) -> String {

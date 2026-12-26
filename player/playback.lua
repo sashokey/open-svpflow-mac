@@ -457,9 +457,9 @@ local function start_session(config, viewport_active)
             paused = paused,
             seeking = mp.get_property_bool("seeking", false) or mp.get_property_bool("paused-for-cache", false),
             avsync = finite(mp.get_property_number("avsync")),
+            decoder_drops = finite(mp.get_property_number("decoder-frame-drop-count")),
         }
         if drop:find("vo", 1, true) then values.output_drops = finite(mp.get_property_number("frame-drop-count")) end
-        if drop:find("decoder", 1, true) then values.decoder_drops = finite(mp.get_property_number("decoder-frame-drop-count")) end
         if mp.get_property_bool("display-sync-active", false) then values.display_delays = finite(mp.get_property_number("vo-delayed-frame-count")) end
         ---@class PlaybackStats: QualityResult
         ---@field title string

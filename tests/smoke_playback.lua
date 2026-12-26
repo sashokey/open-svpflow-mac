@@ -53,6 +53,40 @@ local function exercise_quality(config)
     assert(quality:sample({paused = true, output_drops = 6}, 44).output_drops == nil)
     assert(quality:sample({output_drops = 0}, 46).quality == "checking")
     assert(quality:sample({}, 48).output_drops == nil)
+
+    quality:reset()
+    quality:sample({output_drops = 0, decoder_drops = 7}, 0)
+    quality:sample({output_drops = 3, decoder_drops = 11}, 2)
+    quality:sample({output_drops = 6, decoder_drops = 25}, 4)
+    local missing = quality:sample({output_drops = 6}, 5)
+    assert(missing.output_drops == 6 and missing.decoder_drops == nil and missing.quality == "attention",
+        "Losing the decoder counter erased real output drops")
+    local returned = quality:sample({output_drops = 6, decoder_drops = 90}, 7)
+    assert(returned.output_drops == 6 and returned.decoder_drops == nil and returned.window_seconds == 7)
+    local stable = quality:sample({output_drops = 6, decoder_drops = 93}, 11)
+    assert(stable.output_drops == 6 and stable.decoder_drops == 3 and stable.window_seconds == 11)
+    local durations = assert(stable.counter_seconds, "Different counter windows need separate durations")
+    assert(durations.output_drops == 11 and durations.decoder_drops == 4 and durations.display_delays == nil)
+    local reset = quality:sample({output_drops = 6, decoder_drops = 0}, 13)
+    assert(reset.output_drops == 6 and reset.decoder_drops == nil and reset.quality == "attention")
+    local resumed = quality:sample({output_drops = 6, decoder_drops = 0}, 17)
+    assert(resumed.output_drops == 6 and resumed.decoder_drops == 0 and resumed.window_seconds == 17)
+
+    quality:reset()
+    quality:sample({output_drops = 0, decoder_drops = 0, display_delays = 0}, 0)
+    quality:sample({output_drops = 6, decoder_drops = 3, display_delays = 3}, 2)
+    local simultaneous = quality:sample({output_drops = 6, decoder_drops = 3, display_delays = 3}, 4)
+    assert(simultaneous.quality == "good")
+    local independent = quality:sample({output_drops = 0, decoder_drops = 6}, 6)
+    assert(independent.decoder_drops == 6 and independent.output_drops == nil and independent.display_delays == nil)
+    assert(independent.quality == "attention")
+
+    quality:reset()
+    quality:sample({output_drops = 0, decoder_drops = 10}, 0)
+    quality:sample({output_drops = 6, decoder_drops = 10}, 2)
+    quality:sample({output_drops = 6, decoder_drops = 20}, 4)
+    local discontinuity = quality:sample({output_drops = 6, decoder_drops = 1}, 6)
+    assert(discontinuity.output_drops == 6 and discontinuity.decoder_drops == nil and discontinuity.quality == "good")
 end
 
 ---@alias QueueProbeStatus PlaybackSnapshot|PlaybackError
@@ -67,6 +101,7 @@ end
 ---@field ["playlist-playing-pos"]? integer
 ---@field ["options/framedrop"]? string
 ---@field ["frame-drop-count"]? integer
+---@field ["decoder-frame-drop-count"]? integer
 ---@field ["media-title"]? string
 ---@field ["hr-seek-framedrop"]? boolean
 ---@field ["user-data/open-svpflow/identity"]? string
@@ -275,6 +310,32 @@ local function exercise_queue(config)
     properties["frame-drop-count"], probe.clock = 6, 4
     sample()
     assert(playback().output_drops == 6)
+    assert(playback().decoder_drops == nil, "An unavailable decoder counter must stay absent")
+    properties["decoder-frame-drop-count"] = 7
+    sample()
+    properties["decoder-frame-drop-count"], probe.clock = 11, 6
+    sample()
+    properties["decoder-frame-drop-count"], probe.clock = 25, 8
+    sample()
+    assert(playback().decoder_drops == 18 and playback().output_drops == 6,
+        "Output-only framedrop hid reported decoder losses")
+    assert(playback().quality == "attention")
+    for now = 10, 40, 2 do probe.clock = now; sample() end
+    assert(playback().decoder_drops == 0 and playback().quality == "excellent")
+    properties["decoder-frame-drop-count"], probe.clock = nil, 42
+    sample()
+    assert(playback().decoder_drops == nil and playback().output_drops == 0 and playback().quality == "excellent")
+    properties["frame-drop-count"], probe.clock = 9, 44
+    sample()
+    properties["frame-drop-count"], probe.clock = 12, 46
+    sample()
+    assert(playback().decoder_drops == nil and playback().output_drops == 6 and playback().quality == "attention")
+    properties["options/framedrop"], properties["decoder-frame-drop-count"] = "no", 0
+    for now = 48, 52, 2 do probe.clock = now; sample() end
+    assert(playback().decoder_drops == 0 and playback().output_drops == nil)
+    properties["options/framedrop"] = "vo"
+    for now = 54, 58, 2 do probe.clock = now; sample() end
+    assert(playback().output_drops == 0 and playback().decoder_drops == 0)
     events.seek()
     assert(playback().output_drops == nil, "Seeking exposed old quality data")
     report = assert(io.open(config.runtime .. "/graph-1.json", "w"))
