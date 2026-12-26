@@ -16,6 +16,10 @@ import package_release
 import notices
 
 
+def diagnostic_letters(message: str) -> str:
+    return "".join(character for character in message.casefold() if character.isalpha())
+
+
 class PackageTests(unittest.TestCase):
     def test_player_payload_does_not_assign_a_project_license(self) -> None:
         for name in ("LICENSE", "NOTICE"):
@@ -33,7 +37,7 @@ class PackageTests(unittest.TestCase):
             self.skipTest("macOS strings parser")
         sys.path.insert(0, str(root / "player"))
         try:
-            from settings_api import describe_settings
+            from settings_api import InvalidSetting, describe_settings, validate_fixed_rate
         finally:
             sys.path.pop(0)
         description = describe_settings()
@@ -41,6 +45,15 @@ class PackageTests(unittest.TestCase):
         playlist = (root / "player/playlist.lua").read_text(encoding="utf-8")
         errors = {match[1] for match in re.finditer(r'"(mpv could not [^"]+)"', playlist)}
         self.assertEqual(len(errors), 2)
+        rate_errors: set[str] = set()
+        for value in ("bad", "0", "-1", "1/0", "2147483648", "1/2147483648", 60):
+            with self.assertRaises(InvalidSetting) as rejected:
+                validate_fixed_rate(value)
+            self.assertEqual(rejected.exception.field, "playback.fps")
+            rate_errors.add(str(rejected.exception))
+        self.assertEqual(len(rate_errors), 3)
+        english_reasons = {diagnostic_letters(key) for key in rate_errors}
+        errors.update(rate_errors)
         labels.update(errors)
         for field in description["fields"]:
             labels.add(field["label"])
@@ -56,6 +69,15 @@ class PackageTests(unittest.TestCase):
                 data = subprocess.check_output(["/usr/bin/plutil", "-convert", "json", "-o", "-", "--", str(catalog)], timeout=10)
                 translations = string_map(json_fields(data), locale)
                 self.assertFalse(labels - translations.keys(), labels - translations.keys())
+                rate_messages = {diagnostic_letters(translations[key]) for key in rate_errors}
+                self.assertNotIn("", rate_messages)
+                self.assertEqual(len(rate_messages), len(rate_errors))
+                for key in rate_errors:
+                    self.assertEqual(translations[key].count("%"), key.count("%"), key)
+                    if locale == "en":
+                        self.assertEqual(translations[key], key)
+                if locale != "en":
+                    self.assertTrue(rate_messages.isdisjoint(english_reasons))
                 if expected is None:
                     expected = set(translations)
                 self.assertEqual(translations.keys(), expected)
@@ -65,7 +87,7 @@ class PackageTests(unittest.TestCase):
                 if locale != "en":
                     self.assertNotEqual(translations["Playback"], "Playback")
                     for message in errors:
-                        self.assertNotEqual(translations[message], message)
+                        self.assertNotEqual(diagnostic_letters(translations[message]), diagnostic_letters(message))
 
     def test_distribution_contains_one_app_with_external_runtime_dependencies(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

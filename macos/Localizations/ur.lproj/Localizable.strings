@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "ڈسپلے کی ریفریش شرح معلوم نہیں ہو سکی۔";
 "Drop Movies Here" = "فلمیں یہاں چھوڑیں";
 "Duplicate frames removal" = "یکساں فریم ہٹانا";
+"Enter a positive target frame rate as a number or fraction." = "ہدف فریم شرح کو مثبت عدد یا کسر کی صورت میں درج کریں۔";
 "Error Diffusion" = "خطا کا پھیلاؤ";
 "Excellent" = "بہترین";
 "Exact" = "عین";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "ایپ کے ساتھ انسٹالیشن کی ہدایات موجود نہیں ہیں۔ مکمل ایپ پیکیج ڈاؤن لوڈ کریں۔";
 "The external mpv executable is unavailable" = "بیرونی mpv پروگرام دستیاب نہیں ہے";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "فلم کے لیے مقرر پیشگی ترتیبات اسی ایپ کی ہیں۔ یہ SVP Manager کی تمام فلموں کے لیے فیکٹری یا خودکار پروفائل سے اخذ نہیں کی گئیں۔ پیرامیٹر کی میپنگ SVPflow کی دستاویزی API اور جنریٹر کے جانچے گئے طرزِ عمل پر مبنی ہے۔";
+"The fixed frame rate must be stored as text." = "مقررہ فریم شرح کو متن کی صورت میں محفوظ کرنا ضروری ہے۔";
 "The interpolation filter could not process this video." = "انٹرپولیشن فلٹر اس ویڈیو پر کارروائی نہیں کر سکا۔";
 "The interpolation filter failed or was disabled" = "انٹرپولیشن فلٹر ناکام ہو گیا یا غیر فعال تھا";
 "The matching VSScript library is unavailable." = "مطابق VSScript لائبریری دستیاب نہیں ہے۔";

@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "Не удалось определить частоту обновления экрана.";
 "Drop Movies Here" = "Перетащите сюда видео";
 "Duplicate frames removal" = "Удаление повторяющихся кадров";
+"Enter a positive target frame rate as a number or fraction." = "Укажите положительную целевую частоту кадров в виде числа или дроби.";
 "Error Diffusion" = "Диффузия ошибки";
 "Excellent" = "Отлично";
 "Exact" = "Точный поиск";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "Инструкции по установке отсутствуют. Загрузите полный выпуск приложения.";
 "The external mpv executable is unavailable" = "Исполняемый файл mpv недоступен";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "Профиль для фильмов поставляется с приложением. Универсальный заводской или автоматический профиль SVP Manager не воспроизводится. Параметры сопоставлены по документации SVPflow API и проверенному поведению генератора.";
+"The fixed frame rate must be stored as text." = "Фиксированную частоту кадров нужно сохранить в виде текста.";
 "The interpolation filter could not process this video." = "Фильтр интерполяции не смог обработать это видео.";
 "The interpolation filter failed or was disabled" = "Фильтр интерполяции отключён или завершился с ошибкой";
 "The matching VSScript library is unavailable." = "Не найдена подходящая библиотека VSScript.";

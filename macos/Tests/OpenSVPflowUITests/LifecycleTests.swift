@@ -470,11 +470,17 @@ private func installBackend(_ name: String, in player: URL) throws {
     #expect(model.showError)
 }
 
-@Test @MainActor func messageAloneDoesNotIdentifyAnInvalidSetting() async throws {
+@Test(arguments: [
+    "Invalid target frame rate",
+    "Enter a positive target frame rate as a number or fraction.",
+    "The target frame rate exceeds native timing limits.",
+    "The fixed frame rate must be stored as text."
+])
+@MainActor func messageAloneDoesNotIdentifyAnInvalidSetting(message: String) async throws {
     let fixture = try await SettingsFixture()
     defer { fixture.remove() }
     let model = try fixture.recordingSaves(failure: .object([
-        "ok": .bool(false), "message": .string("Invalid target frame rate")
+        "ok": .bool(false), "message": .string(message)
     ]))
     model.edit("playback.fps", value: .string("150"))
     model.edit("playback.rate", value: .string("monitor_half"))

@@ -255,7 +255,7 @@ class InvalidSetting(ValueError):
 def validate_fixed_rate(value: object) -> str:
     try:
         if type(value) is not str:
-            raise ValueError("Fixed FPS must be a rational string")
+            raise ValueError("The fixed frame rate must be stored as text.")
         engine.target_rate(value)
         return value
     except ValueError as error:

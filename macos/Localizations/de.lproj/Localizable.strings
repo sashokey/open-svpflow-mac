@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "Die Bildwiederholrate des Displays ist nicht verfügbar.";
 "Drop Movies Here" = "Filme hierher ziehen";
 "Duplicate frames removal" = "Doppelte Frames entfernen";
+"Enter a positive target frame rate as a number or fraction." = "Gib die Zielbildrate als positive Zahl oder als positiven Bruch ein.";
 "Error Diffusion" = "Fehlerdiffusion";
 "Excellent" = "Ausgezeichnet";
 "Exact" = "Exakt";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "Die mitgelieferte Installationsanleitung fehlt. Lade ein vollständiges App-Paket.";
 "The external mpv executable is unavailable" = "Das externe Programm mpv ist nicht verfügbar";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "Die feste Filmvoreinstellung wurde eigens für diese App erstellt. Sie entspricht weder einer wiederhergestellten allgemeinen Werkseinstellung von SVP Manager noch dessen Profil „Automatic“. Die Parameterzuordnung folgt der dokumentierten SVPflow-API und dem untersuchten Verhalten der Voreinstellungserzeugung.";
+"The fixed frame rate must be stored as text." = "Die feste Bildrate muss als Text gespeichert werden.";
 "The interpolation filter could not process this video." = "Der Interpolationsfilter konnte dieses Video nicht verarbeiten.";
 "The interpolation filter failed or was disabled" = "Der Interpolationsfilter ist fehlgeschlagen oder wurde deaktiviert";
 "The matching VSScript library is unavailable." = "Die passende VSScript-Bibliothek ist nicht verfügbar.";

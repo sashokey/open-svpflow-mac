@@ -143,6 +143,28 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(response.get("field"), "playback.fps")
                 self.assertFalse((self.root / "state/settings.json").exists())
 
+    def test_fixed_rate_errors_explain_the_rejection_and_preserve_the_last_save(self) -> None:
+        def save(rate: object) -> tuple[int, dict[str, object]]:
+            return self.call("settings-save", {"document": {"schema": 2, "playback": {"rate": "fixed", "fps": rate}}})
+
+        self.assertEqual(save("60000/1001")[0], 0)
+        path = self.root / "state/settings.json"
+        original = path.read_bytes()
+        invalid = "Enter a positive target frame rate as a number or fraction."
+        limit = "The target frame rate exceeds native timing limits."
+        stored = "The fixed frame rate must be stored as text."
+        for value, expected in (("", invalid), ("bad", invalid), ("1/0", invalid), ("-1", invalid), ("0", invalid),
+                                ("2147483648", limit), ("1/2147483648", limit), (60, stored), (None, stored)):
+            with self.subTest(value=value):
+                code, response = save(value)
+                self.assertEqual(code, 1)
+                self.assertIs(response["ok"], False)
+                self.assertEqual(response["field"], "playback.fps")
+                self.assertEqual(response["message"], expected)
+                self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(save("59.94")[0], 0)
+        self.assertEqual(session.require_object(session.read_json(path)["playback"])["fps"], "59.94")
+
     def test_idle_status_does_not_start_a_session(self) -> None:
         code, result = self.call("status", {})
         self.assertEqual(code, 0)

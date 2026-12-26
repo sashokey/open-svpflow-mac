@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "ディスプレイのリフレッシュレートを取得できません。";
 "Drop Movies Here" = "ここに動画をドロップ";
 "Duplicate frames removal" = "重複フレームの除去";
+"Enter a positive target frame rate as a number or fraction." = "目標フレームレートを正の数値または分数で入力してください。";
 "Error Diffusion" = "誤差拡散";
 "Excellent" = "非常に良好";
 "Exact" = "高精度";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "同梱のインストール手順が見つかりません。完全なアプリパッケージをダウンロードしてください。";
 "The external mpv executable is unavailable" = "外部mpvの実行ファイルを利用できません。";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "固定の映画用プリセットはこのアプリ独自のものです。SVP Manager共通の出荷時プロファイルや自動プロファイルを再現したものではありません。設定パラメータは、公開されているSVPflow APIと確認済みの設定生成処理に基づいて対応付けられています。";
+"The fixed frame rate must be stored as text." = "固定フレームレートはテキスト形式で保存する必要があります。";
 "The interpolation filter could not process this video." = "補間フィルタでこの動画を処理できませんでした。";
 "The interpolation filter failed or was disabled" = "補間フィルタに問題が発生したか、無効になりました。";
 "The matching VSScript library is unavailable." = "対応するVSScriptライブラリを利用できません。";

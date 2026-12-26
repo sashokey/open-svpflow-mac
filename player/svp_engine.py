@@ -79,6 +79,7 @@ DEFAULT_SETTINGS: LegacySettings = {
 }
 DITHER_TYPES = ("none", "ordered", "random", "error_diffusion")
 NATIVE_INT_MAX = 2147483647
+TARGET_RATE_LIMIT = "The target frame rate exceeds native timing limits."
 NATIVE_ALGORITHMS = (1, 2, 11, 13, 21, 22, 23)
 NATIVE_BLOCKS = ((4, 4), (8, 4), (8, 8), (16, 8), (16, 16), (32, 16), (32, 32))
 NATIVE_RESERVED = {"super": ("gpu",), "analyse": ("gpu", "gpuid"), "smooth": ("rate", "api", "gpuid", "render")}
@@ -251,11 +252,13 @@ def source_rate(value: object) -> Fraction:
 
 
 def target_rate(value: object) -> Fraction:
+    invalid = "Enter a positive target frame rate as a number or fraction."
     try:
         rate = Fraction(str(value))
     except (ValueError, ZeroDivisionError) as error:
-        raise ValueError("Invalid target frame rate") from error
-    need(0 < rate.numerator <= NATIVE_INT_MAX and rate.denominator <= NATIVE_INT_MAX, "Target frame rate exceeds native timing fields")
+        raise ValueError(invalid) from error
+    need(rate > 0, invalid)
+    need(rate.numerator <= NATIVE_INT_MAX and rate.denominator <= NATIVE_INT_MAX, TARGET_RATE_LIMIT)
     return rate
 
 
@@ -279,11 +282,11 @@ def select_rate(source: object, display: object, explicit: object = "auto") -> F
         if explicit in ("monitor/2", "monitor/3"):
             hz /= 2 if explicit == "monitor/2" else 3
         need(hz > source, "The target frame rate must be higher than the video's frame rate.")
-        need(hz <= NATIVE_INT_MAX, "The target frame rate exceeds native timing limits.")
+        need(hz <= NATIVE_INT_MAX, TARGET_RATE_LIMIT)
         denominator_limit = min(1001000, NATIVE_INT_MAX // source.numerator, NATIVE_INT_MAX // math.ceil(hz))
         target = Fraction(str(hz)).limit_denominator(denominator_limit)
     need(target > source, "The target frame rate must be higher than the video's frame rate.")
-    need(native_timing(source, target), "The target frame rate exceeds native timing limits.")
+    need(native_timing(source, target), TARGET_RATE_LIMIT)
     return target
 
 

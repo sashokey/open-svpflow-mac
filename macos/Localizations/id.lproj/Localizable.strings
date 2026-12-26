@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "Laju penyegaran layar tidak tersedia.";
 "Drop Movies Here" = "Seret Film ke Sini";
 "Duplicate frames removal" = "Penghapusan bingkai duplikat";
+"Enter a positive target frame rate as a number or fraction." = "Masukkan laju bingkai target sebagai bilangan positif atau pecahan positif.";
 "Error Diffusion" = "Difusi Galat";
 "Excellent" = "Sangat Baik";
 "Exact" = "Eksak";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "Petunjuk penginstalan tidak disertakan. Unduh paket app yang lengkap.";
 "The external mpv executable is unavailable" = "Program mpv eksternal tidak tersedia";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "Prasetel film tetap ini merupakan prasetel app. Profil bawaan universal atau profil Otomatis dari SVP Manager tidak direkonstruksi. Pemetaan parameter mengikuti dokumentasi API SVPflow dan perilaku generator yang telah diperiksa.";
+"The fixed frame rate must be stored as text." = "Laju bingkai tetap harus disimpan sebagai teks.";
 "The interpolation filter could not process this video." = "Filter interpolasi tidak dapat memproses video ini.";
 "The interpolation filter failed or was disabled" = "Filter interpolasi gagal atau dinonaktifkan";
 "The matching VSScript library is unavailable." = "Pustaka VSScript yang sesuai tidak tersedia.";

@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "Display refresh rate is unavailable.";
 "Drop Movies Here" = "Drop Movies Here";
 "Duplicate frames removal" = "Duplicate frames removal";
+"Enter a positive target frame rate as a number or fraction." = "Enter a positive target frame rate as a number or fraction.";
 "Error Diffusion" = "Error Diffusion";
 "Excellent" = "Excellent";
 "Exact" = "Exact";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "The bundled installation instructions are missing. Download a complete application package.";
 "The external mpv executable is unavailable" = "The external mpv executable is unavailable";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior.";
+"The fixed frame rate must be stored as text." = "The fixed frame rate must be stored as text.";
 "The interpolation filter could not process this video." = "The interpolation filter could not process this video.";
 "The interpolation filter failed or was disabled" = "The interpolation filter failed or was disabled";
 "The matching VSScript library is unavailable." = "The matching VSScript library is unavailable.";

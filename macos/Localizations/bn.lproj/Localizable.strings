@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "ডিসপ্লের রিফ্রেশ রেট জানা যায়নি।";
 "Drop Movies Here" = "সিনেমাগুলি এখানে টেনে আনুন";
 "Duplicate frames removal" = "একই ফ্রেম বারবার এলে তা সরানো";
+"Enter a positive target frame rate as a number or fraction." = "লক্ষ্য ফ্রেম রেট ধনাত্মক সংখ্যা বা ভগ্নাংশ হিসেবে লিখুন।";
 "Error Diffusion" = "এরর ডিফিউশন";
 "Excellent" = "চমৎকার";
 "Exact" = "নির্ভুল";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "অ্যাপের সঙ্গে দেওয়া ইনস্টলেশন নির্দেশাবলি পাওয়া যাচ্ছে না। সম্পূর্ণ অ্যাপ প্যাকেজটি ডাউনলোড করুন।";
 "The external mpv executable is unavailable" = "বাহ্যিক mpv এক্সিকিউটেবল পাওয়া যাচ্ছে না";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "নির্দিষ্ট ফিল্ম প্রিসেটটি এই অ্যাপের নিজস্ব প্রিসেট। এটি SVP Manager-এর সার্বজনীন ফ্যাক্টরি বা Automatic প্রোফাইল থেকে উদ্ধার করা হয়নি। প্যারামিটারগুলি SVPflow API-এর ডকুমেন্টেশন ও জেনারেটরের পর্যবেক্ষণ করা আচরণ অনুযায়ী মেলানো হয়েছে।";
+"The fixed frame rate must be stored as text." = "নির্দিষ্ট ফ্রেম রেট টেক্সট হিসেবে সংরক্ষণ করতে হবে।";
 "The interpolation filter could not process this video." = "ইন্টারপোলেশন ফিল্টারটি এই ভিডিও প্রক্রিয়া করতে পারেনি।";
 "The interpolation filter failed or was disabled" = "ইন্টারপোলেশন ফিল্টার কাজ করেনি বা বন্ধ করা হয়েছে";
 "The matching VSScript library is unavailable." = "সামঞ্জস্যপূর্ণ VSScript লাইব্রেরি পাওয়া যাচ্ছে না।";

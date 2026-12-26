@@ -72,6 +72,7 @@
 "Display refresh rate is unavailable." = "无法获取显示器刷新率。";
 "Drop Movies Here" = "将影片拖到此处";
 "Duplicate frames removal" = "移除重复帧";
+"Enter a positive target frame rate as a number or fraction." = "请输入大于零的目标帧率，可使用数字或分数。";
 "Error Diffusion" = "误差扩散";
 "Excellent" = "极佳";
 "Exact" = "精确";
@@ -179,6 +180,7 @@
 "The bundled installation instructions are missing. Download a complete application package." = "安装说明缺失。请下载完整的 App 安装包。";
 "The external mpv executable is unavailable" = "外部 mpv 可执行文件不可用";
 "The fixed film preset is an application preset, not a recovered universal SVP Manager factory or Automatic profile. Parameter mappings follow the documented SVPflow API and inspected generator behavior." = "固定影片预设为本 App 自有预设，未复原 SVP Manager 的通用出厂预设或自动配置。参数映射基于 SVPflow API 文档和对生成器实际行为的分析。";
+"The fixed frame rate must be stored as text." = "固定帧率必须以文本形式存储。";
 "The interpolation filter could not process this video." = "插帧滤镜无法处理此视频。";
 "The interpolation filter failed or was disabled" = "帧插值滤镜发生故障或已关闭";
 "The matching VSScript library is unavailable." = "无法使用匹配的 VSScript 库。";
