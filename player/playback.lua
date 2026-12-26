@@ -256,6 +256,7 @@ local function start_session(config, viewport_active)
     assert(type(playlist) == "table" and type(playlist.enqueue) == "function" and type(playlist.finish) == "function"
         and type(playlist.count) == "function" and type(playlist.rejected) == "string", "Invalid playlist module")
     local played, failed = false, false
+    local awaiting_restart = false
     local attempt, ask_sequence = 0, 0
     ---@type integer?
     local loading_entry
@@ -446,16 +447,25 @@ local function start_session(config, viewport_active)
         publish()
     end
 
+    local function publish_metadata()
+        if not playback then return end
+        local title = video_title(mp.get_property("media-title"))
+        playback.title = title ~= "" and title or video_title(mp.get_property("path"))
+        local refresh = finite(mp.get_property_number("display-fps"))
+        local filtered = finite(mp.get_property_number("estimated-vf-fps"))
+        playback.display_limited = refresh and refresh > 0 and filtered
+            and filtered * mp.get_property_number("speed", 1) > refresh * 1.02 or false
+        publish()
+    end
+
     ---@param target number
     local function sample_target(target)
         local drop = mp.get_property("options/framedrop", "no")
-        local refresh = finite(mp.get_property_number("display-fps"))
-        local filtered = finite(mp.get_property_number("estimated-vf-fps"))
         local paused = mp.get_property_bool("pause", false)
         ---@type QualitySample
         local values = {
             paused = paused,
-            seeking = mp.get_property_bool("seeking", false) or mp.get_property_bool("paused-for-cache", false),
+            seeking = awaiting_restart or mp.get_property_bool("seeking", false) or mp.get_property_bool("paused-for-cache", false),
             avsync = finite(mp.get_property_number("avsync")),
             decoder_drops = finite(mp.get_property_number("decoder-frame-drop-count")),
         }
@@ -468,13 +478,9 @@ local function start_session(config, viewport_active)
         ---@field paused boolean
         ---@field display_limited boolean
         local current = quality:sample(values, mp.get_time())
-        local title = video_title(mp.get_property("media-title"))
-        current.title = title ~= "" and title or video_title(mp.get_property("path"))
         current.interpolation, current.target_fps, current.paused = true, target, paused
-        current.display_limited = refresh and refresh > 0 and filtered
-            and filtered * mp.get_property_number("speed", 1) > refresh * 1.02 or false
         playback = current
-        publish()
+        publish_metadata()
     end
 
     local function sample()
@@ -489,9 +495,14 @@ local function start_session(config, viewport_active)
             fail("The selected source did not produce an interpolated video frame.")
             return
         end
-        if playback and playback.target_fps ~= target then quality:reset() end
         played = true
-        sample_target(target)
+        if not playback or awaiting_restart or playback.target_fps ~= target then
+            awaiting_restart = false
+            quality:reset()
+            sample_target(target)
+        else
+            publish_metadata()
+        end
         if start_request and (start_request.entry == nil or start_request.entry == loading_entry) then
             local problem = playlist.finish()
             if problem then reject_files(start_request.id, problem)
@@ -634,7 +645,7 @@ local function start_session(config, viewport_active)
     mp.register_event("start-file", function(event) loading_entry = event.playlist_entry_id end)
     mp.register_event("playback-restart", opened)
     mp.register_event("seek", function()
-        quality:reset()
+        awaiting_restart = true
         sample()
     end)
     mp.register_event("end-file", function(event)

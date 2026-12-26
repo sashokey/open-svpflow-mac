@@ -102,6 +102,9 @@ end
 ---@field ["options/framedrop"]? string
 ---@field ["frame-drop-count"]? integer
 ---@field ["decoder-frame-drop-count"]? integer
+---@field ["display-fps"]? number
+---@field ["estimated-vf-fps"]? number
+---@field speed? number
 ---@field ["media-title"]? string
 ---@field ["hr-seek-framedrop"]? boolean
 ---@field ["user-data/open-svpflow/identity"]? string
@@ -644,9 +647,85 @@ local function exercise_missing_id(config)
     end
 end
 
+---@param config PlaybackProbe
+local function exercise_sample_boundaries(config)
+    local probe = start_queue(config)
+    local properties, events = probe.properties, probe.events
+    local sample = assert(probe.sample)
+    local function restart()
+        properties["user-data/open-svpflow/status"] = nil
+        events["playback-restart"]()
+        assert(properties["user-data/open-svpflow/status"], "A restart did not publish the playback status")
+    end
+    local function playback()
+        local status = assert(properties["user-data/open-svpflow/status"])
+        return assert(status.playback)
+    end
+    properties["options/framedrop"] = "vo"
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"] = 0, 7
+    properties["media-title"] = "First"
+    properties["display-fps"], properties["estimated-vf-fps"], properties.speed = 60, 48, 1
+    probe.hooks.on_load()
+    local report = assert(io.open(config.runtime .. "/graph-1.json", "w"))
+    report:write('{"target_fps":48}')
+    report:close()
+    restart()
+    probe.clock = 2
+    sample()
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"], probe.clock = 3, 10, 3
+    restart()
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"], probe.clock = 6, 13, 4
+    sample()
+    assert(playback().output_drops == 6 and playback().decoder_drops == 6)
+    assert(playback().quality == "good", "An extra restart split one sampling interval")
+    assert(playback().title == "First" and not playback().display_limited)
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"] = 12, 19
+    properties["media-title"], probe.clock = "Second", 4.25
+    restart()
+    assert(playback().title == "Second", "A restart left the previous media title visible")
+    properties["display-fps"], probe.clock = 30, 4.5
+    restart()
+    assert(playback().display_limited, "A new display refresh rate was ignored")
+    properties.speed, probe.clock = 0.5, 4.75
+    restart()
+    assert(not playback().display_limited, "A new playback speed was ignored")
+    properties["estimated-vf-fps"], probe.clock = 72, 5
+    restart()
+    assert(playback().display_limited)
+    assert(playback().output_drops == 6 and playback().decoder_drops == 6 and playback().quality == "good")
+    assert(playback().window_seconds == 4, "An unchanged restart displaced the last timed sample")
+
+    events.seek()
+    for now = 6, 10, 2 do
+        probe.clock = now
+        properties["frame-drop-count"], properties["decoder-frame-drop-count"] = now * 8, now * 9
+        sample()
+        assert(playback().quality == "checking" and playback().output_drops == nil and playback().decoder_drops == nil,
+            "The sampler counted a seek before playback resumed")
+    end
+    events.seek()
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"], probe.clock = 96, 100, 11
+    restart()
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"], probe.clock = 98, 105, 13
+    sample()
+    assert(playback().quality == "checking")
+    properties["frame-drop-count"], properties["decoder-frame-drop-count"], probe.clock = 102, 109, 15
+    sample()
+    assert(playback().quality == "attention" and playback().window_seconds == 4)
+    assert(playback().output_drops == 6 and playback().decoder_drops == 9, "Seek losses leaked into playback")
+    report = assert(io.open(config.runtime .. "/graph-1.json", "w"))
+    report:write('{"target_fps":72}')
+    report:close()
+    restart()
+    assert(playback().target_fps == 72, "Graph restart retained an old target rate")
+    assert(playback().quality == "checking" and playback().window_seconds == 0)
+    assert(os.remove(config.runtime .. "/graph-1.json"))
+end
+
 local ok, failure = pcall(function()
     local config = read_config()
     exercise_quality(config)
+    exercise_sample_boundaries(config)
     exercise_drop_errors(config)
     exercise_interrupted_cleanup(config)
     exercise_answer_cleanup(config)
